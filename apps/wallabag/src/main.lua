@@ -851,6 +851,48 @@ local function art_decode(raw)
   return { title = title, feed = feed, date = date, url = url, text = text, images = images }
 end
 
+------------------------------------------------------------------ offline articles
+-- Articles kept for reading without Wi-Fi (tools/gamekit/offline.lua: the store, the Download
+-- newest N and Delete boxes, Archive / Star waiting for the network); OFF is this app's side.
+local OFF = {}
+local function patch_fields(act)
+  if act == 'archive' then return 'archive=1', 'archiving', function(d) return yes(d.is_archived) end end
+  local want = act == 'star'
+  return 'starred=' .. (want and '1' or '0'), want and 'starring' or 'removing the star', function(d) return yes(d.is_starred) == want end
+end
+local OF = require('offline').new({
+  read = cache_read, write = cache_write, remove = cache_remove, pre = cpre,
+  encode = art_encode, decode = art_decode, row_meta = row_meta,
+  copy = function(item) return art_decode(cache_read('a' .. item.id .. (cfg.images and 'i' or '') .. '.txt')) end,
+  fetch = function(item, done)
+    request('/api/entries/' .. item.id .. '.json', function(data, err, body)
+      if data then done(to_article(data, item)); return end
+      if not (body and #body >= 131072) then done(nil, err); return end
+      -- the reader cuts answers at 128 KB: a long article comes as plain text instead
+      request('/api/entries/' .. item.id .. '/export.txt', function(text, err2)
+        if text then done(to_article_txt(text, item)) else done(nil, err2) end
+      end, 'saving offline', nil, nil, true)
+    end, 'saving offline')
+  end,
+  list = function(kind, id, n, done)
+    local q = '/api/entries.json?sort=created&order=desc&detail=metadata&perPage=' .. n .. '&page=1'
+    if id then q = q .. '&tags=' .. url_encode(id) elseif kind == 'starred' then q = q .. '&starred=1' else q = q .. '&archive=0' end
+    request(q, function(data, err) if data then done(to_list(data, 1).items) else done(nil, err) end end, 'asking for the list')
+  end,
+  send = function(act, id, done)                -- archive, star, unstar
+    local fields, label, took = patch_fields(act)
+    request('/api/entries/' .. id .. '.json', function(data, err)
+      if data and took(data) then done(nil) else done(err or 'the server did not take the change') end
+    end, label, 'PATCH', fields)
+  end,
+  extra_out = function(it) return tostring(it.minutes or '') .. '|' .. tostring(it.tags or '') end,
+  extra_in = function(it, s)
+    local m, t = s:match('^(%d*)|(.*)$')
+    it.minutes, it.tags = tonumber(m), t or ''
+  end,
+  note = note, refresh = refresh, short = short, wide = wide, fit = fit, dims = function() return W, H end,
+})
+
 ------------------------------------------------------------------ loaders
 
 -- The list keeps every page fetched so far in list.items and shows LIST_N rows from list.top.
@@ -880,6 +922,9 @@ local function apply_page(page, data, append)
   else
     list.items, list.top = items, 1
   end
+  local changed = false                                     -- kept articles changed elsewhere meanwhile
+  for _, it in ipairs(items) do changed = OF.update(it.id, it.progress, it.liked, true) or changed end
+  if changed then OF.write() end
   -- keep the heap in check on very long sessions: drop the oldest rows, keep the view in place
   local extra = #list.items - LIST_MAX_ITEMS
   if extra > 0 then
@@ -928,7 +973,20 @@ local function fetch_page(page, append, after, retried)
   end)
 end
 
-local function fetch_list() fetch_page(1, false) end            -- first page, or Reload
+-- the Offline articles list: from the index on the card, never from the network
+function OFF.show_offline()
+  list.items, list.has_more, list.cached, list.err = OF.rows(), false, false, nil
+  if list.top > #list.items then list.top = 1 end
+end
+function OFF.open_offline()
+  open_list('offline', nil, 'Offline articles')
+  OFF.show_offline()
+end
+
+local function fetch_list()                                      -- first page, or Reload
+  if list.kind == 'offline' then OFF.show_offline(); return end
+  fetch_page(1, false)
+end
 local function load_more(after)
   if list.has_more and not busy() then fetch_page(list.page + 1, true, after); return true end
   return false
@@ -936,7 +994,7 @@ end
 
 -- an article opens on the page last reached in it
 local function resume_page()
-  local p = positions[art.id] or 0
+  local p = positions[art.id] or (art.item and art.item.progress) or 0
   if p > 0 and art.pages > 1 then art.page = math.max(1, math.min(art.pages, math.floor(p * art.pages) + 1)) end
   art.start_page = art.page
 end
@@ -953,7 +1011,7 @@ end
 
 local function send_progress()
   local p = reached()
-  if p then save_position(art.id, p); art.start_page = art.page end
+  if p then save_position(art.id, p); OF.update(art.id, p); art.start_page = art.page end
 end
 local keep_progress = function() if screen == 'article' then send_progress() end end
 
@@ -964,6 +1022,8 @@ local function open_article(item)
   art.item, art.start_page = item, nil
   screen = 'article'
   release_images()
+  local kept = OF.article(art.id)
+  if kept then layout_article(kept); resume_page(); art.cached = true; note('offline'); load_page_images(); return end
   local cname = 'a' .. art.id .. (cfg.images and 'i' or '') .. '.txt'
   local cached = art_decode(cache_read(cname))
   if cached then layout_article(cached); resume_page(); art.cached = true; note('cached'); cache_touch(cname); load_page_images(); return end
@@ -1004,25 +1064,36 @@ local function patch_entry(id, fields, label, changed, done)
   end, label, 'PATCH', fields)
 end
 
+-- Archive or Star / unstar; without network it waits in actions.txt and is done here at once
 local function bookmark_action(act, item)
   if not item then return end
   local id = tostring(item.id)
   if act == 'archive' then
+    local function done()
+      cache_drop({ 'a' .. id .. '.txt', 'a' .. id .. 'i.txt' })
+      OF.remove(id)
+      if list.kind ~= 'archive' then remove_from_list(id) end
+    end
     patch_entry(id, 'archive=1', 'archiving', function(d) return yes(d.is_archived) end, function(ok, err)
+      if not ok and err and OF.net_error(err) then OF.queue('archive', id); done(); note('archive waits for Wi-Fi'); return end
       if not ok then note('archive: ' .. short(err, 44)); return end
       note('archived: ' .. short(item.title or '', 30))
-      cache_drop({ 'a' .. id .. '.txt', 'a' .. id .. 'i.txt' })
-      if list.kind ~= 'archive' then remove_from_list(id) end
+      done()
     end)
   elseif act == 'star' then
     local want = not item.liked
+    local function done()
+      item.liked = want
+      item.date = row_meta(item)
+      OF.update(id, nil, want)
+      if not want and list.kind == 'starred' and not list.id then remove_from_list(id) end
+    end
     patch_entry(id, 'starred=' .. (want and '1' or '0'), want and 'starring' or 'removing the star',
       function(d) return yes(d.is_starred) == want end, function(ok, err)
+        if not ok and err and OF.net_error(err) then OF.queue(want and 'star' or 'unstar', id); done(); note('star waits for Wi-Fi'); return end
         if not ok then note('star: ' .. short(err, 46)); return end
-        item.liked = want
-        item.date = row_meta(item)
+        done()
         note(want and 'starred' or 'star removed')
-        if not want and list.kind == 'starred' and not list.id then remove_from_list(id) end
       end)
   end
 end
@@ -1226,11 +1297,12 @@ end
 
 ------------------------------------------------------------------ drawing
 
-local MENU = { { 'Unread', 'unread' }, { 'Starred', 'starred' }, { 'Archive', 'archive' }, { 'Tags', 'feeds' }, { 'Settings', 'settings' } }
+local MENU = { { 'Unread', 'unread' }, { 'Starred', 'starred' }, { 'Archive', 'archive' }, { 'Tags', 'feeds' },
+               { 'Offline articles', 'offline' }, { 'Settings', 'settings' } }
 local SETTINGS = { { 'host', 'Server (app.wallabag.it or your own)' }, { 'client_id', 'Client ID' },
                    { 'client_secret', 'Client secret' }, { 'username', 'Username' }, { 'password', 'Password' },
                    { 'size', 'Text size' }, { 'images', 'Images in articles' },
-                   { 'cache', 'Articles saved offline (the latest ' .. CACHE_KEEP .. ' stay)' } }
+                   { 'cache', 'Recently opened copies (the latest ' .. CACHE_KEEP .. ' stay)' } }
 local SET_Y, SET_H = TOP + 14, 74
 
 -- the menu's and Settings' cells: one column in portrait, two in landscape
@@ -1327,7 +1399,7 @@ local function draw_menu(gg)
   for i, m in ipairs(MENU) do
     local x, y, w, h = menu_rect(i)
     gg:rect(x, y, w, h)
-    gg:text(x + 20, y + 16, m[1], { font = F and F.medium })
+    gg:text(x + 20, y + 16, m[2] == 'offline' and ('Offline articles (' .. OF.count() .. ')') or m[1], { font = F and F.medium })
   end
   draw_status(gg)
 end
@@ -1342,7 +1414,7 @@ local function draw_preview(gg)
     if ln.s ~= '' then gg:text(b.x + 16 + ln.x, y, ln.s, { font = font_of(ln.f) }) end
     y = y + ln.h
   end
-  for _, btn in ipairs({ preview.prev, preview.open, preview.close, preview.next }) do
+  for _, btn in ipairs({ preview.off, preview.prev, preview.open, preview.close, preview.next }) do
     local shown = (btn ~= preview.prev or preview_can(-1)) and (btn ~= preview.next or preview_can(1))
     if shown then
     gg:rect(btn.x, btn.y, btn.w, btn.h)
@@ -1516,6 +1588,7 @@ end
 local function draw_impl(gg)
   sync_screen()
   gg:clear(0)
+  if OF.active() then OF.draw(gg); draw_status(gg); return end   -- the box alone, like the preview
   if screen == 'menu' then draw_menu(gg)
   elseif screen == 'list' then draw_list(gg)
   elseif screen == 'feeds' then draw_feeds(gg)
@@ -1609,6 +1682,7 @@ local function tap(x, y)
       if x >= mx and x < mx + mw and y >= my and y < my + mh then
         if m[2] == 'settings' then screen = 'settings'
         elseif m[2] == 'feeds' then fetch_feeds()
+        elseif m[2] == 'offline' then OFF.open_offline()
         else open_list(m[2], nil, m[1]); fetch_list() end
         return
       end
@@ -1705,7 +1779,7 @@ local function open_preview(item)
   local btn_h, pad = 44, 16
   -- one size for every article: as tall as the screen allows, with room below it to tap outside
   local h = PREVIEW_BOTTOM - y
-  local max_content = h - pad - pad - btn_h - pad
+  local max_content = h - pad - pad - btn_h - pad - btn_h - pad
   local kept, used = {}, 0
   for _, ln in ipairs(lines) do
     if used + ln.h > max_content then
@@ -1722,6 +1796,7 @@ local function open_preview(item)
   preview = {
     item = item, lines = kept, box = { x = x, y = y, w = w, h = h },
     prev = btn(1, 'Prev'), open = btn(2, 'Open'), close = btn(3, 'Archive'), next = btn(4, 'Next'),
+    off = { x = x + pad, y = by - pad - btn_h, w = 2 * bw + pad, h = btn_h, label = OF.has(item.id) and 'Remove offline' or 'Offline' },
   }
 end
 
@@ -1783,6 +1858,26 @@ local function preview_tap(x, y)
     close_preview()
     open_article(it)
     art.from_preview = it
+  elseif inside(preview.off, x, y) then
+    local it = preview.item
+    if OF.has(it.id) then
+      OF.remove(it.id)
+      note('removed from offline')
+      if list.kind == 'offline' then
+        local i = index_of(it)
+        local nxt = i and (list.items[i + 1] or list.items[i - 1])
+        remove_from_list(tostring(it.id))
+        if nxt and nxt ~= it then open_preview(nxt) else preview = nil end
+      else
+        open_preview(it)
+      end
+    else
+      note('saving offline...')
+      OF.keep(it, function(ok, err)
+        note(ok and 'saved offline' or ('offline: ' .. short(err, 36)))
+        if preview and preview.item == it then open_preview(it) end
+      end)
+    end
   elseif inside(preview.close, x, y) then
     -- Archive: the bookmark leaves Unread; the preview moves on to the next one
     local it = preview.item
@@ -1823,7 +1918,7 @@ end
 
 function on_input(c, ev)
   ERR = nil   -- a new interaction clears the last error; a new one sets it again
-  if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not preview then
+  if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not preview and not OF.active() then
     return false
   end
   keep_wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s)
@@ -1833,7 +1928,21 @@ function on_input(c, ev)
     if ev.type == 'pointer' then
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
-        if screen == 'list' and not preview then
+        local px, py = ev.x or 0, ev.y or 0
+        if OF.active() then
+          -- nothing: the box stays as it is
+        elseif screen == 'menu' then
+          for i, m in ipairs(MENU) do
+            local mx, my, mw, mh = menu_rect(i)
+            if px >= mx and px < mx + mw and py >= my and py < my + mh then
+              if m[2] == 'unread' or m[2] == 'starred' then OF.download_choice(m[2], nil, m[1])
+              elseif m[2] == 'offline' then OF.delete_choice() end
+            end
+          end
+        elseif screen == 'feeds' then
+          local it = py >= TOP + 26 and feeds.items[math.floor((py - (TOP + 26)) / 58) + feeds.top]
+          if it and it.id ~= nil then OF.download_choice('tag', tostring(it.id), it.name) end
+        elseif screen == 'list' and not preview then
           local it = row_item(ev.y or 0)
           if it then open_preview(it) end
         elseif screen == 'article' and not FULL.is_open() and not suppress_up then
@@ -1845,6 +1954,10 @@ function on_input(c, ev)
       if ev.phase ~= 'up' then return end
       if suppress_up then suppress_up = false; return end
       if FULL.is_open() then FULL.view:pointer(ev); return end   -- a picture on the whole screen: zoom, move
+      if OF.active() then
+        if not tostring(ev.gesture or ''):match('^swipe') then OF.tap(ev.x or 0, ev.y or 0) end
+        return
+      end
       if preview then
         local pg = ev.gesture
         if pg == 'swipe_left' or pg == 'swipe_up' then preview_step(1)
@@ -1865,6 +1978,10 @@ function on_input(c, ev)
       if FULL.is_open() then
         -- Back: from a zoomed part to the whole picture, from there to the article
         if not FULL.view:key(k) and k == 'back' then FULL.close() end
+        return
+      end
+      if OF.active() then
+        if k == 'back' then OF.back() end
         return
       end
       if preview then
@@ -1900,7 +2017,7 @@ function on_load(c)
   load_positions()
   keep_wifi(true)
   -- sign in (or check the token) right away: it also brings Wi-Fi up for whatever is opened next
-  if not configured() then screen = 'settings' else warm_up('connecting Wi-Fi...') end
+  if not configured() then screen = 'settings' else warm_up('connecting Wi-Fi...'); OF.send_queued() end
 end
 
 function on_leave()

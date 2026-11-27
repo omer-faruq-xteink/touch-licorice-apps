@@ -65,9 +65,9 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Merchant** | a turn-based trading game in four settings (caravan, star trader, clipper, antiques); seven languages |
 | **Notes** | freehand drawing, typed text and QR codes on eight pages; one page becomes the lock screen (an ID card with a contact QR), with clock and battery |
 | **RSS** | RSS and Atom feeds as text over Wi-Fi: fetched on the reader with no account, or your CommaFeed articles through the [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker; offline cache; portrait or landscape; optional AI questions about an article (off by default, your own key); needs firmware 2.18 |
-| **Instapaper** | your Instapaper articles as text, straight from Instapaper with an access token; progress kept in sync, archive and star; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
-| **wallabag** | your wallabag articles as text, from your own server or a hosted one; archive, star, tags, offline copies; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
-| **Readwise** | your Readwise Reader documents and feed as text, straight from Reader; archive, Later and tags straight to Reader; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
+| **Instapaper** | your Instapaper articles as text, straight from Instapaper with an access token; progress kept in sync, archive and star; offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
+| **wallabag** | your wallabag articles as text, from your own server or a hosted one; archive, star, tags, offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
+| **Readwise** | your Readwise Reader documents and feed as text, straight from Reader; archive, Later and tags straight to Reader; offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
 | **Hacker News** | For you (the stories on topics you choose, also as the sleep screen), Top, New, Best, Ask and Show in HN's order, search, comments level by level; articles as text through the rss-opds Worker; portrait or landscape; optional AI questions about a story and its comments (off by default, your own key); needs firmware with API 2.26 (26111201) |
 | **xkcd** | xkcd comics by Randall Munroe: the latest, Prev, Next, Random or any number, wide ones turned to landscape, tap to zoom, the alt text, favourites, the last 20 kept for offline, the latest or a random one on the sleep screen; needs firmware 26111201 |
 | **Bookworm** | a little pet that lives on your reading time: it hatches, grows through four stages and a new generation, gets hungry when you stop, takes after how you read, and sleeps on the sleep screen; an ink octopus and a shelf dragon can join it |
@@ -387,7 +387,8 @@ and seven languages unchanged. Saved after every move; best score per theme. [Mo
 Your [Instapaper](https://www.instapaper.com) account on the reader: **Unread**, **Starred**,
 **Archive** and your folders, with the same list, preview and article screens as RSS. Articles open
 where you left off (the progress Instapaper keeps, also from KOReader or the website) and send it
-back when you leave; **Archive** and **Star** from the preview or the article's end. No Worker: the
+back when you leave; **Archive** and **Star** from the preview or the article's end. **Offline articles**: keep
+chosen articles (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. No Worker: the
 app talks to Instapaper directly with a personal access token. [More](apps/instapaper/README.md)
 
 ### wallabag
@@ -396,7 +397,8 @@ Your [wallabag](https://wallabag.org) account on the reader, from your own serve
 one: **Unread**, **Starred**, **Archive** and your **Tags**, with the same list, preview and
 article screens as Instapaper; **Archive** and **Star** from the preview or the article's end.
 Sign in once with an API client's ID and secret and your username and password (OAuth: then
-refresh tokens). Articles open where you left off on the reader. [More](apps/wallabag/README.md)
+refresh tokens). Articles open where you left off on the reader. **Offline articles**: keep chosen
+articles (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. [More](apps/wallabag/README.md)
 
 ### Readwise
 
@@ -404,7 +406,8 @@ Your [Readwise Reader](https://readwise.io/read) library on the reader: **Inbox*
 **Shortlist**, **Archive**, **Feed** and your **Tags**, with the same list, preview and article
 screens as Instapaper. Reading needs only a Reader access token: the app talks to Reader directly.
 **Archive**, **Later** / **Inbox**, editing **tags** and marking a document seen go straight to
-Reader with the same token; Settings can turn the app to landscape. Needs firmware with API 2.18
+Reader with the same token; Settings can turn the app to landscape. **Offline articles**: keep chosen
+documents (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. Needs firmware with API 2.18
 (XT Licorice 26110201 or later).
 [More](apps/readwise/README.md).
 

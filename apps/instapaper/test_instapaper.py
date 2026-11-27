@@ -57,6 +57,10 @@ def fake_request(method, url, body, auth):
     if path.startswith('/bookmarks?'):
         q = path.split('?', 1)[1]
         return (200, json.dumps(pages[q])) if q in pages else (404, '{"error":{"message":"no page"}}')
+    if path.endswith('/%d/parse' % state.get('parse400', -1)):
+        return 400, json.dumps({'error': {'code': 400, 'message': 'parsed content unavailable'}})
+    if path.endswith('/%d/parse' % state.get('parse402', -1)):
+        return 402, json.dumps({'error': {'code': 402, 'message': 'Payment required'}})
     if path.endswith('/1006/parse'):
         return 200, json.dumps({'content': {'body': PICS}, 'metadata': {}})
     if path.endswith('/1005/parse'):                    # longer than the app keeps
@@ -289,7 +293,7 @@ key('back'); tap(100, row_y(6)); g.flush()
 assert not any('weserv' in c[1] for c in calls[n:]), calls[n:]
 assert 'Before the pictures.' in texts() and not any('[[img' in x for x in texts()), texts()
 key('back'); key('back')
-tap(*MENU(4))                                            # Settings -> Images in articles
+tap(*MENU(5))                                            # Settings -> Images in articles
 tap(100, TOP + 20 + 2 * 96 + 24 + 10)
 assert g.store['config.txt'].endswith('images=1\nscreen=portrait'), g.store['config.txt']
 tap(*BAR(0)); g.flush()
@@ -393,7 +397,8 @@ idx = str(g.store['cache_idx.txt']).split('\n')
 assert len(idx) == 100 and idx[-1].startswith('a1001') and 'a5000.txt' not in idx and g.store['a5000.txt'] is None, idx[:2]
 assert g.store['a5001.txt'] == 'old'
 key('back'); key('back')
-tap(*MENU(4))
+tap(*MENU(5))
+assert 'Recently opened copies (the latest 100 stay)' in texts(), texts()
 row = TOP + 20 + 3 * 96 + 24 + 10
 assert any(x.startswith('100 ') for x in texts()), texts()
 tap(100, row)
@@ -402,6 +407,139 @@ tap(100, row)
 assert any(x.startswith('0 ') for x in texts()) and 'offline copies deleted' in texts(), texts()
 assert g.store['a5001.txt'] is None and str(g.store['cache_idx.txt']) == ''
 assert g.store['config.txt'] is not None and g.store['progress.txt'] is not None
+
+# offline articles: kept on the card apart from the recently opened copies, read without network
+L.execute("""
+net_down, net_fail_n = false, 0
+local real_request = ctx.net.request
+ctx.net.request = function(self, opts, fn)
+  local hit = net_fail_n > 0
+  if hit then net_fail_n = net_fail_n - 1 end
+  if net_down or hit then
+    local f = fn
+    pending[#pending + 1] = function() f(ctx, { error = 'no_network' }) end
+    return { cancel = function() end }
+  end
+  return real_request(self, opts, fn)
+end
+function step1() local p = pending; pending = {}; for _, f in ipairs(p) do f() end end
+""")
+pages['section=home&limit=5&offset=0'] = {'bookmarks': [bm(i) for i in range(5)], 'total': 20}
+pages['section=folder&limit=5&offset=0&folder_id=77'] = {'bookmarks': [bm(50, title='In a folder')], 'total': 1}
+def parses(since):
+    return [c[1].split('/bookmarks/')[1].split('/')[0] for c in calls[since:] if c[1].endswith('/parse')]
+def offline_ids():
+    return [ln.split('\t')[0] for ln in str(g.store['offline.txt'] or '').split('\n') if ln]
+g = restart(); g.flush()
+key('back')
+assert 'Offline articles (0)' in texts(), texts()
+tap(*MENU(0)); g.flush()
+long_press(100, row_y(1))                                    # Story 1's preview: Offline keeps it
+assert 'Offline' in texts(), texts()
+n = len(calls)
+tap_label('Offline'); g.flush()
+assert parses(n) == ['1001'] and str(g.store['o1001.txt']).startswith('IPA2\nStory 1\n'), calls[n:]
+assert offline_ids() == ['1001'] and 'Remove offline' in texts() and 'saved offline' in texts(), texts()
+key('back'); key('back')
+assert 'Offline articles (1)' in texts(), texts()
+n = len(calls)
+L.execute("net_down = true")
+tap_label('Offline articles (1)')                            # the list and the article need no network
+assert 'Story 1' in texts() and len(calls) == n, texts()
+tap(100, row_y(0)); g.flush()
+assert len(calls) == n and 'offline' in texts() and any(x.startswith('Paragraph ') for x in texts()), texts()
+for _ in range(80): key('right')
+key('back'); g.flush()                                       # progress fails: kept for later, and in the index
+assert str(g.store['offline.txt']).split('\n')[0].split('\t')[1] == '1', g.store['offline.txt']
+assert str(g.store['progress.txt']).startswith('1001 1'), g.store['progress.txt']
+long_press(100, row_y(0))
+tap_label('Archive'); g.flush()                              # no network: queued, the copy goes at once
+assert g.store['o1001.txt'] is None and offline_ids() == [] and str(g.store['actions.txt']) == 'archive 1001', g.store['actions.txt']
+assert 'Story 1' not in texts()
+L.execute("net_down = false")
+g = restart(); g.flush()
+assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1001/move') for c in calls[-4:]), calls[-4:]
+assert str(g.store['actions.txt']) == '', g.store['actions.txt']
+key('back')
+tap(*MENU(0)); g.flush()
+long_press(100, row_y(2)); tap_label('Offline'); g.flush()  # Story 2 kept; an archive refused by the server is not queued
+key('back'); key('back')
+tap_label('Offline articles (1)')
+long_press(100, row_y(0))
+state['token_ok'] = False
+tap_label('Archive'); g.flush()
+state['token_ok'] = True
+assert str(g.store['actions.txt'] or '') == '' and offline_ids() == ['1002'], (g.store['actions.txt'], offline_ids())
+key('back'); key('back')
+# Download newest 5 from Unread's long press: only the missing ones are fetched
+long_press(*MENU(0))
+assert 'Download newest 5' in texts() and 'Download newest 20' in texts(), texts()
+n = len(calls)
+copied = [i for i in ('1000', '1001', '1003', '1004') if g.store['a%si.txt' % i] is not None or g.store['a%s.txt' % i] is not None]   # recently opened: no request
+tap_label('Download newest 5'); g.flush()
+assert any('section=home&limit=5&offset=0' in c[1] for c in calls[n:]), calls[n:]
+assert parses(n) == [i for i in ('1000', '1001', '1003', '1004') if i not in copied] and len(offline_ids()) == 5, (parses(n), copied)
+t = texts()
+assert 'Close' in t and any('4 new' in x for x in t), t
+tap_label('Close')
+assert 'Offline articles (5)' in texts(), texts()
+# Delete read / Delete all from the Offline row's long press, each after a second tap
+g.store['offline.txt'] = str(g.store['offline.txt']).replace('1003\t0', '1003\t0.97')
+g = restart(); g.flush(); key('back')
+long_press(*MENU(4))
+tap_label('Delete read (1)')
+assert 'Tap again: delete read (1)' in texts() and len(offline_ids()) == 5, texts()
+tap_label('Tap again: delete read (1)')
+assert 'Offline articles (4)' in texts() and '1003' not in offline_ids() and g.store['o1003.txt'] is None, texts()
+long_press(*MENU(4)); tap_label('Delete all (4)'); tap_label('Tap again: delete all (4)')
+assert 'Offline articles (0)' in texts() and g.store['o1000.txt'] is None, texts()
+# a network hiccup: the article is tried once more, then skipped, and the download goes on
+for k in ('a1000.txt', 'a1000i.txt'): g.store[k] = None
+long_press(*MENU(0)); n = len(calls); tap_label('Download newest 5')
+L.execute("net_fail_n = 2")                                  # the list answers; 1000 fails, and again
+g.step1(); g.flush()
+assert '1000' not in offline_ids() and len(offline_ids()) == 4, (parses(n), offline_ids())   # (failed ones never reach the fake)
+t = texts()
+assert any('4 new' in x for x in t) and '1 could not be saved (no connection).' in t and 'Close' in t, t
+tap_label('Close')
+long_press(*MENU(4)); tap_label('Delete all (4)'); tap_label('Tap again: delete all (4)')
+# an article Instapaper cannot parse (HTTP 400) is skipped at once; the rest are saved
+state['parse400'] = 1001
+long_press(*MENU(0)); n = len(calls); tap_label('Download newest 5'); g.flush()
+assert parses(n).count('1001') == 1 and '1001' not in offline_ids() and len(offline_ids()) == 4, (parses(n), offline_ids())
+t = texts()
+assert any('4 new' in x for x in t) and '1 could not be saved; the last one:' in t and any(x.startswith('HTTP 400 parsed content') for x in t), t
+tap_label('Close'); state['parse400'] = -1
+long_press(*MENU(4)); tap_label('Delete all (4)'); tap_label('Tap again: delete all (4)')
+# a 402 stops the download and says so
+state['parse402'] = 1001
+long_press(*MENU(0)); n = len(calls); tap_label('Download newest 5'); g.flush()
+assert parses(n) == ['1000', '1001'] and any('402' in x for x in texts()), (parses(n), texts())
+tap_label('Close'); state['parse402'] = -1
+# Stop: nothing more is asked after the article in flight
+long_press(*MENU(0)); n = len(calls); tap_label('Download newest 5')
+g.step1()                                                    # the list answers; the first missing article is asked
+tap_label('Stop'); g.flush()
+assert parses(n) == ['1001'], parses(n)
+assert 'Close' in texts()
+tap_label('Close')
+# a folder's long press downloads from that folder
+tap(*MENU(3)); g.flush()
+long_press(100, row_y(0)); n = len(calls)
+tap_label('Download newest 5'); g.flush()
+assert any('folder_id=77' in c[1] and 'limit=5' in c[1] for c in calls[n:]) and parses(n) == ['1050'], calls[n:]
+tap_label('Close'); key('back')
+assert 'Offline articles (3)' in texts(), texts()
+long_press(*MENU(4)); tap_label('Delete all (3)'); tap_label('Tap again: delete all (3)')   # the tests below start clean
+assert 'Offline articles (0)' in texts() and '3 offline articles deleted' in texts(), texts()
+g.store['offline.txt'] = '\n'.join('%d\t0\t0\t\t\t\tKept %d\t' % (9000 + i, i) for i in range(200))   # full: 200
+g = restart(); g.flush(); key('back')
+tap(*MENU(0)); g.flush()
+long_press(100, row_y(4)); n = len(calls); tap_label('Offline'); g.flush()
+assert parses(n) == [] and 'offline: offline list is full (200)' in texts(), texts()
+key('back'); key('back')
+long_press(*MENU(4)); tap_label('Delete all (200)'); tap_label('Tap again: delete all (200)')
+assert 'Offline articles (0)' in texts(), texts()
 
 # landscape (API 2.18): Settings offers Screen; turning gives 800 x 480, two menu columns, 6 rows
 # a list page (the server is asked for 6), nothing past the edges, and back to portrait

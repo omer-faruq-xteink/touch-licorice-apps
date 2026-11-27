@@ -983,6 +983,46 @@ local function art_decode(raw)
            part = tonumber(part) or 1, next = tonumber(nxt) }
 end
 
+------------------------------------------------------------------ offline articles
+-- Articles kept for reading without Wi-Fi (tools/gamekit/offline.lua: the store, the Download
+-- newest N and Delete boxes, moves waiting for the network); OFF is this app's side. A document
+-- read in parts keeps its first part (the rest needs Wi-Fi, as before).
+local OFF = {}
+local OF = require('offline').new({
+  read = cache_read, write = cache_write, remove = cache_remove, pre = cpre,
+  encode = art_encode, decode = art_decode, row_meta = row_meta,
+  copy = function(item) return art_decode(cache_read('a' .. item.id .. (cfg.images and 'i' or '') .. '.txt')) end,
+  fetch = function(item, done)
+    DF.download(item, function(ok, err)
+      if not ok then done(nil, err or 'not found in Reader'); return end
+      local a, err2 = DF.article_from_file(item, 1, nil)
+      if not a then done(nil, err2); return end
+      if a.next then DF.part_found(item.id, 2, a.next); DF.book_keep(item.id) else DF.file_remove(DF.doc_file(item.id)) end
+      done(a)
+    end)
+  end,
+  list = function(kind, id, n, done)
+    local q = '/list/?limit=' .. n .. (id and ('&tag=' .. url_encode(id)) or ('&location=' .. kind))
+    request(q, function(data, err) if data then done(to_list(data).items) else done(nil, err) end end, 'asking for the list')
+  end,
+  send = function(act, id, done)                -- a move: archive, later, new
+    update(id, '{"location":"' .. act .. '"}', function(_, err) done(err) end, act == 'archive' and 'archiving' or 'moving')
+  end,
+  wait = function(err) if tostring(err or ''):match('too many requests') then return 60 end end,
+  extra_out = function(it)
+    return table.concat({ it.seen and '1' or '0', it.location or '', it.kind or '', it.author or '', it.tag_line or '' }, '|')
+  end,
+  extra_in = function(it, s)
+    local f = {}
+    for v in (s .. '|'):gmatch('([^|]*)|') do f[#f + 1] = v end
+    it.seen, it.location, it.kind, it.author = f[1] == '1', f[2] or '', f[3] or '', (f[4] or '') ~= '' and f[4] or nil
+    it.tag_line = f[5] or ''
+    it.tag_list = {}
+    for t in it.tag_line:gmatch('[^,]+') do it.tag_list[#it.tag_list + 1] = (t:gsub('^%s+', '')) end
+  end,
+  note = note, refresh = refresh, short = short, wide = wide, fit = fit, dims = function() return W, H end,
+})
+
 ------------------------------------------------------------------ loaders
 
 -- The list keeps every page fetched so far in list.items and shows LIST_N rows from list.top.
@@ -1022,6 +1062,12 @@ local function apply_page(page, data, append)
   else
     list.items, list.top = items, 1
   end
+  local changed = false                                     -- kept articles moved elsewhere meanwhile
+  for _, it in ipairs(items) do
+    local k = OF.find(it.id)
+    if k and k.location ~= it.location then k.location = it.location; changed = true end
+  end
+  if changed then OF.write() end
   -- keep the heap in check on very long sessions: drop the oldest rows, keep the view in place
   local extra = #list.items - LIST_MAX_ITEMS
   if extra > 0 then
@@ -1065,7 +1111,20 @@ local function fetch_page(page, append, after, retried)
   end)
 end
 
-local function fetch_list() fetch_page(1, false) end            -- first page, or Reload
+-- the Offline articles list: from the index on the card, never from the network
+function OFF.show_offline()
+  list.items, list.has_more, list.cached, list.err = OF.rows(), false, false, nil
+  if list.top > #list.items then list.top = 1 end
+end
+function OFF.open_offline()
+  open_list('offline', nil, 'Offline articles')
+  OFF.show_offline()
+end
+
+local function fetch_list()                                      -- first page, or Reload
+  if list.kind == 'offline' then OFF.show_offline(); return end
+  fetch_page(1, false)
+end
 local function load_more(after)
   if list.has_more and not busy() then fetch_page(list.page + 1, true, after); return true end
   return false
@@ -1117,7 +1176,7 @@ local function keep_progress()
   if not it or not art.id or not art.start_page or art.page == art.start_page then return end
   local p = (art.page >= art.pages and not art.next) and 1 or (art.page - 1) / art.pages
   pos_save(art.id, p, art.part)
-  if art.part == 1 and not art.next then it.progress = p end
+  if art.part == 1 and not art.next then it.progress = p; OF.update(art.id, p) end
   it.date = row_meta(it)
   art.start_page = art.page
 end
@@ -1150,6 +1209,12 @@ local function open_part(item, part, to_end)
     load_page_images()
     mark_seen(item)
   end
+  local kept = part == 1 and OF.article(id)
+  if kept then
+    kept.part = 1
+    show(kept); art.cached = true; note('offline')
+    return
+  end
   local cname = copy_name(id, part)
   local cached = art_decode(cache_read(cname))
   if cached then
@@ -1180,6 +1245,7 @@ local function open_article(item)
   screen = 'article'
   local e = pos_read()[art.id]
   local part = e and e.part or 1
+  if part > 1 and (not DF.part_offset(art.id, part) or not DF.file_there(DF.doc_file(art.id))) and OF.has(art.id) then part = 1 end
   if part > 1 and not DF.part_offset(art.id, part) then part = 1 end
   open_part(item, part)
 end
@@ -1205,9 +1271,14 @@ local function move(item, to)
   if not item then return end
   local id = tostring(item.id)
   update(id, '{"location":"' .. to .. '"}', function(data, err)
-    if err then note(MOVE_LABEL[to]:lower() .. ': ' .. short(err, 36)); return end
-    note((to == 'archive' and 'archived' or ('moved to ' .. MOVE_LABEL[to])) .. ': ' .. short(item.title or '', 24))
+    local waits = err and OF.net_error(err) and not tostring(err):match('too many requests')
+    if waits then OF.queue(to, id); note(MOVE_LABEL[to]:lower() .. ' waits for Wi-Fi')
+    elseif err then note(MOVE_LABEL[to]:lower() .. ': ' .. short(err, 36)); return
+    else note((to == 'archive' and 'archived' or ('moved to ' .. MOVE_LABEL[to])) .. ': ' .. short(item.title or '', 24)) end
     item.location = to
+    local k = OF.find(id)
+    if k then k.location = to; OF.write() end
+    if to == 'archive' then OF.remove(id) end
     if to == 'archive' then
       local names = {}
       for _, n in ipairs(copies()) do if n:match('^a' .. id .. 'p?%d*i?%.txt$') then names[#names + 1] = n end end
@@ -1495,9 +1566,9 @@ end
 ------------------------------------------------------------------ drawing
 
 local MENU = { { 'Inbox', 'new' }, { 'Later', 'later' }, { 'Shortlist', 'shortlist' }, { 'Archive', 'archive' },
-               { 'Feed', 'feed' }, { 'Tags', 'feeds' }, { 'Settings', 'settings' } }
+               { 'Feed', 'feed' }, { 'Tags', 'feeds' }, { 'Offline articles', 'offline' }, { 'Settings', 'settings' } }
 local SETTINGS = { { 'token', 'Access token (readwise.io/access_token)' }, { 'size', 'Text size (articles and previews)' },
-                   { 'images', 'Images in articles' }, { 'cache', 'Articles saved offline (the latest ' .. CACHE_KEEP .. ' stay)' } }
+                   { 'images', 'Images in articles' }, { 'cache', 'Recently opened copies (the latest ' .. CACHE_KEEP .. ' stay)' } }
 
 -- the menu's and Settings' cells: one column in portrait, two in landscape
 local function cols() return W > H and 2 or 1 end
@@ -1571,7 +1642,7 @@ local function menu_items()
     items[#items + 1] = { 'Settings', 'settings' }
     return items
   end
-  return { MENU[1], MENU[2], MENU[3], MENU[4], { 'Accounts', 'accounts' } }
+  return { MENU[1], MENU[2], MENU[3], MENU[4], MENU[7], { 'Accounts', 'accounts' } }
 end
 
 local function draw_menu(gg)
@@ -1582,7 +1653,7 @@ local function draw_menu(gg)
   for i, m in ipairs(menu_items()) do
     local x, y, w, h = menu_rect(i)
     gg:rect(x, y, w, h)
-    gg:text(x + 20, y + 16, m[1], { font = F and F.medium })
+    gg:text(x + 20, y + 16, m[2] == 'offline' and ('Offline articles (' .. OF.count() .. ')') or m[1], { font = F and F.medium })
   end
   draw_status(gg)
 end
@@ -1774,6 +1845,7 @@ end
 local function draw_impl(gg)
   sync_screen()
   gg:clear(0)
+  if OF.active() then OF.draw(gg); draw_status(gg); return end   -- the box alone, like the preview
   if screen == 'menu' then draw_menu(gg)
   elseif screen == 'list' then draw_list(gg)
   elseif screen == 'feeds' then draw_feeds(gg)
@@ -1874,6 +1946,7 @@ local function tap(x, y)
         elseif m[2] == 'accounts' then acct = nil
         elseif m[2] == 'settings' then screen = 'settings'
         elseif m[2] == 'feeds' then fetch_feeds()
+        elseif m[2] == 'offline' then OFF.open_offline()
         else open_list(m[2], nil, m[1]); fetch_list() end
         return
       end
@@ -1973,7 +2046,7 @@ open_preview = function(item)
   local btn_h, pad = 44, 16
   -- one size for every article: as tall as the screen allows, with room below it to tap outside
   local h = PREVIEW_BOTTOM - y
-  local max_content = h - pad - pad - btn_h - pad - btn_h - pad
+  local max_content = h - pad - pad - btn_h - pad - btn_h - pad - btn_h - pad
   local kept, used = {}, 0
   for _, ln in ipairs(lines) do
     if used + ln.h > max_content then
@@ -1993,7 +2066,9 @@ open_preview = function(item)
   preview = {
     item = item, lines = kept, box = { x = x, y = y, w = w, h = h },
     btns = { btn(1, 'Prev', 'prev'), btn(2, 'Open', 'open'), btn(3, MOVE_LABEL[m1], m1), btn(4, 'Next', 'next'),
-             btn2(1, MOVE_LABEL[m2], m2), btn2(2, 'Tags', 'tags') },
+             btn2(1, MOVE_LABEL[m2], m2), btn2(2, 'Tags', 'tags'),
+             { x = x + pad, y = by - 2 * (pad + btn_h), w = bw2, h = btn_h, act = 'offline',
+               label = OF.has(item.id) and 'Remove offline' or 'Offline' } },
   }
 end
 
@@ -2084,6 +2159,25 @@ local function preview_tap(x, y)
         open_article(it)
         art.from_preview = it
       elseif b.act == 'tags' then edit_tags(it)
+      elseif b.act == 'offline' then
+        if OF.has(it.id) then
+          OF.remove(it.id)
+          note('removed from offline')
+          if list.kind == 'offline' then
+            local i = index_of(it)
+            local nxt = i and (list.items[i + 1] or list.items[i - 1])
+            remove_from_list(tostring(it.id))
+            if nxt and nxt ~= it then open_preview(nxt) else preview = nil end
+          else
+            open_preview(it)
+          end
+        else
+          note('saving offline...')
+          OF.keep(it, function(ok, err)
+            note(ok and 'saved offline' or ('offline: ' .. short(err, 36)))
+            if preview and preview.item == it then open_preview(it) end
+          end)
+        end
       elseif not can_write() then note('set the access token in Settings')
       else
         -- a move that takes it off this list: the preview goes on to the next one at once
@@ -2103,7 +2197,7 @@ end
 
 function on_input(c, ev)
   ERR = nil   -- a new interaction clears the last error; a new one sets it again
-  if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not preview and not (multi() and acct) then
+  if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not preview and not OF.active() and not (multi() and acct) then
     return false
   end
   keep_wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s)
@@ -2113,7 +2207,21 @@ function on_input(c, ev)
     if ev.type == 'pointer' then
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
-        if screen == 'list' and not preview then
+        local px, py = ev.x or 0, ev.y or 0
+        if OF.active() then
+          -- nothing: the box stays as it is
+        elseif screen == 'menu' then
+          for i, m in ipairs(menu_items()) do
+            local mx, my, mw, mh = menu_rect(i)
+            if px >= mx and px < mx + mw and py >= my and py < my + mh then
+              if m[2] == 'new' or m[2] == 'later' or m[2] == 'shortlist' or m[2] == 'feed' then OF.download_choice(m[2], nil, m[1])
+              elseif m[2] == 'offline' then OF.delete_choice() end
+            end
+          end
+        elseif screen == 'feeds' then
+          local it = py >= TOP + 26 and feeds.items[math.floor((py - (TOP + 26)) / 58) + feeds.top]
+          if it and it.id ~= nil then OF.download_choice('tag', tostring(it.id), it.name) end
+        elseif screen == 'list' and not preview then
           local it = row_item(ev.y or 0)
           if it then open_preview(it) end
         elseif screen == 'article' and not FULL.is_open() and not suppress_up then
@@ -2125,6 +2233,10 @@ function on_input(c, ev)
       if ev.phase ~= 'up' then return end
       if suppress_up then suppress_up = false; return end
       if FULL.is_open() then FULL.view:pointer(ev); return end   -- a picture on the whole screen: zoom, move
+      if OF.active() then
+        if not tostring(ev.gesture or ''):match('^swipe') then OF.tap(ev.x or 0, ev.y or 0) end
+        return
+      end
       if preview then
         local pg = ev.gesture
         if pg == 'swipe_left' or pg == 'swipe_up' then preview_step(1)
@@ -2145,6 +2257,10 @@ function on_input(c, ev)
       if FULL.is_open() then
         -- Back: from a zoomed part to the whole picture, from there to the article
         if not FULL.view:key(k) and k == 'back' then FULL.close() end
+        return
+      end
+      if OF.active() then
+        if k == 'back' then OF.back() end
         return
       end
       if preview then
@@ -2180,7 +2296,7 @@ function on_load(c)
   read_accounts(cache_read('accounts.txt'))   -- the saved list draws the folders at once
   keep_wifi(true)
   -- ask the account list right away: it also brings Wi-Fi up for whatever is opened next
-  if cfg.token == '' then screen = 'settings' else load_accounts('connecting Wi-Fi...') end
+  if cfg.token == '' then screen = 'settings' else load_accounts('connecting Wi-Fi...'); OF.send_queued() end
   keep_wifi(true)
 end
 

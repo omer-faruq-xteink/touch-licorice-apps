@@ -77,7 +77,7 @@ def fake_request(method, url, body, auth):
     if path == '/api/tags.json':
         return 200, json.dumps([{'id': 1, 'label': 'Tech', 'slug': 'tech'}, {'id': 2, 'label': 'books', 'slug': 'books'}])
     if path == '/api/entries.json':
-        assert q.get('detail') == ['metadata'] and q.get('sort') == ['created'] and q.get('perPage') in (['12'], ['3']), q
+        assert q.get('detail') == ['metadata'] and q.get('sort') == ['created'] and q.get('perPage') in (['12'], ['3'], ['5'], ['10'], ['20']), q
         d = entries(q)
         if state.get('old'):                            # ignores detail=metadata: the texts come too
             for e in d['_embedded']['items']: e['content'] = 'y' * 30000
@@ -182,7 +182,7 @@ assert '************' not in texts() and '**' in texts()                   # the
 tap(*BAR(0)); g.flush()                                                # Back: signs in -> refused
 assert calls[-1][0] == 'POST' and calls[-1][1] == BASE + '/oauth/v2/token', calls[-1]
 assert has('sign-in refused: The client credentials are inva'), texts()
-tap(*MENU(4)); tap(*SET(2)); typed('sec')
+tap(*MENU(5)); tap(*SET(2)); typed('sec')
 n = len(calls)
 tap(*BAR(0)); g.flush()
 m, url, body, _ = calls[n]
@@ -323,6 +323,49 @@ assert 'Story 2' in t and 'Story 4' in t and 'Story 5' not in t and any('1-3 / 3
 tap(*BAR(2)); g.flush()
 assert 'perPage=3&page=2' in calls[-1][1] and 'Story 5' in texts()
 state['old'] = False
+
+# ---- offline articles (tools/gamekit/offline.lua): kept, read without network, archive waits
+def offline_ids(): return [ln.split('\t')[0] for ln in str(store['offline.txt'] or '').split('\n') if ln]
+g = load()
+assert 'Offline articles (0)' in texts(), texts()
+tap(*MENU(0)); g.flush()
+long_press(100, row_y(0))
+tap_label('Offline')
+kid = offline_ids()
+assert len(kid) == 1 and str(store['o%s.txt' % kid[0]]).startswith('IPA2\n') and 'Remove offline' in texts(), (kid, texts())
+kid = kid[0]
+key('back'); key('back')
+state['down'] = True
+tap_label('Offline articles (1)')
+n = len(calls)
+tap(100, row_y(0)); g.flush()
+assert len(calls) == n and 'offline' in texts() and any(s.startswith('Paragraph ') for s in texts()), texts()
+for _ in range(80): key('right')
+key('back'); g.flush()
+assert str(store['offline.txt']).split('\t')[1] == '1', store['offline.txt']
+long_press(100, row_y(0))
+tap_label('Archive')
+assert store['o%s.txt' % kid] is None and offline_ids() == [] and str(store['actions.txt']) == 'archive ' + kid, store['actions.txt']
+state['down'] = False
+n = len(calls)
+g = load()
+assert ('PATCH', 'archive=1') in [(c[0], c[2]) for c in calls[n:] if c[1].endswith('/%s.json' % kid)] and str(store['actions.txt']) == '', calls[n:]
+long_press(*MENU(0))
+n = len(calls)
+tap_label('Download newest 5')
+assert any('perPage=5' in c[1] and 'archive=0' in c[1] for c in calls[n:]) and len(offline_ids()) == 5, (calls[n:], offline_ids())
+tap_label('Close')
+tap(*MENU(3)); g.flush()                                     # a tag's long press downloads from that tag
+long_press(100, row_y(1))
+n = len(calls)
+tap_label('Download newest 5')
+assert any('tags=Tech' in c[1] and 'perPage=5' in c[1] for c in calls[n:]), calls[n:]
+tap_label('Close'); key('back')
+assert any(s.startswith('Offline articles (') for s in texts()), texts()
+long_press(*MENU(4))
+lbl = [s for s in texts() if s.startswith('Delete all (')][0]
+tap_label(lbl); tap_label('Tap again: d' + lbl[1:])
+assert 'Offline articles (0)' in texts(), texts()
 
 # landscape (API 2.18): Settings offers Screen; turning gives 800 x 480, two menu columns, 6 rows
 # a list page (the server is asked for 6), nothing past the edges, and back to portrait

@@ -8,6 +8,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 - **Dictionary 1.0.1: the first screen points to the app's page.** With no dictionary yet, it shows a QR code and the address of the Dictionary page on the site, which has a ready-made English dictionary (WordNet) and the converter for any StarDict one, then where to copy the files. No Python needed.
 - **Ink Sky 1.1.1: Sky Tonight has a new name.** It was called Sky Tonight, the name of another stargazing app; it is now Ink Sky, an update over the old one as ever, with your place and settings kept. The swordfish (Dorado) is Schwertfisch in German, and the bright star of the Indian (Indus) is Alpha Indi, its old name The Persian in brackets. Suggested by the Xteink team.
 - **Delve 1.0.2: a damaged save no longer opens a broken run.** A run.txt that does not read (cut short, edited by hand) is dropped on Continue, with a note, instead of opening a depth 0 game with no life; New run starts as ever. How to play says that today's dungeon follows the reader's own date, so it changes at midnight local time. Suggested by the Xteink team.
+- **Instapaper 1.5.0, wallabag 1.6.0 and Readwise 1.5.0: offline articles.** **Offline** in an article's long-press preview keeps it on the card, and a long press on a list (Instapaper: Unread, Starred, a folder; wallabag: Unread, Starred, a tag; Readwise: Inbox, Later, Shortlist, Feed, a tag) offers **Download newest 5 / 10 / 20**. **Offline articles (N)** in the menu reads them without Wi-Fi, at the page you left (Instapaper also sends the progress when the reader is online again); a long press there offers **Delete read** and **Delete all**. Archive and Star (Readwise: Archive, Later, Inbox) without a connection are done at once and sent at the next start. A dropped connection is tried once more, then that article is skipped, as is one the service cannot give (Instapaper's "parsed content unavailable"); Readwise waits a minute when Reader says too many requests. Up to 200 articles, text only.
 
 ## Thanks
 
@@ -19,8 +20,11 @@ Idea to select a map pack by [@Dtrieb](https://github.com/Dtrieb).
 |---|---|
 | `delve.xtapp` | Delve 1.0.2 |
 | `dict.xtapp` | Dictionary 1.0.1 |
+| `instapaper.xtapp` | Instapaper 1.5.0 |
 | `offlinemap.xtapp` | Offline Map 1.1.1 |
+| `readwise.xtapp` | Readwise 1.5.0 |
 | `skytonight.xtapp` | Ink Sky 1.1.1 (was Sky Tonight) |
+| `wallabag.xtapp` | wallabag 1.6.0 |
 | all other packages | unchanged since v0.26.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.

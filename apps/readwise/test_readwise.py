@@ -54,6 +54,9 @@ def answer(method, url, body, headers):
         return 401, '{"detail":"Invalid token."}'
     if state['throttle']:
         return 429, '{"detail":"Request was throttled."}'
+    if state.get('throttle_n'):                          # throttled this many times, then served
+        state['throttle_n'] -= 1
+        return 429, '{"detail":"Request was throttled."}'
     u = urlparse(url)
     q = {k: v[0] for k, v in parse_qs(u.query).items()}
     if u.path == '/api/v3/tags/':
@@ -390,8 +393,8 @@ key('back')
 # deleting the offline copies (Settings, two taps) removes the kept files too, also a stray one
 g.files['doc_01docstray.json'] = '{"a": 1}'
 assert g.files['doc_01doc0070.json'] is not None
-key('back'); key('back'); tap(*MENU(6))
-x, y = recs()[[v for v in texts() if v.startswith('Articles saved offline')][0]]
+key('back'); key('back'); tap(*MENU(7))
+x, y = recs()[[v for v in texts() if v.startswith('Recently opened copies')][0]]
 tap(x + 5, y + 30); tap(x + 5, y + 30)
 assert g.files['doc_01doc0070.json'] is None and g.files['doc_01docstray.json'] is None and str(g.store['books.txt']) == ''
 assert not [k for k in g.store.keys() if str(k).startswith('a01doc') and g.store[k] is not None]
@@ -432,11 +435,70 @@ assert calls[-1][3]['Authorization'] == 'Token rwTOKEN123456', calls[-1]
 assert 'changes go straight to Readwise' in texts() and not any('ERR' in x for x in texts())
 
 # Settings: the token, text size, images, offline copies; no Worker fields any more
-key('back'); tap(*MENU(6))
+key('back'); tap(*MENU(7))
 t = texts()
 assert 'Access token (readwise.io/access_token)' in t and 'Text size (articles and previews)' in t, t
 assert not any('Worker' in x for x in t), t
 key('back')
+
+# offline articles (tools/gamekit/offline.lua): kept, read without network, a move waits, rate limit
+L.execute("""
+net_down = false
+local real_request = ctx.net.request
+ctx.net.request = function(self, opts, fn)
+  if net_down then
+    local f = fn
+    pending[#pending + 1] = function() f(ctx, { error = 'no_network' }) end
+    return { cancel = function() end }
+  end
+  return real_request(self, opts, fn)
+end
+""")
+def offline_ids(): return [ln.split('\t')[0] for ln in str(g.store['offline.txt'] or '').split('\n') if ln]
+def docs_asked(since): return [c[1].split('id=')[1].split('&')[0] for c in calls[since:] if '/list/?id=' in c[1]]
+assert 'Offline articles (0)' in texts(), texts()
+tap(*MENU(0)); g.flush()
+long_press(100, row_y(5))                                    # Story 5's preview: Offline keeps it
+n = len(calls)
+tap_label('Offline'); g.flush()
+assert offline_ids() == ['01doc0005'] and str(g.store['o01doc0005.txt']).startswith('IPA3\nStory 5\n'), offline_ids()
+assert 'Remove offline' in texts() and docs_asked(n) == ['01doc0005'], (texts(), calls[n:])
+key('back'); key('back')
+L.execute("net_down = true")
+tap_label('Offline articles (1)')
+n = len(calls)
+tap(100, row_y(0)); g.flush()
+assert 'offline' in texts() and any(x.startswith('Paragraph ') for x in texts()), texts()
+assert not [c for c in calls[n:] if '/list/' in c[1]], calls[n:]           # (marking it seen may try, quietly)
+for _ in range(80): key('right')
+key('back'); g.flush()
+assert str(g.store['offline.txt']).split('\t')[1] == '1', g.store['offline.txt']
+long_press(100, row_y(0))
+tap_label('Archive'); g.flush()                              # no network: the move waits, the copy goes
+assert g.store['o01doc0005.txt'] is None and offline_ids() == [] and str(g.store['actions.txt']) == 'archive 01doc0005', g.store['actions.txt']
+L.execute("net_down = false")
+L.execute(f"dofile([[{SRC}]])")
+g = L.globals(); g.pending = L.table(); g.on_load(g.ctx); g.flush()
+assert any(c[0] == 'PATCH' and c[1].endswith('/update/01doc0005/') and '"archive"' in c[2] for c in calls[-4:]), calls[-4:]
+assert str(g.store['actions.txt']) == ''
+# Download newest 5 from Inbox: Reader's rate limit makes it wait a minute, then it goes on
+long_press(*MENU(0))
+state['throttle_n'] = 1
+n = len(calls)
+tap_label('Download newest 5'); g.flush()
+assert any('limit=5&location=new' in c[1] for c in calls[n:]), calls[n:]
+assert len(offline_ids()) == 5 and 'Close' in texts() and any('5 new' in x for x in texts()), (offline_ids(), texts())
+tap_label('Close')
+# a tag's long press downloads from that tag; Delete all empties the list
+tap(*MENU(5)); g.flush()
+long_press(100, row_y(0)); n = len(calls)
+tap_label('Download newest 5'); g.flush()
+assert any('limit=5&tag=Big%20Ideas' in c[1] for c in calls[n:]) and '01doc0060' in offline_ids(), calls[n:]
+tap_label('Close'); key('back')
+assert 'Offline articles (6)' in texts(), texts()
+long_press(*MENU(6)); tap_label('Delete all (6)'); tap_label('Tap again: delete all (6)')
+assert 'Offline articles (0)' in texts() and g.store['o01doc0060.txt'] is None, texts()
+
 # landscape (API 2.18): Settings offers Screen; turning gives 800 x 480, two menu columns, 6 rows
 # a list page (Reader is asked for 6), and an open article laid out again at the same place
 L.execute("""
@@ -453,7 +515,7 @@ g = L.globals()
 g.pending = L.table()
 g.on_load(g.ctx); g.flush()
 key('back') if 'Settings' not in texts() else None
-tap(*MENU(6))
+tap(*MENU(7))
 assert 'Screen (turns the app)' in texts() and 'portrait   (tap to change)' in texts(), texts()
 x, y = recs()['portrait   (tap to change)']
 tap(x + 5, y + 5)

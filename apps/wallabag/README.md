@@ -62,9 +62,20 @@ The device must be on Wi-Fi; the app keeps it on while in use and lets it go whe
   opens that way next time; in landscape a list page holds 6 rows (the server is asked for 6 at a
   time), the menu and Settings take two columns, and an open article is laid out again at about the
   same place.
-- Opened articles and lists are saved on the card and open without a connection. The 100 most
-  recently opened articles stay; an archived article's copy goes at once. **Articles saved
-  offline** in Settings: tap twice to delete them all.
+- **Offline articles**, for reading where there is no Wi-Fi: **Offline** in an article's
+  long-press preview keeps it on the card (the button then reads **Remove offline**), and a
+  **long press on Unread, Starred or a tag** (Tags) offers **Download newest 5 / 10 / 20**: the
+  newest ones not kept yet are saved one by one, with **Stop** (one that fails for want of network
+  is tried once more, then skipped). **Offline articles (N)** in the
+  menu lists them, newest kept first, and opens them without a connection, at the page you left.
+  A **long press on Offline articles** offers **Delete read** (read to at least 95 % on this
+  reader: wallabag keeps no position) and **Delete all**, each after a second tap. Up to 200 are
+  kept, text only. They stay until removed, deleted or archived.
+- **Archive** and **Star** without a connection are done on the reader at once and sent to the
+  server at the next start.
+- Opened articles and lists are also saved on the card and open without a connection. The 100 most
+  recently opened articles stay; an archived article's copy goes at once. **Recently opened
+  copies** in Settings: tap twice to delete them all (offline articles stay).
 
 ## AI questions (optional)
 

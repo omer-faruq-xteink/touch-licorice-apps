@@ -93,10 +93,24 @@ out of free credits or busy for a while: try again later.
   place at 2x, then 4x, each part cut from the original so it stays sharp; drag to move it, the
   arrow keys move half a screen. **Zoom out** goes back a step, **Back** to the whole picture and
   then to the article.
-- Opened articles and lists are saved on the card and open again without a connection. The 100
-  most recently opened articles stay; older copies are removed, and an archived article's copy
-  goes at once. **Articles saved offline** in Settings shows how many there are; tap it twice to
-  delete them all (lists, settings and reading progress stay).
+- **Offline articles**, for reading where there is no Wi-Fi: **Offline** in an article's
+  long-press preview keeps it on the card (the button then reads **Remove offline**), and a
+  **long press on Unread, Starred or a folder** offers **Download newest 5 / 10 / 20**: the
+  newest articles there that are not kept yet are saved one by one, with **Stop**; one that fails
+  for want of network is tried once more, then skipped, and one Instapaper cannot parse (HTTP 400)
+  is skipped at once; when Instapaper's parser says 402 / 429
+  (out of credits, busy) the download stops and says so.
+  **Offline articles (N)** in the menu lists them, newest kept first, and opens them without a
+  connection; their reading progress is kept and sent when the reader is online again. A
+  **long press on Offline articles** offers **Delete read** (read to at least 95 %, here or
+  elsewhere) and **Delete all**, each after a second tap. Up to 200 are kept, text only (with
+  Images on, pictures show when online). They stay until removed, deleted or archived.
+- **Archive** and **Star** without a connection are done on the reader at once and sent to
+  Instapaper at the next start.
+- Opened articles and lists are also saved on the card and open again without a connection. The
+  100 most recently opened articles stay; older copies are removed, and an archived article's copy
+  goes at once. **Recently opened copies** in Settings shows how many there are; tap it twice to
+  delete them all (offline articles, lists, settings and reading progress stay).
 
 ## AI questions (optional)
 

@@ -65,9 +65,23 @@ menu's second line says `changes go straight to Readwise`, or `no access token: 
   `AppFiles/readwise/doc_<id>.json` and reads it a part at a time. The files of the 5 documents
   opened last stay (archiving one, or deleting the offline copies in Settings, removes it); an
   older one is fetched again when needed. A PDF that Reader has no text for shows its summary.
-- Opened documents and lists are saved on the card and open again without a connection. The 100
-  most recently opened documents stay; an archived document's copy goes at once. **Articles saved
-  offline** in Settings shows how many there are; tap it twice to delete them all.
+- **Offline articles**, for reading where there is no Wi-Fi: **Offline** in a document's
+  long-press preview keeps it on the card (the button then reads **Remove offline**), and a
+  **long press on Inbox, Later, Shortlist, Feed or a tag** (Tags) offers **Download newest 5 / 10 /
+  20**: the newest ones not kept yet are saved one by one, with **Stop** (one that fails for want
+  of network is tried once more, then skipped). When Reader says too
+  many requests (it allows 20 a minute), the download waits a minute and goes on. **Offline
+  articles (N)** in the menu lists them and opens them without a connection, at the page you left;
+  of a book or another document read in parts, the first part is kept (the rest needs Wi-Fi). A
+  **long press on Offline articles** offers **Delete read** (read to at least 95 % on this reader)
+  and **Delete all**, each after a second tap. Up to 200 are kept, text only. They stay until
+  removed, deleted or archived.
+- **Archive** and **Later / Inbox** without a connection are done on the reader at once and sent
+  to Reader at the next start (tags need a connection).
+- Opened documents and lists are also saved on the card and open again without a connection. The
+  100 most recently opened documents stay; an archived document's copy goes at once. **Recently
+  opened copies** in Settings shows how many there are; tap it twice to delete them all (offline
+  articles stay).
 - Reader allows 20 list requests a minute; paging very fast can answer `Readwise: too many
   requests, wait a minute`.
 
