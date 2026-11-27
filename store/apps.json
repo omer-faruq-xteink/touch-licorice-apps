@@ -114,10 +114,10 @@
     "app_id": "instapaper",
     "listing_id": "u_ac3cdd4ad8b447159cc33fe6c138ddaa",
     "project_id": "900b4ce0-352d-4960-98d6-2e8c46978cd9",
-    "release_version": "1.4.0",
-    "status": "published",
+    "release_version": "1.5.0",
+    "status": "in review",
     "live_version": "1.4.0",
-    "submitted": "2026-11-17"
+    "submitted": "2026-11-27"
   },
   "kakuro": {
     "name": "Kakuro",
@@ -234,10 +234,10 @@
     "app_id": "readwise",
     "listing_id": "u_4ad5b5be8f5846c082535c2b806e2e67",
     "project_id": "9f9f4778-901e-4a18-b863-033d9384a44c",
-    "release_version": "1.4.0",
-    "status": "published",
+    "release_version": "1.5.0",
+    "status": "in review",
     "live_version": "1.4.0",
-    "submitted": "2026-11-17"
+    "submitted": "2026-11-27"
   },
   "rss": {
     "name": "RSS",
@@ -354,10 +354,10 @@
     "app_id": "wallabag",
     "listing_id": "u_a2c2addaabf84bd8bee91bd4b85c7c37",
     "project_id": "e3ab6293-9ad8-4e80-a5b6-433447d65052",
-    "release_version": "1.5.0",
-    "status": "published",
+    "release_version": "1.6.0",
+    "status": "in review",
     "live_version": "1.5.0",
-    "submitted": "2026-11-17"
+    "submitted": "2026-11-27"
   },
   "weather": {
     "name": "Weather",

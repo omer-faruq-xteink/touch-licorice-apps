@@ -50,7 +50,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `hackernews` | Hacker News | `hackernews` | 1.5.0 | published | 1.5.0 | 2026-11-17 | `70abf652-40aa-4091-ac58-9dfa81e818a5` |
 | `hashi` | Hashi | `hashi` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `5bc739e3-198a-45ec-adec-c670eb0f2dae` |
 | `icebound` | Icebound | `icebound` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `40ecbc96-ad7d-42b3-83bb-0992d9ce21a5` |
-| `instapaper` | Instapaper | `instapaper` | 1.4.0 | published | 1.4.0 | 2026-11-17 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
 | `kakuro` | Kakuro | `kakuro` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `81dbbe6a-3f72-438f-9db8-5c105c5328f4` |
 | `klondike` | Klondike | `klondike` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `cb0f7994-54d7-41a6-963d-fc1fd466c3d6` |
 | `knightstour` | Knight's Tour | `knightstour` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `34c4be95-b474-4ee7-8224-ead826489eb8` |
@@ -67,7 +66,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `pianofollow` | Piano Follow | `pianofollow` | 1.0.0 | published | 1.0.0 | 2026-11-12 | `c4df4a87-1974-41e8-a519-54004eba26a0` |
 | `portwren` | Port Wren | `portwren` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `b4065093-1a41-46a9-a686-083806b27f9c` |
 | `queens` | Queens | `queens` | 1.0.0 | published | 1.0.0 | 2026-11-03 | `bf6810f5-1e65-4774-8cf2-4428f90b18d5` |
-| `readwise` | Readwise | `readwise` | 1.4.0 | published | 1.4.0 | 2026-11-17 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
 | `riverstead` | Riverstead | `riverstead` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `298e583e-2292-44f7-837f-dc4a34d6440f` |
 | `rss` | RSS | `rss` | 1.5.0 | published | 1.5.0 | 2026-11-17 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
 | `slidepuzzle` | Slide Puzzle | `slidepuzzle` | 1.3.2 | published | 1.3.2 | 2026-11-15 | `115c852b-a613-4070-adab-d4ec60954c63` |
@@ -79,7 +77,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `tbr` | TBR Planner | `tbr` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `fa00e2a6-b3c6-4be5-8005-23255a6a91ea` |
 | `textadv` | Text adventures | `textadv` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `09148091-fa75-4eed-94f4-4cdface99a69` |
 | `timekeeper` | Timekeeper | `timekeeper` | 1.0.1 | published | 1.0.1 | 2026-11-10 | `d80faaff-07e6-4c30-8d38-a15a1ee79e64` |
-| `wallabag` | wallabag | `wallabag` | 1.5.0 | published | 1.5.0 | 2026-11-17 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
 | `weather` | Weather | `weather` | 1.1.1 | published | 1.1.1 | 2026-11-14 | `7d246638-873f-49ee-918b-80b6151ef871` |
 | `wikipedia` | Wikipedia | `wikipedia` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 | `wordclock` | Word Clock | `wordclock` | 1.0.0 | published | 1.0.0 | 2026-11-15 | `cbe64711-6b8e-455e-8394-4a12e4435fbe` |
@@ -89,6 +86,9 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `delve` | Delve | `delve` | 1.0.2 | in review | 1.0.1 | 2026-11-19 | `f48f0c06-c0cf-4cec-a8c9-8c0523c558e6` |
 | `dict` | Dictionary | `dict` | 1.0.1 | in review | 1.0.0 | 2026-11-17 | `2f18566f-7cf9-46ee-80bc-bf455514b984` |
 | `skytonight` | Ink Sky | `skytonight` | 1.1.1 | in review | 1.1.0 | 2026-11-19 | `f17ef4eb-59be-469b-9ad7-796b984cab58` |
+| `instapaper` | Instapaper | `instapaper` | 1.5.0 | in review | 1.4.0 | 2026-11-27 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
 | `offlinemap` | Offline Map | `offlinemap` | 1.1.1 | in review | 1.1.0 | 2026-11-18 | `7f57203c-f82e-4665-88e8-549f97c8cca2` |
+| `readwise` | Readwise | `readwise` | 1.5.0 | in review | 1.4.0 | 2026-11-27 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
+| `wallabag` | wallabag | `wallabag` | 1.6.0 | in review | 1.5.0 | 2026-11-27 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
 
-53 published, 4 in review or draft, 57 in all.
+50 published, 7 in review or draft, 57 in all.
