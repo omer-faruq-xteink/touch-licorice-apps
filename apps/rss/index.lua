@@ -3447,6 +3447,7 @@ local function net_finish(job, resp, err)
   if net_active == job then net_active = nil end
   if not net_active and #net_queue == 0 then loading = nil end
   job.on_result(resp, err)
+  if resp ~= nil and net_queue.online then net_queue.online() end   -- the network answers again
   net_pump()
   pcall(function() ctx:invalidate() end)
 end
@@ -3454,6 +3455,11 @@ end
 net_pump = function()
   if net_active or #net_queue == 0 then return end
   local job = table.remove(net_queue, 1)
+  if net_queue.hold and net_queue.hold(job) then     -- the offline articles: it waits, Wi-Fi stays off
+    job.done = true
+    job.on_result(nil, 'offline: waits for Wi-Fi')
+    return net_pump()
+  end
   net_active = job
   job.since = now_ms()
   loading = job.label
@@ -3490,9 +3496,10 @@ local function net_unstick()
   end
 end
 
-local function net_submit(opts, label, timeout, on_result)
+-- user: asked for by the user (a picture, an AI question): it goes even in the offline articles
+local function net_submit(opts, label, timeout, on_result, user)
   opts.timeout_ms = timeout
-  net_queue[#net_queue + 1] = { opts = opts, label = label, timeout = timeout, on_result = on_result }
+  net_queue[#net_queue + 1] = { opts = opts, label = label, timeout = timeout, on_result = on_result, user = user }
   net_pump()
 end
 local cfg = { host = '', token = '', auth = '', full = false, size = 'default', images = false, screen = 'portrait',
@@ -3665,7 +3672,7 @@ local function fetch_image(url, on_done, accept)
     local body = type(resp) == 'table' and resp.body or nil
     if type(body) ~= 'string' or (st and st >= 400) then on_done(nil, 'HTTP ' .. tostring(st)); return end
     on_done(body)
-  end)
+  end, true)
 end
 
 local function request(path, on_done, label)
@@ -5106,7 +5113,8 @@ local function draw_settings(gg)
 end
 
 UI = require('aiui').new({
-  cfg = cfg, save = save_cfg, note = note, refresh = refresh, submit = net_submit, keep_wifi = keep_wifi,
+  cfg = cfg, save = save_cfg, note = note, refresh = refresh, keep_wifi = keep_wifi,
+  submit = function(o, l, t, f) net_submit(o, l, t, f, true) end,   -- an AI question: asked for
   wrap = wrap_para, style = st, font = font_of, bar = bar, bar_hit = bar_hit, cell = cell, fit = fit, short = short,
   draw_status = draw_status, busy = busy, status = function() return status end,
   dims = function() return W, H, TOP end,
@@ -6095,6 +6103,21 @@ function on_input(c, ev)
   if not ok then ERR = tostring(e) end
   refresh()
   return true
+end
+
+-- In the offline articles no request brings Wi-Fi up except the ones asked for (a picture, an AI
+-- question, a download): the others fail at once as "waits for Wi-Fi" and wait in their queues
+-- (Archive, Star, read, reading progress, highlights), sent once the network answers again
+net_queue.hold = function(job)
+  if job.user or OF.active() or not OFR.offline_mode() then return false end
+  OFR.deferred = true
+  return true
+end
+net_queue.online = function()
+  if not OFR.deferred or OFR.offline_mode() then return end
+  OFR.deferred = nil
+  OF.send_queued()
+  HL.send_pending()
 end
 
 function on_load(c)

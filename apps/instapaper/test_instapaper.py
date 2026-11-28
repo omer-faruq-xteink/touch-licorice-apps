@@ -490,25 +490,29 @@ assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1001/move') for c in cal
 assert str(g.store['actions.txt']) == '', g.store['actions.txt']
 key('back')
 tap(*MENU(0)); g.flush()
-long_press(100, row_y(2)); tap_label('Offline'); g.flush()  # Story 2 kept; an archive refused by the server is not queued
+long_press(100, row_y(2)); tap_label('Offline'); g.flush()  # Story 2 kept
 key('back'); key('back')
 tap_label('Offline articles (1)')
 long_press(100, row_y(0))
-state['token_ok'] = False
-tap_label('Archive'); g.flush()
-state['token_ok'] = True
-assert str(g.store['actions.txt'] or '') == '' and offline_ids() == ['1002'], (g.store['actions.txt'], offline_ids())
+n = len(calls)
+tap_label('Archive'); g.flush()                              # in the offline articles: no request, it waits
+assert len(calls) == n and str(g.store['actions.txt']) == 'archive 1002' and offline_ids() == [], (calls[n:], g.store['actions.txt'])
+assert 'archive waits for Wi-Fi' in texts(), texts()
 key('back'); key('back')
+tap(*MENU(0)); g.flush()                                     # the network answers again: what waited goes
+assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1002/move') for c in calls[n:]), calls[n:]
+assert str(g.store['actions.txt'] or '') == '', g.store['actions.txt']
+key('back')
 # Download newest 5 from Unread's long press: only the missing ones are fetched
 long_press(*MENU(0))
 assert 'Download newest 5' in texts() and 'Download newest 20' in texts(), texts()
 n = len(calls)
-copied = [i for i in ('1000', '1001', '1003', '1004') if g.store['a%si.txt' % i] is not None or g.store['a%s.txt' % i] is not None]   # recently opened: no request
+copied = [i for i in ('1000', '1001', '1002', '1003', '1004') if g.store['a%si.txt' % i] is not None or g.store['a%s.txt' % i] is not None]   # recently opened: no request
 tap_label('Download newest 5'); g.flush()
 assert any('section=home&limit=5&offset=0' in c[1] for c in calls[n:]), calls[n:]
-assert parses(n) == [i for i in ('1000', '1001', '1003', '1004') if i not in copied] and len(offline_ids()) == 5, (parses(n), copied)
+assert parses(n) == [i for i in ('1000', '1001', '1002', '1003', '1004') if i not in copied] and len(offline_ids()) == 5, (parses(n), copied)
 t = texts()
-assert 'Close' in t and any('4 new' in x for x in t), t
+assert 'Close' in t and any('5 new' in x for x in t), t
 tap_label('Close')
 assert 'Offline articles (5)' in texts(), texts()
 # Delete read / Delete all from the Offline row's long press, each after a second tap

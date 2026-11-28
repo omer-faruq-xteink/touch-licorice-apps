@@ -283,6 +283,22 @@ marks = [u for u in requests[n:] if '/api/mark/201' in u]
 assert marks and 'read=1' in marks[0] and 'acct=2' in marks[0], requests[n:]
 assert str(g.store['actions.txt'] or '') == '', g.store['actions.txt']
 
+# with the network up too: an offline article sends nothing (no request brings Wi-Fi up); its read
+# mark waits and goes once the network answers again (here: an account's Unread)
+tap_label('Offline (3)')
+tap_label('Articles (3)')
+n = len(requests)
+tap_label('Home one'); g.flush()
+assert requests[n:] == [] and str(g.store['actions.txt'] or '').startswith('read '), (requests[n:], g.store['actions.txt'])
+queued = str(g.store['actions.txt'])
+for _ in range(8):
+    key('right')                                      # read to the end again, as before
+key('back'); key('back'); key('back')
+assert 'Offline (3)' in texts(), texts()
+tap_label('Home'); tap_label('Unread'); g.flush()
+assert any('/api/mark/201' in u for u in requests[n:]) and str(g.store['actions.txt'] or '') == '', (queued, requests[n:])
+key('back'); key('back')
+
 # long-press Offline: Delete read, then Delete all (each after a second tap)
 hold_prefix('Offline (3)')
 tap_label('Delete read (2)')                          # Home one (to its last page) and A story 3 (one page)

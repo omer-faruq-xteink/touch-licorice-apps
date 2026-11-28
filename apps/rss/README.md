@@ -112,8 +112,9 @@ or with an older Worker, the app looks exactly as before. Nothing to set in the 
 - Wi-Fi is kept up while the app is used (5 minutes from the last tap) and let go when you leave,
   so pages load in about a second and a half even with Wi-Fi off in the device settings.
   In **Offline** (its menu, the downloaded articles and an article or the AI questions opened from
-  them) Wi-Fi is not kept up: it is let go, so the reader can turn it off; downloading and
-  Choose feeds still bring it up for their requests.
+  them) Wi-Fi is not kept up and nothing there brings it up: a read mark waits and goes once the
+  network answers again (or at the next start). Downloading, Choose feeds, an AI question or a
+  tapped picture, asked for by you, still use the network.
 - Network requests run one at a time (the device does not carry two at once). One with no
   answer is cancelled after 30 s, 60 s for an article; Reload gives up a stuck one at once.
 - A list that fails to load is tried once more; if it still fails, the screen says why (and

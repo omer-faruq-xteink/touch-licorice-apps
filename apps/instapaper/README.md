@@ -28,8 +28,9 @@ it once, in a computer's browser (a few minutes; the steps are under
 
 The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave.
 In **Offline articles** (and an article or the AI questions opened from them) the app does not
-keep Wi-Fi up: it lets it go, so the reader can turn Wi-Fi off; a request made there (Ask AI, a
-picture) still brings it up for itself.
+keep Wi-Fi up, and nothing done there brings it up: Archive, Star, marks, reading progress and
+highlights to send wait and go once the network answers again (or at the next start). Only what
+you ask for yourself, an AI question or a tapped picture, uses the network there.
 
 ### Getting an access token
 
