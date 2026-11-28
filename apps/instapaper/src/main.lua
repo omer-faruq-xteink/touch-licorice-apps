@@ -791,7 +791,7 @@ function OFF.offline_mode()
     or screen == 'aimenu' or screen == 'aiask')
 end
 function OFF.wifi()
-  if not OFF.offline_mode() then keep_wifi(); return end
+  if not OFF.offline_mode() then if OFF.awake then keep_wifi() end; return end
   if wifi_kept_at ~= false and not net_active and #net_queue == 0 then
     wifi_kept_at = false                             -- the next keep_wifi() calls the host again
     pcall(function() ctx.net:keep_wifi(1) end)
@@ -1714,7 +1714,7 @@ local function edit_setting(i)
   if s[1] == 'size' then screen = 'textsize'; return end
   local ok, err = pcall(function()
     ctx.input:text({ title = s[2], text = cfg[s[1]], max_bytes = 256 }, function(c, v)
-      if type(v) == 'string' then cfg[s[1]] = v:gsub('^%s+', ''):gsub('%s+$', ''); save_cfg() end
+      if type(v) == 'string' then cfg[s[1]] = v:gsub('^%s+', ''):gsub('%s+$', ''); save_cfg(); OFF.typed = true end
       refresh()
     end)
   end)
@@ -1812,6 +1812,7 @@ local function tap(x, y)
     for i, m in ipairs(menu_items()) do
       local mx, my, mw, mh = menu_rect(i)
       if x >= mx and x < mx + mw and y >= my and y < my + mh then
+        if m[2] ~= 'offline' and m[2] ~= 'settings' then OFF.wake() end
         if m[2] == 'acct' then acct = m[3]
         elseif m[2] == 'accounts' then acct = nil
         elseif m[2] == 'settings' then screen = 'settings'
@@ -1835,7 +1836,7 @@ local function tap(x, y)
       end
     end
   elseif screen == 'settings' then
-    if y < 46 then screen = 'menu'; clear_armed = false; load_accounts(); return end
+    if y < 46 then screen = 'menu'; clear_armed = false; OFF.from_settings(); return end
     for i = 1, #settings_list() do
       local sx, sy, sw = setting_rect(i)
       if x >= sx and x < sx + sw and y >= sy + 24 and y < sy + 72 then edit_setting(i); return end
@@ -2142,7 +2143,7 @@ function on_input(c, ev)
       if k == 'back' then
         if screen == 'article' then article_back()
         elseif UI.handles(screen) then UI.back()
-        elseif screen == 'settings' then screen = 'menu'; clear_armed = false; load_accounts()
+        elseif screen == 'settings' then screen = 'menu'; clear_armed = false; OFF.from_settings()
         elseif screen == 'textsize' then screen = 'settings'
         elseif screen ~= 'menu' then screen = 'menu'
         elseif multi() and acct then acct = nil end
@@ -2162,7 +2163,7 @@ end
 -- question, a download): the others fail at once as "waits for Wi-Fi" and wait in their queues
 -- (Archive, Star, read, reading progress, highlights), sent once the network answers again
 net_queue.hold = function(job)
-  if job.user or OF.active() or not OFF.offline_mode() then return false end
+  if job.user or OF.active() or not OFF.offline_mode() or screen == 'offline' then return false end
   OFF.deferred = true
   return true
 end
@@ -2174,16 +2175,33 @@ net_queue.online = function()
   send_pending()                                   -- reading progress
 end
 
+-- Wi-Fi only once it is wanted: the app starts without it, so reading the offline articles never
+-- brings it up; a tap on a menu row other than Offline and Settings does (as the start did before:
+-- load_accounts, and what waited goes once it answers)
+function OFF.wake()
+  if OFF.awake then return end
+  OFF.awake = true
+  keep_wifi(true)
+  load_accounts('connecting Wi-Fi...')
+end
+
+-- Back from Settings: a connection setting typed in this time (a token, the server, a password) is
+-- checked at once (Wi-Fi comes up); else nothing until a menu row wants the network
+function OFF.from_settings()
+  if not OFF.typed then if OFF.awake then load_accounts() end; return end
+  OFF.typed = nil
+  if OFF.awake then load_accounts() else OFF.wake() end
+end
+
 function on_load(c)
   load_cfg()
   A.normalize(cfg)                 -- aion: a boolean
   UI.import()
   if cfg.screen == 'landscape' then apply_orientation() end   -- the first frame is already turned
   read_accounts(cache_read('accounts.txt'))   -- the saved list draws the folders at once
-  keep_wifi(true)
-  -- ask the account list right away: it also brings Wi-Fi up for whatever is opened next
-  if cfg.token == '' then screen = 'settings' else load_accounts('connecting Wi-Fi...'); send_pending(); OF.send_queued(); HL.send_pending() end
-  keep_wifi(true)
+  -- no Wi-Fi at start (OFF.wake): what waited goes once the network answers (net_queue.online)
+  OFF.deferred = true
+  if cfg.token == '' then screen = 'settings' end
 end
 
 function on_leave()

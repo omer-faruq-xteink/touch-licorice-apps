@@ -33,6 +33,9 @@ kept in `config.txt` to sign in again once the refresh token has run out; leave 
 the app asks for it then. Changing any sign-in setting signs in afresh.
 
 The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave.
+The app does not bring Wi-Fi up at start, so reading only the offline articles never needs it:
+the first tap on a menu row other than **Offline articles** and **Settings** does (and so does
+Back from Settings after typing a connection setting there).
 In **Offline articles** (and an article or the AI questions opened from them) the app does not
 keep Wi-Fi up, and nothing done there brings it up: Archive, Star, marks, reading progress and
 highlights to send wait and go once the network answers again (or at the next start). Only what

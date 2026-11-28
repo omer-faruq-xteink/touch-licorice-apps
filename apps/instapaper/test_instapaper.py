@@ -146,7 +146,7 @@ g.inputs[1](g.ctx, '  tok123456789  ')
 g.inputs = L.table()
 assert g.store['config.txt'] == 'token=tok123456789\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual', g.store['config.txt']
 assert 'tok1...6789' in texts()
-tap(*BAR(0))                                             # Back: menu; the folder list is asked
+tap(*BAR(0))                                             # Back: the token was typed in, so it is tried at once
 assert calls[-1][:2] == ('GET', 'https://www.instapaper.com/api/2/folders') and calls[-1][3] == 'Bearer tok123456789', calls[-1]
 g.flush()
 t = texts()
@@ -275,7 +275,10 @@ L.execute(f"dofile([[{os.path.join(HERE, 'index.lua').replace(os.sep, '/')}]])")
 g = L.globals()
 g.pending = L.table()
 g.on_load(g.ctx)
-assert calls[-1][3] == 'Bearer winTOKEN', calls[-1]
+n = len(calls)
+tap(*MENU(0))                                            # a menu row brings Wi-Fi up: the token goes along
+assert calls[n:] and all(c[3] == 'Bearer winTOKEN' for c in calls[n:]), calls[n:]
+g.flush(); key('back')
 assert not any('ERR' in x for x in texts())
 # a very long article is cut at a word, never inside a UTF-8 character, and ends with an ellipsis
 state['token_ok'] = True
@@ -392,10 +395,17 @@ saved = str(g.store['progress.txt'])
 assert saved.startswith('1002 0.') and saved.endswith(' 1761400000'), saved
 L.execute("ctx.clock = nil")                                 # a later start: the old timestamp must stay
 g = restart()
-assert calls[-1][1].endswith('/folders'), calls[-1]          # Wi-Fi comes up with the folder request ...
+n = len(calls)
 g.flush()
-m, url, body, _ = calls[-1]
-assert m == 'POST' and url.endswith('/bookmarks/1002') and '"timestamp":1761400000' in body, calls[-1]
+assert len(calls) == n, calls[n:]                            # no request at start: no Wi-Fi yet
+tap(*MENU(0))
+assert calls[n][1].endswith('/folders'), calls[n:]           # a menu row: Wi-Fi comes up with the folder request ...
+g.flush()
+posts = [c for c in calls[n:] if c[0] == 'POST']             # ... and the kept progress goes once it answers
+assert posts, calls[n:]
+m, url, body, _ = posts[0]
+assert m == 'POST' and url.endswith('/bookmarks/1002') and '"timestamp":1761400000' in body, posts[0]
+key('back')
 assert '"percentage":' + saved.split()[1] in body, (body, saved)
 assert str(g.store['progress.txt']) == '', g.store['progress.txt']          # sent: nothing left
 L.execute("ctx.clock = { millis = function() return fake_ms end, epoch = function() return 1761400000 end, now = function() return { epoch_sec = 1761400000 } end }")
@@ -411,7 +421,10 @@ assert str(g.store['progress.txt']).startswith('1003 '), g.store['progress.txt']
 assert 'progress kept, sent next time' in texts(), texts()
 state['token_ok'] = True
 g = restart(); g.flush()
-assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1003') for c in calls[-3:]), calls[-3:]
+n = len(calls)
+tap(*MENU(0)); g.flush()
+assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1003') for c in calls[n:]), calls[n:]
+key('back')
 assert str(g.store['progress.txt']) == ''
 
 # offline copies: the latest 100 stay; Settings deletes them all after a second tap
@@ -486,7 +499,9 @@ assert g.store['o1001.txt'] is None and offline_ids() == [] and str(g.store['act
 assert 'Story 1' not in texts()
 L.execute("net_down = false")
 g = restart(); g.flush()
-assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1001/move') for c in calls[-4:]), calls[-4:]
+n = len(calls)
+tap(*MENU(0)); g.flush()                                     # Wi-Fi comes up: what waited goes
+assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1001/move') for c in calls[n:]), calls[n:]
 assert str(g.store['actions.txt']) == '', g.store['actions.txt']
 key('back')
 tap(*MENU(0)); g.flush()
@@ -634,7 +649,7 @@ ai_reader_test.run(globals(), 'Unread', 'instapaper')
 textsize_reader_test.run(globals(), 'Unread', 'instapaper')
 highlights_reader_test.run(globals(), 'Unread', 'instapaper')
 import offline_wifi_test  # noqa: E402
-offline_wifi_test.run(globals(), ['Offline articles'], 'instapaper')
+offline_wifi_test.run(globals(), ['Offline articles'], 'instapaper', 'Unread')
 
 # highlights sent to Instapaper: Settings (manual / automatic), the box's Send, the monthly limit,
 # removing a sent one deletes it there too

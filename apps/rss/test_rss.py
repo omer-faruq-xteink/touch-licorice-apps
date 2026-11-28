@@ -700,7 +700,8 @@ t = texts()
 assert 'Work' in t and 'Personal' in t, t
 assert not any('ERR' in x for x in texts())
 
-# restart: /api is asked at once (it also wakes Wi-Fi); a list opened meanwhile queues behind it;
+# restart: nothing is asked at start (no Wi-Fi until wanted); the first menu row asks /api (it
+# also wakes Wi-Fi); a list opened meanwhile queues behind it;
 # a third account added meanwhile shows up in the folders and the saved copy
 three = [{'id': '1', 'label': 'Work'}, {'id': '2', 'label': 'Personal'}, {'id': '3', 'label': 'Club'}]
 responses['__root__'] = {'title': 'CommaFeed', 'accounts': three}
@@ -714,9 +715,11 @@ def restart():
     return gl
 n_req = len(requests)
 g = restart()
+assert len(requests) == n_req, requests[n_req:]
+tap(100, 100 + 10)                                               # Work: Wi-Fi comes up, /api is asked
 assert len(requests) == n_req + 1 and requests[-1].split('?')[0].endswith('/api'), requests[n_req:]
 assert 'connecting Wi-Fi...' in texts(), texts()
-tap(100, 100 + 10); tap(100, 100 + 10); g.flush()                # Work -> Unread, after /api
+tap(100, 100 + 10); g.flush()                                    # Unread, after /api
 assert len(requests) == n_req + 2 and 'kind=unread' in requests[-1], requests[n_req:]
 assert 'Work story' in texts()
 key('back'); key('back')
@@ -725,7 +728,7 @@ assert 'Club' in t and 'Personal' in t, t
 assert 'Club' in str(g.store['accounts.txt'])
 L.execute("fake_ms = fake_ms + 5000"); texts()
 assert len(requests) == n_req + 2, requests[n_req:]             # no further /api
-# an older Worker sends lists without accounts: the /api asked at start is enough, no second one
+# an older Worker sends lists without accounts: the /api asked by the first row is enough, no second one
 del responses['kind=unread&page=1&n=12&acct=1']['accounts']
 n_req = len(requests)
 g = restart()

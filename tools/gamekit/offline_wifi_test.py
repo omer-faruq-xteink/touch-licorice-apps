@@ -1,13 +1,14 @@
 """Wi-Fi in the offline articles of a reading app: each app's test calls run(globals(), labels,
 '<app>') after highlights_reader_test.run (it uses its hdraw), with labels the menu rows to tap
-(prefixes) to reach the offline articles list.
+(prefixes) to reach the offline articles list and online_label a menu row that needs the network.
 
 Checks: in that list the app does not keep Wi-Fi up: the first input there (or in the menu that
-leads to it, RSS's Offline) lets it go once (keep_wifi(1)), later inputs call nothing; back in the menu an input keeps it up again (minutes).
+leads to it, RSS's Offline) lets it go once (keep_wifi(1)), later inputs call nothing; back in the menu an input alone brings nothing up, a tap on a row
+other than Offline and Settings does (minutes).
 """
 
 
-def run(ns, labels, app):
+def run(ns, labels, app, online_label):
     L = ns['L']
     tap, key = ns['tap'], ns['key']
     L.execute("wkept = {}; if not wsaved then wsaved = ctx.net.keep_wifi end; "
@@ -39,6 +40,10 @@ def run(ns, labels, app):
         key('back')
     n = len(kept())
     key('down')
-    assert kept()[n:] and kept()[-1] >= 60000, ('kept up again in the menu', kept(), [str(v.s) for v in L.globals().hdraw().values() if v.k == 'text'][:8])
+    assert not [k for k in kept()[n:] if k > 1], ('the menu alone brings no Wi-Fi up', kept()[n:])
+    tap_prefix(online_label)                         # a row other than Offline and Settings: Wi-Fi comes up
+    assert kept()[n:] and kept()[-1] >= 60000, ('kept up after a menu row', kept()[n:])
+    for _ in range(3):
+        key('back')
     L.execute("ctx.net.keep_wifi = wsaved")
     print(app + ': Wi-Fi in the offline articles OK')

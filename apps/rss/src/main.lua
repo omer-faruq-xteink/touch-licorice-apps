@@ -816,7 +816,7 @@ function OFR.offline_mode()
     or screen == 'aimenu' or screen == 'aiask')
 end
 function OFR.wifi()
-  if not OFR.offline_mode() then keep_wifi(); return end
+  if not OFR.offline_mode() then if OFR.awake then keep_wifi() end; return end
   if wifi_kept_at ~= false and not net_active and #net_queue == 0 then
     wifi_kept_at = false                             -- the next keep_wifi() calls the host again
     pcall(function() ctx.net:keep_wifi(1) end)
@@ -858,20 +858,27 @@ end
 -- that is how the article is read, else the feed's own text, else the summary; done(a) or done(nil, err)
 function OFR.local_text(w, done)
   local html = w.has_text and not w.via_worker and Lib.content({ feed_url = w.feed_url, id = w.item_id }) or nil
-  local function art_of(text, source) return { title = w.title, feed = w.feed, date = w.day, url = w.url, text = text, source = source } end
+  local function art_of(text, source, images)
+    return { title = w.title, feed = w.feed, date = w.day, url = w.url, text = text, source = source, images = images }
+  end
+  local function from_html()                         -- the feed's own text (Images on: with its pictures' places)
+    local imgs = cfg.images and {} or nil
+    return art_of(F.html_to_text(html, TEXT_MAX, imgs, w.url), nil, imgs)
+  end
   local summary = ((w.excerpt or '') ~= '' and w.excerpt or '(no summary in the feed)') .. '\n\nOnly a summary is in this feed.'
   if base_url() and w.url and (cfg.full or w.via_worker) then
     local path = cfg.full and ('/api/read?max=' .. TEXT_MAX .. '&url=' .. urlenc(w.url))
       or ('/api/feed?url=' .. urlenc(w.feed_url) .. '&id=' .. urlenc(w.item_id) .. '&max=' .. TEXT_MAX)
+    if cfg.images then path = path .. '&images=1' end
     request(path, function(d, err)
-      if d and type(d.text) == 'string' and d.text ~= '' then done(art_of(d.text, d.source))
-      elseif html then done(art_of(F.html_to_text(html, TEXT_MAX, nil, w.url)))
+      if d and type(d.text) == 'string' and d.text ~= '' then done(art_of(d.text, d.source, cfg.images and d.images or nil))
+      elseif html then done(from_html())
       elseif err and OF.net_error(err) then done(nil, err)
       else done(art_of(summary)) end
     end, 'saving offline')
     return
   end
-  done(art_of(html and F.html_to_text(html, TEXT_MAX, nil, w.url) or summary))
+  done(html and from_html() or art_of(summary))
 end
 
 -- the newest n of a feed on the reader, fetched first (when due); a feed that cannot be loaded
@@ -911,17 +918,21 @@ OF = require('offline').new({
     local pct = math.floor((it.progress or 0) * 100 + 0.5)
     return (it.day or '') .. (pct > 0 and ('  ' .. pct .. '%') or '')
   end,
-  copy = function(w)                                   -- a recently opened copy (text only)
+  -- with Images on, a copy keeps where its pictures are and their addresses (not the pictures:
+  -- in the offline articles each loads only on a tap, when there is Wi-Fi)
+  copy = function(w)                                   -- a recently opened copy
     if w.src ~= 'cf' then return nil end
-    local a = OFR.decode(cache_read(((w.acct or '1') ~= '1' and ('x' .. w.acct .. '_') or '') .. 'a' .. w.item_id .. '.txt'))
-    if a then a.images, a.accounts = nil, nil end
+    local a = OFR.decode(cache_read(((w.acct or '1') ~= '1' and ('x' .. w.acct .. '_') or '') .. 'a' .. w.item_id
+      .. (cfg.images and 'i' or '') .. '.txt'))
+    if a then a.accounts = nil; if not cfg.images then a.images = nil end end
     return a
   end,
   fetch = function(w, done)
     if w.src == 'local' then OFR.local_text(w, done); return end
-    OFR.req(w.acct, '/api/article/' .. urlenc(w.item_id) .. '?max=' .. TEXT_MAX, function(d, err)
+    OFR.req(w.acct, '/api/article/' .. urlenc(w.item_id) .. '?max=' .. TEXT_MAX .. (cfg.images and '&images=1' or ''), function(d, err)
       if not d then done(nil, err); return end
-      d.images, d.accounts = nil, nil
+      d.accounts = nil
+      if not cfg.images then d.images = nil end
       done(d)
     end, 'saving offline')
   end,
@@ -1942,7 +1953,7 @@ local function edit_setting(i)
   if s[1] == 'size' then screen = 'textsize'; return end
   local ok, err = pcall(function()
     ctx.input:text({ title = s[2], text = cfg[s[1]], max_bytes = 256 }, function(c, v)
-      if type(v) == 'string' then cfg[s[1]] = v:gsub('^%s+', ''):gsub('%s+$', ''); save_cfg() end
+      if type(v) == 'string' then cfg[s[1]] = v:gsub('^%s+', ''):gsub('%s+$', ''); save_cfg(); OFR.typed = true end
       refresh()
     end)
   end)
@@ -2052,6 +2063,7 @@ local function tap(x, y)
     for i, m in ipairs(menu_items()) do
       local mx, my, mw, mh = menu_rect(i)
       if x >= mx and x < mx + mw and y >= my and y < my + mh then
+        if m[2] ~= 'offline' and m[2] ~= 'settings' then OFR.wake() end
         if m[2] == 'src' then
           if m[3].kind == 'cf' then where, acct, coll = 'cf', m[3].id, nil
           else where, acct, coll = 'local', nil, Lib.collection(m[3].file); open_local_feeds() end
@@ -2066,7 +2078,7 @@ local function tap(x, y)
       end
     end
   elseif screen == 'settings' then
-    if y < 46 then screen = 'menu'; clear_armed = false; load_accounts(); reload_colls(); return end
+    if y < 46 then screen = 'menu'; clear_armed = false; OFR.from_settings(); reload_colls(); return end
     for i = 1, #settings_list() do
       local sx, sy, sw = setting_rect(i)
       if x >= sx and x < sx + sw and y >= sy + 24 and y < sy + 72 then edit_setting(i); return end
@@ -2393,10 +2405,10 @@ function OFR.tap_menu(x, y)
   if not r then return end
   local p = OFR.prefs()
   if r[2] == 'list' then OFR.open_list()
-  elseif r[2] == 'tree' then OFR.open_tree()
+  elseif r[2] == 'tree' then OFR.wake(); OFR.open_tree()
   elseif r[2] == 'each' then p.each = p.each == 5 and 10 or p.each == 10 and 20 or 5; OFR.save()
   elseif r[2] == 'unread' then p.unread = not p.unread; OFR.save()
-  elseif r[2] == 'go' then OFR.download() end
+  elseif r[2] == 'go' then OFR.wake(); OFR.download() end
 end
 
 -- Choose feeds: a tree of the sources to tick. A CommaFeed account holds its whole Unread,
@@ -2711,7 +2723,7 @@ function on_input(c, ev)
       end
       if k == 'back' then
         if screen == 'article' then article_back()
-        elseif screen == 'settings' then screen = 'menu'; clear_armed = false; load_accounts()
+        elseif screen == 'settings' then screen = 'menu'; clear_armed = false; OFR.from_settings()
         elseif screen == 'list' then list_back()
         elseif screen == 'catalog' then if catalog.cat then catalog.cat, catalog.top = nil, 1 else screen = 'add' end
         elseif screen == 'confirm' then removing = nil; open_local_feeds(true)
@@ -2740,7 +2752,7 @@ end
 -- question, a download): the others fail at once as "waits for Wi-Fi" and wait in their queues
 -- (Archive, Star, read, reading progress, highlights), sent once the network answers again
 net_queue.hold = function(job)
-  if job.user or OF.active() or not OFR.offline_mode() then return false end
+  if job.user or OF.active() or not OFR.offline_mode() or screen == 'offline' then return false end
   OFR.deferred = true
   return true
 end
@@ -2749,6 +2761,24 @@ net_queue.online = function()
   OFR.deferred = nil
   OF.send_queued()
   HL.send_pending()
+end
+
+-- Wi-Fi only once it is wanted: the app starts without it, so reading the offline articles never
+-- brings it up; a tap on a menu row other than Offline and Settings does (as the start did before:
+-- load_accounts, and what waited goes once it answers), and in Offline Choose feeds or Download now
+function OFR.wake()
+  if OFR.awake then return end
+  OFR.awake = true
+  keep_wifi(true)
+  load_accounts('connecting Wi-Fi...')
+end
+
+-- Back from Settings: a connection setting typed in this time (a token, the server, a password) is
+-- checked at once (Wi-Fi comes up); else nothing until a menu row wants the network
+function OFR.from_settings()
+  if not OFR.typed then if OFR.awake then load_accounts() end; return end
+  OFR.typed = nil
+  if OFR.awake then load_accounts() else OFR.wake() end
 end
 
 function on_load(c)
@@ -2760,10 +2790,10 @@ function on_load(c)
   Lib.init({ submit = net_submit, worker = function(path, cb, label) request(path, cb, label) end,
              has_worker = function() return base_url() ~= nil end })
   reload_colls()
-  keep_wifi(true)
-  -- ask the account list right away: it also brings Wi-Fi up for whatever is opened next
-  if cfg.host ~= '' then load_accounts('connecting Wi-Fi...'); OF.send_queued() end
-  keep_wifi(true)
+  -- no Wi-Fi at start (OFR.wake): what waited goes once the network answers (net_queue.online);
+  -- without a saved account list the menu has no rows to tap yet, so it is asked at once
+  OFR.deferred = true
+  if cfg.host ~= '' and not cache_read('accounts.txt') then OFR.wake() end
 end
 
 function on_leave()

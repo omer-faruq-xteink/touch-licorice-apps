@@ -289,7 +289,9 @@ key('back')
 store['config.txt'] = store['config.txt'].replace('password=pw', 'password=')
 store['token.txt'] = 'access=\nrefresh=\nexpires=0'
 g = load()
-assert has('sign in again: enter the password in Settings'), texts()
+tap(*MENU(0)); g.flush()                                     # a menu row brings Wi-Fi up and tries to sign in
+assert any('sign in again: enter the pass' in x for x in texts()), texts()
+key('back')
 store['config.txt'] = store['config.txt'].replace('password=', 'password=pw')
 g = load()
 state['down'] = True
@@ -349,7 +351,10 @@ assert store['o%s.txt' % kid] is None and offline_ids() == [] and str(store['act
 state['down'] = False
 n = len(calls)
 g = load()
+assert len(calls) == n, calls[n:]                            # no request at start (no Wi-Fi yet)
+tap(*MENU(0)); g.flush()                                     # a menu row: Wi-Fi comes up, what waited goes
 assert ('PATCH', 'archive=1') in [(c[0], c[2]) for c in calls[n:] if c[1].endswith('/%s.json' % kid)] and str(store['actions.txt']) == '', calls[n:]
+key('back')
 long_press(*MENU(0))
 n = len(calls)
 tap_label('Download newest 5')
@@ -412,7 +417,7 @@ ai_reader_test.run(globals(), 'Unread', 'wallabag')
 textsize_reader_test.run(globals(), 'Unread', 'wallabag')
 highlights_reader_test.run(globals(), 'Unread', 'wallabag')
 import offline_wifi_test  # noqa: E402
-offline_wifi_test.run(globals(), ['Offline articles'], 'wallabag')
+offline_wifi_test.run(globals(), ['Offline articles'], 'wallabag', 'Unread')
 # opening and laying out articles asked for more time than a callback's 1000 ms
 assert int(L.globals().extends or 0) > 0, L.globals().extends
 print('wallabag tests passed')

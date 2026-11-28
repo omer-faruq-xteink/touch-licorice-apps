@@ -105,8 +105,11 @@ or with an older Worker, the app looks exactly as before. Nothing to set in the 
   article that is unread again is marked read as well), laid out with the three
   system fonts — title large, feed and date small, headings large, quotes and list items indented —
   and paged. Tap the right / left third of the screen, use the side buttons or swipe to turn pages.
-- At start the app asks the account list at once; that small request also brings Wi-Fi up for
-  the first list. Lists and feed answers carry the account list too and keep it current.
+- The app does not bring Wi-Fi up at start, so reading only the Offline articles never needs it.
+  The first tap on a menu row other than **Offline** and **Settings** (or Choose feeds / Download
+  now in Offline) asks the account list, which brings Wi-Fi up for the first list; without a saved
+  account list (the first start) it is asked at once. Lists and feed answers carry the account
+  list too and keep it current.
 - Each article ends with "Source:" and its link as a QR code to open on a phone (just the address
   if no QR can be made).
 - Wi-Fi is kept up while the app is used (5 minutes from the last tap) and let go when you leave,
@@ -149,9 +152,11 @@ For reading where there is no Wi-Fi: download articles beforehand, from feeds at
 - **Offline** in an article's long-press preview keeps that one (then **Remove offline**).
 - What is saved: a CommaFeed article as the Worker gives it (full text when Full text is on); an
   article of a feed on the reader as it would open (the full text through the Worker when Full
-  text is on, else the feed's own text, else its summary). Text only. Downloading marks nothing
-  read; opening does: on the reader at once, in CommaFeed then or, without a connection, at the
-  next start.
+  text is on, else the feed's own text, else its summary). With **Images in articles** on, a copy
+  keeps where its pictures are and their addresses, not the pictures: offline each shows as a
+  frame and loads only on a tap (with Wi-Fi). Copies saved with Images off, or before 1.7.1, are
+  text only. Downloading marks nothing read; opening does: on the reader at once, in CommaFeed
+  once the network answers again or at the next start.
 - A long press on **Offline (N)** or **Articles (N)** offers **Delete read** (read to the last
   page) and **Delete all**, each after a second tap. Kept articles stay until then (or **Remove
   offline**); up to 200.

@@ -68,8 +68,12 @@ def respond(url, headers):
             if aid in state['fail_article']:
                 return state['fail_article'][aid], b'{"error":"busy"}', {}, 0
             if aid in ARTICLES:
-                return 200, json.dumps({'id': aid, 'title': f'Title {aid}', 'feed': 'News', 'date': '2026-11-27 08:00',
-                                        'url': f'https://n.example/{aid}', 'text': ARTICLES[aid]}).encode(), {}, 0
+                art = {'id': aid, 'title': f'Title {aid}', 'feed': 'News', 'date': '2026-11-27 08:00',
+                       'url': f'https://n.example/{aid}', 'text': ARTICLES[aid]}
+                if aid == '102' and 'images=1' in path:          # with Images on: a picture's place and address
+                    art['text'] += '\n\n[[img:1]]\n\nAfter the picture.'
+                    art['images'] = [{'n': 1, 'w': 456, 'h': 300, 'src': 'https://images.weserv.nl/?url=PIC&w=456&h=300'}]
+                return 200, json.dumps(art).encode(), {}, 0
         if path.startswith('/api/mark/'):
             return 200, b'{"ok":true}', {}, 0
     return 404, b'not found', {}, 0
@@ -279,9 +283,12 @@ L.execute(NET_UP)
 # back online: the queued read mark goes out with its account
 n = len(requests)
 g = restart()
+assert not [u for u in requests[n:] if '/api/mark/' in u], requests[n:]     # no Wi-Fi at start
+tap_label('Home'); g.flush()                                # a menu row: Wi-Fi comes up, what waited goes
 marks = [u for u in requests[n:] if '/api/mark/201' in u]
 assert marks and 'read=1' in marks[0] and 'acct=2' in marks[0], requests[n:]
 assert str(g.store['actions.txt'] or '') == '', g.store['actions.txt']
+key('back')
 
 # with the network up too: an offline article sends nothing (no request brings Wi-Fi up); its read
 # mark waits and goes once the network answers again (here: an account's Unread)
@@ -457,7 +464,35 @@ def open_home_article(ns):
     tap(100, row_y(0)); ns['g'].flush()
 
 
+# Images on: an offline copy keeps where its pictures are; offline each shows as a frame and
+# loads only on a tap
+g.store['config.txt'] = str(g.store['config.txt']).replace('images=0', 'images=1')
+g = restart()
+for _ in range(4):
+    key('back')
+tap_label('Work'); g.flush()
+tap_label('Unread'); g.flush()
+hold(100, row_y(1))
+assert 'Work two' in texts(), texts()
+n = len(requests)
+tap_label('Offline'); g.flush()
+assert any('/api/article/102' in u and 'images=1' in u for u in requests[n:]), requests[n:]
+assert 'weserv' in str(g.store['oc1_102.txt']), g.store['oc1_102.txt']
+for _ in range(4):
+    key('back')
+tap_prefix('Offline (')
+tap_prefix('Articles (')
+n = len(requests)
+tap_label('Work two'); g.flush()
+t = texts()
+assert 'Tap to load the image' in t and 'After the picture.' in ' '.join(t) and not any('weserv' in u for u in requests[n:]), (t, requests[n:])
+for _ in range(4):
+    key('back')
+g.store['config.txt'] = str(g.store['config.txt']).replace('images=1', 'images=0')
+g = restart()
+print('rss offline: picture frames in offline copies OK')
+
 highlights_reader_test.run(globals(), 'Home', 'rss', open_home_article)
 import offline_wifi_test  # noqa: E402
-offline_wifi_test.run(globals(), ['Offline', 'Articles ('], 'rss')
+offline_wifi_test.run(globals(), ['Offline', 'Articles ('], 'rss', 'Home')
 print('rss offline tests passed')

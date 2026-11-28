@@ -488,8 +488,12 @@ assert g.store['o01doc0005.txt'] is None and offline_ids() == [] and str(g.store
 L.execute("net_down = false")
 L.execute(f"dofile([[{SRC}]])")
 g = L.globals(); g.pending = L.table(); g.on_load(g.ctx); g.flush()
-assert any(c[0] == 'PATCH' and c[1].endswith('/update/01doc0005/') and '"archive"' in c[2] for c in calls[-4:]), calls[-4:]
+n = len(calls)
+assert not calls[n:]                                          # no request at start (no Wi-Fi yet)
+tap(*MENU(0)); g.flush()                                     # a menu row: Wi-Fi comes up, what waited goes
+assert any(c[0] == 'PATCH' and c[1].endswith('/update/01doc0005/') and '"archive"' in c[2] for c in calls[n:]), calls[n:]
 assert str(g.store['actions.txt']) == ''
+key('back')
 # Download newest 5 from Inbox: Reader's rate limit makes it wait a minute, then it goes on
 long_press(*MENU(0))
 state['throttle_n'] = 1
@@ -573,7 +577,7 @@ ai_reader_test.run(globals(), 'Inbox', 'readwise')
 textsize_reader_test.run(globals(), 'Inbox', 'readwise')
 highlights_reader_test.run(globals(), 'Inbox', 'readwise')
 import offline_wifi_test  # noqa: E402
-offline_wifi_test.run(globals(), ['Offline articles'], 'readwise')
+offline_wifi_test.run(globals(), ['Offline articles'], 'readwise', 'Inbox')
 
 # highlights sent to Readwise: Settings (manual / automatic), the box's Send, a passage Reader
 # cannot find, a changed note sent again (not deleted first), removing a sent one deletes it there
