@@ -30,7 +30,7 @@ E = {
   dims = function() return 480, 800 end,
   has_next = function() return next_page_exists end,
   ai_on = function() return true end,
-  ask_ai = function(p) ai_asked = p end,
+  ask_ai = function(p, mode) ai_asked = p; ai_mode = mode end,
 }
 ''')
 HLmod = L.execute(open(os.path.join(HERE, 'highlights.lua'), encoding='utf-8').read())
@@ -83,7 +83,7 @@ print('clip_format OK')
 before = g.public['MyClippings.txt']
 assert H.hold(wx(R1, 'quick'), 105, PAGE) == 'box' and H.box()
 labels = L.eval('function(H) return H.box_labels() end')(H)
-assert list(labels.values()) == ['Remove highlight', 'Add note', 'Ask AI', 'Close'], list(labels.values())
+assert list(labels.values()) == ['Remove highlight', 'Add note', 'Ask AI: passage only', 'Ask AI: with the article', 'Close'], list(labels.values())
 H.box_tap_label('Remove highlight')
 assert list(L.eval('function(H) return H.box_labels() end')(H).values())[0] == 'Tap again: remove', 'two taps'
 H.box_tap_label('Tap again: remove')
@@ -91,8 +91,11 @@ assert not H.box() and len(H.marks(R1)) == 1        # "fox" stays underlined, "q
 assert g.store['highlights.txt'].count('\n') == 0 and 'fox jumps' in g.store['highlights.txt']
 assert g.public['MyClippings.txt'] == before
 assert H.hold(wx(R2, 'jumps'), 128, PAGE) == 'box'
-H.box_tap_label('Ask AI')
-assert g.ai_asked == 'fox jumps' and not H.box(), g.ai_asked
+H.box_tap_label('Ask AI: passage only')
+assert g.ai_asked == 'fox jumps' and g.ai_mode == 'passage' and not H.box(), (g.ai_asked, g.ai_mode)
+assert H.hold(wx(R2, 'jumps'), 128, PAGE) == 'box'
+H.box_tap_label('Ask AI: with the article')
+assert g.ai_mode == 'article', g.ai_mode
 print('box OK')
 
 # ---- comment_clip
@@ -198,7 +201,7 @@ labels = lambda: list(L.eval('function(H) return H.box_labels() end')(H).values(
 H.hold(wx(CAT[1], 'and') + 0, 105, CAT); H.up(wx(CAT[1], 'and'), 105, CAT)
 assert len(g.sent) == 0
 assert H.hold(wx(CAT[1], 'and'), 105, CAT) == 'box'
-assert labels() == ['Remove highlight', 'Add note', 'Send to Instapaper', 'Ask AI', 'Close'], labels()
+assert labels() == ['Remove highlight', 'Add note', 'Send to Instapaper', 'Ask AI: passage only', 'Ask AI: with the article', 'Close'], labels()
 H.box_tap_label('Send to Instapaper')
 assert len(g.sent) == 1 and g.sent[1].text == 'and' and g.sent[1].pos == 0, (len(g.sent),)
 assert '\t501' in g.store['highlights.txt'], g.store['highlights.txt']
@@ -249,7 +252,7 @@ H = new()
 H.doc('i1', doc())
 H.hold(wx(R1, 'quick'), 105, PAGE); H.move(wx(R1, 'brown'), 105, PAGE); H.up(wx(R1, 'brown'), 105, PAGE)
 H.hold(wx(R1, 'quick'), 105, PAGE)
-assert labels() == ['Remove highlight', 'Add note', 'Ask AI', 'Close'], labels()
+assert labels() == ['Remove highlight', 'Add note', 'Ask AI: passage only', 'Ask AI: with the article', 'Close'], labels()
 H.box_tap_label('Add note')
 assert H.editing() and not H.box(), 'the note screen is open'
 opts = g.last_edit

@@ -102,8 +102,8 @@ Mark passages while reading; they stay with an article and are collected on the 
   with "The highlight goes on: tap or drag to where it ends" at the top; a tap or drag there ends
   it. A highlight can run over several pages; Back or a side key ends it on the page before.
 - A **long press on highlighted text** opens its box: the passage, its note, **Remove highlight**
-  (tap twice), **Add note** / **Edit note**, **Ask AI** (when AI is on: the ready questions
-  about that passage) and **Close**.
+  (tap twice), **Add note** / **Edit note**, **Ask AI: passage only** (the passage with the title, site and link) and **Ask AI: with the article**
+  (the article's text goes along too; both when AI is on, with the ready questions about that passage) and **Close**.
 - **Notes**: Add note opens a page with the passage and the keyboard (up to 512 characters, several
   lines); Save keeps it, Back leaves it as it was, an empty note removes it. A highlight with a
   note has a small square after its last word.

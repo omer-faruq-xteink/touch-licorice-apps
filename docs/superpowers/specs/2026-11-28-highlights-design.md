@@ -48,9 +48,9 @@ declare the `folders` permission. Older firmware refuses the update; the user up
   recently opened copy or offline; also after the text size or the screen turns (kept as
   positions in the article's text, not in lines).
 - **Long press on highlighted text** (user) → a box with its text, **Remove highlight** (second tap
-  confirms), **Ask AI** (only while AI is on in Settings: the AI screen opens with the
-  passage, with ready questions such as Explain, Translate, Background, and Your question; the
-  article goes along as now) and **Close**; **Add note** joins it once notes are built. A long press there opens
+  confirms), **Ask AI: passage only** and **Ask AI: with the article** (only while AI is on;
+  user 2026-11-28: the first sends the passage with the title, source, date and link, the second
+  the article's text too; the AI screen opens with the ready questions about the passage) and **Close**; **Add note** joins it once notes are built. A long press there opens
   this box instead of starting a new highlight, and a tap still turns the page as everywhere.
   Removing takes it out of the article only.
 

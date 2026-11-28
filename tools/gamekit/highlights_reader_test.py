@@ -7,7 +7,7 @@ Checks: a long press on a word, a drag and a lift save a highlight (highlights.t
 Kindle entry to Public/MyClippings.txt and underline the words; after the text size changes the
 same words are underlined; lifting on the page's last word goes on over the next page (banner),
 a tap there ends it; Back while going ends it on the previous page; a long press on a highlight
-opens Remove highlight / Close (Ask AI with AI on), and removing it leaves MyClippings.txt as it
+opens Remove highlight / Close (and the two Ask AI buttons with AI on: the passage only, or with the article), and removing it leaves MyClippings.txt as it
 was; the manifest asks for API 2.33 and "folders". The app is started again with its config as
 it was at the end.
 """
@@ -186,7 +186,7 @@ def run(ns, menu_label, app, open_fn=None):
     L.globals().hptr('hold', x1, y1)
     L.globals().hptr('up', x1, y1, 'long')
     t = texts()
-    assert 'Remove highlight' in t and 'Close' in t and 'Ask AI' not in t, t
+    assert 'Remove highlight' in t and 'Close' in t and not any(x.startswith('Ask AI') for x in t), t
     before, n = clips(), store('highlights.txt').count('\n')
     r = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
     tap(r['Remove highlight'][0] + 5, r['Remove highlight'][1] + 5)
@@ -220,8 +220,30 @@ def run(ns, menu_label, app, open_fn=None):
     for ph in ('down', 'hold', 'up'):                    # the highlight noted above, after a restart
         L.globals().hptr(ph, x1, y1, 'long' if ph == 'up' else None)
     r = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
-    assert 'Ask AI' in r and 'Remove highlight' in r and 'Edit note' in r, list(r)
-    tap(r['Ask AI'][0] + 5, r['Ask AI'][1] + 5)
+    assert 'Ask AI: passage only' in r and 'Ask AI: with the article' in r and 'Remove highlight' in r and 'Edit note' in r, list(r)
+    # the requests: the passage alone, or with the article's text
+    L.execute("hreq = {}; if not hwrapped then hwrapped = true; local nr = ctx.net.request; "
+              "ctx.net.request = function(self, opts, fn) hreq[#hreq + 1] = tostring(opts.body or ''); return nr(self, opts, fn) end end")
+    tap(r['Ask AI: passage only'][0] + 5, r['Ask AI: passage only'][1] + 5)
     assert any(t.startswith('About: "') for t in texts()), texts()
+    rr = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
+    tap(rr['Summarize'][0] + 5, rr['Summarize'][1] + 5)
+    ns['g'].flush()
+    body = str(L.eval('(function() for i = #hreq, 1, -1 do if hreq[i]:find("messages", 1, true) then return hreq[i] end end return "" end)()'))
+    assert saved.split()[0] in body and 'Title: ' in body and 'a passage of' in body, ('passage only, with the title', body[:400])
+    passage_body = body
+    for _ in range(3):
+        key('back')
+        if any(v.k == 'text' and str(v.s) == page_label() for v in items()) or page_label():
+            break
+    for ph in ('down', 'hold', 'up'):
+        L.globals().hptr(ph, x1, y1, 'long' if ph == 'up' else None)
+    r = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
+    tap(r['Ask AI: with the article'][0] + 5, r['Ask AI: with the article'][1] + 5)
+    rr = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
+    tap(rr['Summarize'][0] + 5, rr['Summarize'][1] + 5)
+    ns['g'].flush()
+    body = str(L.eval('(function() for i = #hreq, 1, -1 do if hreq[i]:find("messages", 1, true) then return hreq[i] end end return "" end)()'))
+    assert saved.split()[0] in body and len(body) > len(passage_body) + 300, ('the article goes along', len(body), len(passage_body))
     print(app + ': highlights OK')
     restart(base)

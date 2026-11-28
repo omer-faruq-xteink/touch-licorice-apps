@@ -12,7 +12,8 @@
 --   measure(f, s)                width in px of s in the line font f
 --   note(s), refresh(), fit(s, font, w), dims() (W, H)
 --   has_next()                   another page follows the one on screen
---   ai_on(), ask_ai(passage)     optional: the AI questions about a passage
+--   ai_on(), ask_ai(passage, mode)   optional: the AI questions about a passage; mode 'passage'
+--                                (the passage with the title, source and link) or 'article' (and the text)
 --   sync                         optional: sending highlights to the service, { name, auto(),
 --                                send(it, done(remote_id) | done(nil, err)), delete(rid, done(err)),
 --                                explain(err) -> text }; it.send_text, it.pos (which copy of the
@@ -436,7 +437,8 @@ function HL.new(E)
       end }
     end
     if E.ai_on and E.ai_on() and E.ask_ai then
-      btns[#btns + 1] = { label = 'Ask AI', fn = function() box = nil; E.ask_ai(clean(it.text)) end }
+      btns[#btns + 1] = { label = 'Ask AI: passage only', fn = function() box = nil; E.ask_ai(clean(it.text), 'passage') end }
+      btns[#btns + 1] = { label = 'Ask AI: with the article', fn = function() box = nil; E.ask_ai(clean(it.text), 'article') end }
     end
     btns[#btns + 1] = { label = 'Close', fn = function() box = nil end }
     box = { item = it, btns = btns }

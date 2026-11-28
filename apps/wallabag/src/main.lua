@@ -886,7 +886,7 @@ HL = require('highlights').new({
   measure = function(f, s) return measure_fk(font_of(f), s, f) end,
   note = note, refresh = refresh, fit = fit, dims = function() return W, H end,
   has_next = function() return art.page < art.pages end,
-  ai_on = function() return UI.on() end, ask_ai = function(p) UI.open(p) end,
+  ai_on = function() return UI.on() end, ask_ai = function(p, mode) UI.open(p, mode) end,
 })
 
 local OF = require('offline').new({
@@ -1750,7 +1750,7 @@ function HLX.pointer(ev)
   local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
   if HL.editing() then return true end             -- the keyboard's text area has the screen
   if HL.box() then
-    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up, suppress_up = nil, false end; return true end
     if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
     return true
   end

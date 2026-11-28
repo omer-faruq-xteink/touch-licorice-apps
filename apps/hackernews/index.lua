@@ -996,7 +996,8 @@ __mods['highlights'] = function()
 --   measure(f, s)                width in px of s in the line font f
 --   note(s), refresh(), fit(s, font, w), dims() (W, H)
 --   has_next()                   another page follows the one on screen
---   ai_on(), ask_ai(passage)     optional: the AI questions about a passage
+--   ai_on(), ask_ai(passage, mode)   optional: the AI questions about a passage; mode 'passage'
+--                                (the passage with the title, source and link) or 'article' (and the text)
 --   sync                         optional: sending highlights to the service, { name, auto(),
 --                                send(it, done(remote_id) | done(nil, err)), delete(rid, done(err)),
 --                                explain(err) -> text }; it.send_text, it.pos (which copy of the
@@ -1420,7 +1421,8 @@ function HL.new(E)
       end }
     end
     if E.ai_on and E.ai_on() and E.ask_ai then
-      btns[#btns + 1] = { label = 'Ask AI', fn = function() box = nil; E.ask_ai(clean(it.text)) end }
+      btns[#btns + 1] = { label = 'Ask AI: passage only', fn = function() box = nil; E.ask_ai(clean(it.text), 'passage') end }
+      btns[#btns + 1] = { label = 'Ask AI: with the article', fn = function() box = nil; E.ask_ai(clean(it.text), 'article') end }
     end
     btns[#btns + 1] = { label = 'Close', fn = function() box = nil end }
     box = { item = it, btns = btns }
@@ -2618,11 +2620,13 @@ function AI.check()
   end
 end
 
--- passage (optional): questions about that passage (a highlight's Ask AI)
-function AI.open(passage)
+-- passage (optional): questions about that passage (a highlight's Ask AI); mode 'passage' sends the
+-- passage with the story's title and link, not the article or the comments
+function AI.open(passage, mode)
   if not S then return end
-  local cid = tostring(S.row.id) .. (passage and ('#' .. passage) or '')
-  if chat.id ~= cid then chat = { id = cid, passage = passage, msgs = {}, lines = {}, pages = { 1 }, page = 1 } end
+  local only = passage ~= nil and mode == 'passage'
+  local cid = tostring(S.row.id) .. (passage and ('#' .. (only and 'p' or 'a') .. '#' .. passage) or '')
+  if chat.id ~= cid then chat = { id = cid, passage = passage, only = only, msgs = {}, lines = {}, pages = { 1 }, page = 1 } end
   AI.check()
   if screen == 'story' or screen == 'thread' then ai_from = screen end
   A.buttons(true)                                  -- ai_buttons.txt may have changed over USB
@@ -2633,6 +2637,9 @@ end
 -- what goes with the questions, by Send
 function AI.content(mode)
   local r = S.row
+  if chat.only then
+    return { title = r.title, url = r.url, what = 'a passage of a Hacker News story or its comments', text = chat.passage }
+  end
   local text = S.article or (S.item and S.item.text and N.text(S.item.text)) or ''
   local art = { title = r.title, what = mode == 'article' and 'a Hacker News story' or 'a Hacker News story and its comments' }
   if mode == 'both' or mode == 'article' then art.text, art.url = text, r.url end
@@ -2669,7 +2676,7 @@ function AI.ask(prompt, label)
   if not J then status = jerr; return end
   local web = chat.web and A.web_ok(cfg)
   J.web = web and not A.web_first(cfg)
-  local story, c, mode = S, chat, cfg.aisend
+  local story, c, mode = S, chat, (chat.only and 'article' or cfg.aisend)   -- passage only: no comments fetched
   local about = c.passage and #c.msgs == 0
   c.msgs[#c.msgs + 1] = { role = 'user', label = (about and 'About the passage: ' or '') .. (label or prompt) .. (web and ' (web search)' or ''),
     text = about and ('About this passage: "' .. c.passage .. '"\n\n' .. prompt) or prompt }
@@ -3257,7 +3264,7 @@ end
 
 function AI.draw_menu(gg)
   gg:text(16, 12, 'Ask ' .. A.prov(cfg).name, { font = kit.font('large') })
-  local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (S and S.row.title or '')
+  local sub = chat.passage and ('About: "' .. chat.passage .. '"' .. (chat.only and '  (passage only)' or '')) or (S and S.row.title or '')
   if W <= H then gg:text(16, 50, fit(sub, 'small', W - 32), { font = kit.font('small') }) end
   for _k, c in ipairs(AI.menu_cells()) do
     kit.button(gg, c.x, c.y, c.w, c.h, c.item[1], { font = 'medium',
@@ -3333,7 +3340,7 @@ HL = require('highlights').new({
   note = function(v) status = v end, refresh = function() kit.refresh() end,
   fit = function(v, font, w) return fit(v, 'medium', w) end, dims = function() return W, H end,
   has_next = function() local d = HLX.doc_shown(); return d ~= nil and d.page < #d.pages end,
-  ai_on = function() return AI.on() end, ask_ai = function(p) AI.open(p) end,
+  ai_on = function() return AI.on() end, ask_ai = function(p, mode) AI.open(p, mode) end,
 })
 
 -- a story's text or a comment, as a document of the highlights
@@ -3392,7 +3399,7 @@ function HLX.pointer(ev)
   local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
   if HL.editing() then return true end
   if HL.box() then
-    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up, suppress_up, long_done = nil, false, false end; return true end
     if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
     return true
   end

@@ -95,12 +95,14 @@ function U.new(E)
   function M.relayout() if #chat.lines > 0 then M.layout(false) end end
 
   -- the AI button: the ready questions, or the conversation once there is one
-  -- passage (optional): questions about that passage of the article (a highlight's Ask AI)
-  function M.open(passage)
+  -- passage (optional): questions about that passage of the article (a highlight's Ask AI); mode
+  -- 'passage' sends the passage with the title, source, date and link but not the article's text
+  function M.open(passage, mode)
     local a = E.article()
     if not a then E.note('wait for the article'); return end
-    local cid = a.id .. (passage and ('#' .. passage) or '')
-    if chat.id ~= cid then chat = { id = cid, passage = passage, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }; web = false end
+    local only = passage ~= nil and mode == 'passage'
+    local cid = a.id .. (passage and ('#' .. (only and 'p' or 'a') .. '#' .. passage) or '')
+    if chat.id ~= cid then chat = { id = cid, passage = passage, only = only, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }; web = false end
     A.buttons(true)                                  -- ai_buttons.txt may have changed over USB
     if #chat.msgs > 0 then M.layout(false); E.set_screen('chat') else E.set_screen('aimenu') end
   end
@@ -128,7 +130,9 @@ function U.new(E)
       M.layout(false)
     end
     local function send()
-      local opts, err = A.request(cfg, { title = a.title, feed = a.feed, date = a.date, url = a.url, text = a.text, what = E.what }, c.msgs, j)
+      local text, what = a.text, E.what
+      if c.only then text, what = c.passage, 'a passage of ' .. (E.what or 'an article') end
+      local opts, err = A.request(cfg, { title = a.title, feed = a.feed, date = a.date, url = a.url, text = text, what = what }, c.msgs, j)
       if not opts then fail(err); return end
       c.waiting = 'Asking ' .. name .. (j.web and ', searching the web…' or '…')
       if c == chat then M.layout(true) end
@@ -397,7 +401,7 @@ function U.new(E)
     local a = E.article()
     E.bar(gg, { 'Back' })
     gg:text(16, TOP + 10, 'Ask ' .. A.prov(cfg).name, { font = f and f.large })
-    local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (a and a.title or '')
+    local sub = chat.passage and ('About: "' .. chat.passage .. '"' .. (chat.only and '  (passage only)' or '')) or (a and a.title or '')
     if W <= H then gg:text(16, TOP + 46, E.fit(sub, f and f.small, W - 32), { font = f and f.small }) end
     for _, c in ipairs(menu_cells()) do
       gg:rect(c.x, c.y, c.w, c.h)
