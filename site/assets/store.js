@@ -194,7 +194,8 @@ export async function readerPanel(el, root, ids, catalog) {
       }
       msg.className = 'msg ok';
       msg.textContent = `Copied ${list.map((a) => a.file).join(', ')}. Eject the card or leave USB mode, then on the ` +
-        'reader: All Files, tap the package, Install. Updates install over the app and keep its files.';
+        'reader: All Files (with the All filter: Books, Images and Other hide packages), tap the package, Install. ' +
+        'Updates install over the app and keep its files.';
     } catch (e) { fail(e); }
   }
 

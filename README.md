@@ -8,7 +8,8 @@ Games and tools for the **Xteink X4 Pro** e-reader. To install one, the link bel
 
 Pick an app on the [app site](https://omer-faruq-xteink.github.io/touch-licorice-apps/) and press
 **Copy to reader** (Chrome or Edge on a computer, reader in USB mode), or download its `.xtapp` and
-copy it to the SD card. On the reader open **All Files**, tap the package, then **Install**. Many
+copy it to the SD card. On the reader open **All Files** with the **All** filter chosen (Books,
+Images and Other hide the packages), tap the package, then **Install**. Many
 apps are also in [Xteink's app store](https://xtapp-ai.xteink.cc/store), where updates arrive by
 themselves. Step by step by hand: [Install by hand](#install-by-hand).
 
@@ -103,8 +104,9 @@ files from the [latest release](../../releases).
 
 1. Put the reader in **USB mode** (drawer → USB mode) and copy the `.xtapp` files to the **root
    of the SD card**. Eject and leave USB mode.
-2. On the reader open **All Files**, tap a `.xtapp` file, confirm **Install this package?**. The
-   toast **Installed** appears. Repeat for each file.
+2. On the reader open **All Files** and choose the **All** filter at the top: with **Books**,
+   **Images** or **Other** chosen, the `.xtapp` files do not show. Tap a `.xtapp` file and confirm
+   **Install this package?**. The toast **Installed** appears. Repeat for each file.
 3. Unlock the hidden menu, once: **Settings → About → tap "Model" ten times**, each tap less than
    two seconds after the previous one. Nothing is shown, but the side drawer (≡) now has a
    **Ink App** row between Cloud and USB mode.

@@ -541,8 +541,8 @@ def app_page(e, about, whats=''):
   <ol class="how">
     <li><strong>Copy it to the reader</strong><p>Connect the reader in USB mode and press <b>Copy to reader</b> (Chrome or
       Edge on a computer), or download <code>{H(e["file"])}</code> and copy it to the SD card yourself.</p></li>
-    <li><strong>Install it on the reader</strong><p>Open <b>All Files</b>, tap <code>{H(e["file"])}</code>, then
-      <b>Install</b>. An update installs over the app and keeps its settings: do not uninstall first.</p></li>
+    <li><strong>Install it on the reader</strong><p>Open <b>All Files</b> and choose the <b>All</b> filter (Books, Images and
+      Other hide the packages), tap <code>{H(e["file"])}</code>, then <b>Install</b>. An update installs over the app and keeps its settings: do not uninstall first.</p></li>
   </ol>
   <p class="fine">Help, source and release notes: <a href="{REPO}/tree/main/apps/{H(e["id"])}">{H(e["name"])} on GitHub</a>.{store}</p>
 </main>
