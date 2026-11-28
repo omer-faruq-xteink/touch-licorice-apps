@@ -320,4 +320,22 @@ H.hold(wx(R2, 'over'), 128, PAGE); H.box_tap_label('Edit note'); g.last_edit.on_
 assert list(g.deleted.values()) == ['701', '702'] and g.sent[3].note == 'third'
 L.execute('E.sync = nil')
 print('notes and sync OK')
+
+# ---- drawing costs nothing without a mark on the row: no measuring (a dense page measured every
+# word of every line on each draw and passed the host's on_draw time limit)
+L.execute("measured = 0; real_measure = real_measure or E.measure; E.measure = function(f, s) measured = measured + 1; return real_measure(f, s) end")
+g.store['highlights.txt'] = None
+H = new()
+H.doc('i1', doc())
+P2 = rows(row('The quick brown fox', [1, 5, 11, 17], 100), row('jumps over the lazy dog.', [21, 27, 32, 36, 41], 124))
+for r in (P2[1], P2[2]):
+    assert len(list(H.marks(r).values())) == 0
+assert g.measured == 0, ('no highlight: nothing measured', g.measured)
+H.hold(wx(P2[2], 'over'), 128, P2); H.up(wx(P2[2], 'over'), 128, P2)    # a highlight on the second row
+P2 = rows(row('The quick brown fox', [1, 5, 11, 17], 100), row('jumps over the lazy dog.', [21, 27, 32, 36, 41], 124))
+g.measured = 0
+assert len(list(H.marks(P2[1]).values())) == 0 and g.measured == 0, ('a row without one: nothing measured', g.measured)
+assert len(list(H.marks(P2[2]).values())) == 1 and g.measured > 0
+L.execute('E.measure = real_measure')
+print('cheap drawing OK')
 print('highlights tests passed')

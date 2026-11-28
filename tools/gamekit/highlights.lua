@@ -399,6 +399,16 @@ function HL.new(E)
     if not text_row(r) then return out end
     local dk = r.ln.dk
     local D = docs[dk]
+    -- nothing on this row (most rows): no measuring at all, it is drawn every frame
+    local wo = r.ln.wo
+    local rlo, rhi = wo[1], wo[#wo] + #((r.ln.s or ''):match('[^ ]+$') or '') - 1
+    local any = sel and sel.dk == dk and math.min(sel.s, sel.e) <= rhi and math.max(sel.s, sel.e) >= rlo
+    if not any then
+      for _, sp in ipairs(D and D.spans or {}) do
+        if sp.a <= rhi and sp.b >= rlo then any = true; break end
+      end
+    end
+    if not any then return out end
     local cur = nil
     for _, w in ipairs(words(r)) do
       local is_sel = sel and sel.dk == dk and w.s >= math.min(sel.s, sel.e) and w.e <= math.max(sel.s, sel.e)
