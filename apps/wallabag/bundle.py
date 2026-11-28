@@ -10,4 +10,4 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tools',
 import bundle_reader  # noqa: E402
 
 if __name__ == '__main__':
-    bundle_reader.bundle(HERE, shared=bundle_reader.OFFLINE)
+    bundle_reader.bundle(HERE, shared=bundle_reader.OFFLINE + bundle_reader.HIGHLIGHTS)

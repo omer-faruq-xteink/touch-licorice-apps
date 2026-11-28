@@ -1,7 +1,7 @@
-# RSS — XTOS Licorice mini app (API 2.18)
+# RSS — XTOS Licorice mini app (API 2.33)
 
-**Needs firmware with API 2.18** (XT Licorice 26110201 or later): older firmware refuses to install it
-and asks for an update.
+**Needs firmware with API 2.33**: older firmware refuses to install it and asks for an update
+(the highlights write to the card's shared `Public` folder, which came with API 2.31).
 
 Reads RSS and Atom feeds on the device, as text, in one of two ways (or both side by side):
 
@@ -150,6 +150,28 @@ For reading where there is no Wi-Fi: download articles beforehand, from feeds at
 - A long press on **Offline (N)** or **Articles (N)** offers **Delete read** (read to the last
   page) and **Delete all**, each after a second tap. Kept articles stay until then (or **Remove
   offline**); up to 200.
+
+## Highlights
+
+Mark passages while reading; they stay with an article and are collected on the card.
+
+- **Long press** a word of the text: it is framed, the highlight has started. **Drag**: the words
+  up to your finger are framed. **Lift** the finger: the highlight is saved ("Highlighted") and
+  underlined from then on, also after the text size or the screen turns. A long press on a
+  picture still opens it on the whole screen.
+- **Over the page**: lift on the page's last word (or below the last line) and the page turns,
+  with "The highlight goes on: tap or drag to where it ends" at the top; a tap or drag there ends
+  it. A highlight can run over several pages; Back or a side key ends it on the page before.
+- A **long press on highlighted text** opens its box: the passage, its note, **Remove highlight**
+  (tap twice), **Add note** / **Edit note**, **Ask AI** (when AI is on: the ready questions
+  about that passage) and **Close**.
+- **Notes**: Add note opens a page with the passage and the keyboard (up to 512 characters, several
+  lines); Save keeps it, Back leaves it as it was, an empty note removes it. A highlight with a
+  note has a small square after its last word.
+- **`Public/MyClippings.txt`** on the SD card collects every highlight and note of all the
+  reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
+  last; an archive: removing a highlight in the app leaves it there. Read and export it
+  (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
 
 ## AI questions (optional)
 

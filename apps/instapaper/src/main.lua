@@ -102,7 +102,7 @@ local function net_submit(opts, label, timeout, on_result)
   net_queue[#net_queue + 1] = { opts = opts, label = label, timeout = timeout, on_result = on_result }
   net_pump()
 end
-local cfg = { host = '', token = '', auth = '', full = false, size = 'default', images = false, screen = 'portrait' }
+local cfg = { host = '', token = '', auth = '', full = false, size = 'default', images = false, screen = 'portrait', hlsync = 'manual' }
 for k, v in pairs(A.DEFAULTS) do cfg[k] = v end   -- AI: aion, aiprov, aiurl, aikey, aimodel, ailang, aiextra
 -- Text size for articles and the preview: one of the three system sizes (the fastest; they shift
 -- which system font the body, the headings and the feed / date line use), or the body's size in
@@ -169,6 +169,7 @@ local article_back            -- Back from an article: to its preview if it was 
 -- feeds screen
 local feeds = { items = {}, top = 1 }
 -- article screen
+local HL, HLX = nil, {}       -- highlights: the module and this app's side (defined below)
 local art = { id = nil, title = '', feed = '', date = '', lines = {}, starts = { 1 }, page = 1, pages = 1, cached = false }
 local measure_cache = {}
 
@@ -220,6 +221,7 @@ local function load_cfg()
     for k, v in s:gmatch('(%w+)=([^\n]*)') do
       if k == 'full' then cfg.full = (v == '1')
       elseif k == 'images' then cfg.images = (v == '1')
+      elseif k == 'hlsync' then cfg.hlsync = v:match('^auto') and 'auto' or 'manual'
       elseif k == 'size' then cfg.size = (SIZES[v] or size_px(v)) and v or 'default'
       elseif k == 'screen' then cfg.screen = v:match('^landscape') and 'landscape' or 'portrait'
       else cfg[k] = (v:gsub('%s+$', '')) end   -- a config.txt written on Windows ends lines in CR
@@ -228,7 +230,7 @@ local function load_cfg()
 end
 
 local function save_cfg()
-  pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and '1' or '0') .. '\nscreen=' .. cfg.screen .. A.cfg_lines(cfg)) end)
+  pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and '1' or '0') .. '\nscreen=' .. cfg.screen .. '\nhlsync=' .. cfg.hlsync .. A.cfg_lines(cfg)) end)
 end
 
 local function base_url()
@@ -253,7 +255,7 @@ local function api_error(st, body)
   local okj, d = pcall(function() return ctx.json:decode(body) end)
   local e = okj and type(d) == 'table' and d.error
   local msg = type(e) == 'table' and e.message or (type(e) == 'string' and e or nil)
-  if st == 401 or st == 403 then return 'token rejected (' .. st .. '): see Settings' end
+  if (st == 401 or st == 403) and not tostring(msg or ''):find('limited', 1, true) then return 'token rejected (' .. st .. '): see Settings' end
   return 'HTTP ' .. tostring(st) .. (msg and (' ' .. tostring(msg)) or (' ' .. short(body or '', 40)))
 end
 
@@ -396,30 +398,39 @@ local function wrap_address(s, width, max_lines)
   return lines
 end
 
-local function wrap_para(out, para, fname, width, indent)
+-- base (optional): the byte offset of para in the article's text; each line then carries the
+-- offset of each of its words (wo) and the document (dk), for highlights (highlights.lua)
+local function wrap_para(out, para, fname, width, indent, base, dk)
   local font = font_of(fname)
   local okl, lh = pcall(function() return font.line_height end)
   lh = (okl and tonumber(lh)) or (type(fname) == 'number' and fname * 5 // 4) or (fname == 'large' and 30 or fname == 'small' and 20 or 24)
-  local function push(s) out[#out + 1] = { s = s, f = fname, h = lh, x = indent } end
+  local function push(s, wo) out[#out + 1] = { s = s, f = fname, h = lh, x = indent, wo = wo, dk = wo and dk or nil } end
   if not font then push(para); return end
-  local line, lw = '', 0
+  local line, lw, wo = '', 0, base and {} or nil
   local function measure(f, t) return measure_fk(f, t, fname) end
   local space_w = measure(font, ' ')
-  for word in para:gmatch('%S+') do
+  for at, word in para:gmatch('()(%S+)') do
+    local off = base and (base + at - 1)
     local ww = measure(font, word)
     if ww > width then
       -- long word: flush and split by characters
-      if line ~= '' then push(line); line, lw = '', 0 end
-      local piece = ''
+      if line ~= '' then push(line, wo); line, lw = '', 0 end
+      local piece, pstart = '', off
       for ch in word:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
-        if measure(font, piece .. ch) > width then push(piece); piece = ch else piece = piece .. ch end
+        if measure(font, piece .. ch) > width then
+          push(piece, base and { pstart } or nil)
+          pstart = pstart and (pstart + #piece)
+          piece = ch
+        else piece = piece .. ch end
       end
-      line, lw = piece, measure(font, piece)
-    elseif line == '' then line, lw = word, ww
-    elseif lw + space_w + ww <= width then line, lw = line .. ' ' .. word, lw + space_w + ww
-    else push(line); line, lw = word, ww end
+      line, lw, wo = piece, measure(font, piece), base and { pstart } or nil
+    elseif line == '' then line, lw, wo = word, ww, base and { off } or nil
+    elseif lw + space_w + ww <= width then
+      line, lw = line .. ' ' .. word, lw + space_w + ww
+      if wo then wo[#wo + 1] = off end
+    else push(line, wo); line, lw, wo = word, ww, base and { off } or nil end
   end
-  if line ~= '' then push(line) end
+  if line ~= '' then push(line, wo) end
 end
 
 -- paragraphs come separated by blank lines; "# " marks a heading, "> " a quote, "• " a list item
@@ -437,11 +448,13 @@ local function layout_article(data)
   if S.rule then gap(8); out[#out + 1] = { s = '', f = 'small', h = 6, x = 0, rule = true } end
   gap(14)
   local text = data.text or ''
+  local dk = 'i' .. tostring(art.id)
   local info = {}
   for k, im in ipairs(type(data.images) == 'table' and data.images or {}) do
     if type(im) == 'table' then info[tonumber(im.n) or k] = im end
   end
-  for raw_para in (text .. '\n\n'):gmatch('(.-)\n\n') do
+  for pstart, raw_para in (text .. '\n\n'):gmatch('()(.-)\n\n') do
+    local pbase = pstart + #raw_para:match('^\n*')
     local para = raw_para:gsub('^\n+', ''):gsub('\n+$', '')  -- Lua 5.5: loop variables are const
     local imgn = tonumber(para:match('^%[%[img:(%d+)%]%]$'))
     if imgn then
@@ -456,11 +469,12 @@ local function layout_article(data)
         out[#out + 1] = { s = '', f = 'small', h = ih + 12, x = 0, img = imgn, iw = iw, ih = ih, src = isrc }
       end
     elseif para ~= '' then
-      for line in (para .. '\n'):gmatch('([^\n]*)\n') do
-        if line:sub(1, 2) == '# ' then wrap_para(out, line:sub(3), S.head, W - 24, 0)
-        elseif line:sub(1, 2) == '> ' then wrap_para(out, line:sub(3), S.body, W - 48, 24)
-        elseif line:sub(1, 4) == '• ' then wrap_para(out, line, S.body, W - 40, 16)  -- the bullet is 3 UTF-8 bytes
-        elseif line ~= '' then wrap_para(out, line, S.body, W - 24, 0) end
+      for lat, line in (para .. '\n'):gmatch('()([^\n]*)\n') do
+        local b = pbase + lat - 1
+        if line:sub(1, 2) == '# ' then wrap_para(out, line:sub(3), S.head, W - 24, 0, b + 2, dk)
+        elseif line:sub(1, 2) == '> ' then wrap_para(out, line:sub(3), S.body, W - 48, 24, b + 2, dk)
+        elseif line:sub(1, 4) == '• ' then wrap_para(out, line, S.body, W - 40, 16, b, dk)  -- the bullet is 3 UTF-8 bytes
+        elseif line ~= '' then wrap_para(out, line, S.body, W - 24, 0, b, dk) end
       end
       gap(10)
     end
@@ -487,6 +501,11 @@ local function layout_article(data)
   art.pages = #art.starts
   art.page = 1
   art.title = data.title or ''
+  if HL then
+    HL.doc(dk, { text = text, title = data.title or art.title, kind = 'article',
+      site = data.feed or data.site_name or data.domain_name or art.feed,
+      pct = function(o) return #text > 0 and math.floor((o - 1) * 100 / #text) or 0 end })
+  end
 end
 
 ------------------------------------------------------------------ Instapaper data
@@ -758,6 +777,38 @@ end
 -- Articles kept for reading without Wi-Fi (tools/gamekit/offline.lua: the store, the Download
 -- newest N and Delete boxes, Archive / Star waiting for the network); OFF is this app's side.
 local OFF = {}
+-- highlights (tools/gamekit/highlights.lua): HL the module, HLX this app's side of it
+HL = require('highlights').new({
+  read = cache_read, write = cache_write,
+  public = function() local ok, f = pcall(function() return ctx.files:folder('Public') end); return ok and f or nil end,
+  now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
+  measure = function(f, s) return measure_fk(font_of(f), s, f) end,
+  note = note, refresh = refresh, fit = fit, dims = function() return W, H end,
+  has_next = function() return art.page < art.pages end,
+  ai_on = function() return UI.on() end, ask_ai = function(p) UI.open(p) end,
+  sync = {
+    name = 'Instapaper',
+    auto = function() return cfg.hlsync == 'auto' end,
+    send = function(it, done)
+      local id = tostring(it.dk):match('^i(%d+)$')
+      if not id then done(nil, 'not an Instapaper article'); return end
+      local J = require('highlights').json_str
+      local body = '{"text":' .. J(it.send_text) .. ',"position":' .. math.floor(it.pos or 0)
+        .. ((it.note or '') ~= '' and (',"note":' .. J(it.note)) or '') .. '}'
+      request('/bookmarks/' .. id .. '/highlights', function(d, err)
+        if d then done(tostring(d.id or '?')) else done(nil, err) end
+      end, 'sending the highlight', 'POST', body)
+    end,
+    delete = function(rid, done)
+      request('/highlights/' .. rid, function(_, err) done(err) end, 'removing the highlight', 'DELETE')
+    end,
+    explain = function(err)
+      if tostring(err):find('limited', 1, true) then return 'Instapaper: 5 highlights a month without Premium' end
+      return 'Instapaper: ' .. short(tostring(err), 40)
+    end,
+  },
+})
+
 local OF = require('offline').new({
   read = cache_read, write = cache_write, remove = cache_remove, pre = cpre,
   encode = art_encode, decode = art_decode, row_meta = row_meta,
@@ -1262,7 +1313,7 @@ end
 local MENU = { { 'Unread', 'unread' }, { 'Starred', 'starred' }, { 'Archive', 'archive' }, { 'Folders', 'feeds' },
                { 'Offline articles', 'offline' }, { 'Settings', 'settings' } }
 local SETTINGS = { { 'token', 'Access token (instapaper.com/developers)' }, { 'size', 'Text size (articles and previews)' }, { 'images', 'Images in articles' },
-                   { 'cache', 'Recently opened copies (the latest ' .. CACHE_KEEP .. ' stay)' } }
+                   { 'hlsync', 'Send highlights' }, { 'cache', 'Recently opened copies (the latest ' .. CACHE_KEEP .. ' stay)' } }
 
 -- the menu's and Settings' cells: one column in portrait, two in landscape
 local function cols() return W > H and 2 or 1 end
@@ -1289,7 +1340,30 @@ settings_list = function()
   t[#t + 1] = { 'ai', 'AI' }
   return t
 end
-setting_rect = function(i) return cell(i, TOP + 20, 96, 96) end
+-- in portrait Images and Send highlights share a row (two half cells); in landscape every cell is
+-- one of two columns
+local HALF = { images = true, hlsync = true }
+local function setting_cells()
+  local out, row, col = {}, 0, 0
+  local half_w = (W - 48) // 2
+  for k, it in ipairs(settings_list()) do
+    if HALF[it[1]] then
+      if col == 1 then out[k] = { 32 + half_w, row, half_w }; row, col = row + 1, 0
+      else out[k] = { 16, row, half_w }; col = 1 end
+    else
+      if col == 1 then row, col = row + 1, 0 end
+      out[k] = { 16, row, W - 32 }
+      row = row + 1
+    end
+  end
+  if col == 1 then row = row + 1 end
+  return out, row
+end
+setting_rect = function(i)
+  if cols() > 1 then return cell(i, TOP + 20, 96, 96) end
+  local c = setting_cells()[i]
+  return c[1], TOP + 20 + c[2] * 96, c[3], 96
+end
 
 local function bar(gg, labels)
   local F = ctx.fonts
@@ -1438,10 +1512,14 @@ local function draw_article(gg)
     elseif ln.img then draw_image_line(gg, ln, y)
     elseif ln.source then pcall(draw_source_line, gg, ln, y)
     elseif ln.actions then draw_actions(gg, y)
-    elseif ln.s ~= '' then gg:text(12 + ln.x, y, ln.s, { font = font_of(ln.f) }) end
+    elseif ln.s ~= '' then
+      gg:text(12 + ln.x, y, ln.s, { font = font_of(ln.f) })
+      if ln.wo then HLX.mark(gg, ln, y) end
+    end
     y = y + ln.h
   end
   if #art.lines == 0 and not busy() then gg:text(16, TOP + 30, short(art.title, wide(42)), { font = F and F.medium }) end
+  HLX.overlay(gg)
   draw_status(gg)
 end
 
@@ -1515,6 +1593,7 @@ local function draw_settings(gg)
     gg:rect(x, y + 24, w, 48)
     local v = s[1] == 'full' and (cfg.full and 'on' or 'off') or cfg[s[1]]
     if s[1] == 'images' then v = cfg.images and 'on' or 'off' end
+    if s[1] == 'hlsync' then v = cfg.hlsync == 'auto' and 'automatic' or 'manual' end
     if s[1] == 'size' then v = (size_px(cfg.size) and (cfg.size .. ' px') or cfg.size) .. '   (tap to change)' end
     if s[1] == 'screen' then v = cfg.screen .. '   (tap to change)' end
     if s[1] == 'ai' then v = UI.value() end
@@ -1523,7 +1602,8 @@ local function draw_settings(gg)
     gg:text(x + 12, y + 36, fit(v ~= '' and v or '(empty)', F and F.medium, w - 24), { font = F and F.medium })
   end
   if cols() > 1 then draw_status(gg); return end     -- landscape: no room for the note
-  local y = TOP + 20 + #list_ * 96
+  local _, rows = setting_cells()
+  local y = TOP + 20 + rows * 96
   for _, l in ipairs({ 'Create an application at instapaper.com/developers', 'and generate an access token for it. Or put a line',
                        'token=... in XTApps/instapaper/files/config.txt', 'on the SD card over USB.' }) do
     gg:text(16, y, l, { font = F and F.small }); y = y + 24
@@ -1581,6 +1661,7 @@ local function edit_setting(i)
   clear_armed = false
   if s[1] == 'full' then cfg.full = not cfg.full; save_cfg(); return end
   if s[1] == 'images' then cfg.images = not cfg.images; save_cfg(); return end
+  if s[1] == 'hlsync' then cfg.hlsync = cfg.hlsync == 'auto' and 'manual' or 'auto'; save_cfg(); return end
   if s[1] == 'screen' then
     cfg.screen = cfg.screen == 'landscape' and 'portrait' or 'landscape'
     save_cfg()
@@ -1611,6 +1692,70 @@ end
 local function page_article(delta)
   local p = art.page + delta
   if p >= 1 and p <= art.pages then art.page = p; load_page_images() end
+end
+
+-- the text lines on the page shown, where they are drawn (as draw_article lays them out)
+function HLX.rows()
+  local rows, y = {}, TOP + 4
+  local first = art.starts and art.starts[art.page] or 1
+  local last = (art.starts and art.starts[art.page + 1]) and (art.starts[art.page + 1] - 1) or #art.lines
+  for i = first, last do
+    local ln = art.lines[i]
+    if not ln then break end
+    if ln.wo then rows[#rows + 1] = { ln = ln, x = 12 + ln.x, y = y } end
+    y = y + ln.h
+  end
+  return rows
+end
+
+-- a line's marks: the words being selected framed, highlighted ones underlined
+function HLX.mark(gg, ln, y)
+  for _, m in ipairs(HL.marks({ ln = ln, x = 12 + ln.x, y = y })) do
+    if m.sel then gg:rect(m.x1 - 3, y - 2, m.x2 - m.x1 + 6, ln.h + 2, { line_width = 2 })
+    else gg:rect(m.x1, y + ln.h - 3, m.x2 - m.x1, 2, { fill = true }) end
+    if m.note then gg:rect(m.x2 + 3, y + 4, 6, 6, { fill = true }) end   -- it has a note
+  end
+end
+
+-- over the bar while a highlight goes on to the next page; the box of a highlight
+function HLX.overlay(gg)
+  local b = HL.banner()
+  if b then
+    local F = ctx.fonts
+    local cut = b:find('%. ') or #b
+    gg:rect(0, 0, W, TOP - 4, { fill = true, color = 0 })
+    gg:text(8, 4, fit(b:sub(1, cut), F and F.small, W - 16), { font = F and F.small })
+    gg:text(8, 26, fit(b:sub(cut + 2), F and F.small, W - 16), { font = F and F.small })
+    gg:line(0, TOP - 4, W, TOP - 4)
+  end
+  if HL.box() then HL.box_draw(gg) end
+  HL.note_draw(gg)                                 -- the note screen, over everything
+end
+
+-- a long press on a word starts a highlight (on a highlight: its box), the drag extends it, the
+-- lift ends it or goes on to the next page; while it goes on, a tap or drag there ends it
+function HLX.after(r)
+  if r == 'continue' then page_article(1); HL.next_page(HLX.rows()) end
+end
+function HLX.pointer(ev)
+  local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
+  if HL.editing() then return true end             -- the keyboard's text area has the screen
+  if HL.box() then
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
+    return true
+  end
+  if HL.selecting() then
+    if ph == 'move' then HL.move(x, y, HLX.rows())
+    elseif ph == 'up' then suppress_up = false; HLX.after(HL.up(x, y, HLX.rows())) end
+    return true
+  end
+  if ph == 'hold' then
+    local r = HL.hold(x, y, HLX.rows())
+    if r == 'box' then HLX.skip_up = true end
+    if r then suppress_up = true; return true end
+  end
+  return false
 end
 
 local function page_feeds(delta)
@@ -1788,6 +1933,7 @@ end
 -- an article opened from the preview goes back to that preview (now marked read); one opened
 -- straight from the list goes back to the list
 article_back = function()
+  HL.cancel()
   send_progress()
   screen = 'list'
   local it = art.from_preview
@@ -1871,6 +2017,7 @@ function on_input(c, ev)
     sync_screen()
     if type(ev) ~= 'table' then return end
     if ev.type == 'pointer' then
+      if screen == 'article' and not FULL.is_open() and HLX.pointer(ev) then return end
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
         local px, py = ev.x or 0, ev.y or 0
@@ -1920,6 +2067,18 @@ function on_input(c, ev)
       end
     elseif ev.type == 'key' and key_accepted(ev) then
       local k = ev.key
+      if screen == 'article' and HL.editing() then
+        if k == 'back' then HL.note_back() end
+        return
+      end
+      if screen == 'article' and HL.box() then
+        if k == 'back' then HL.box_back() end
+        return
+      end
+      if screen == 'article' and HL.going() then   -- a key ends it at the end of the page before
+        HL.finish()
+        if k == 'back' then return end
+      end
       if FULL.is_open() then
         -- Back: from a zoomed part to the whole picture, from there to the article
         if not FULL.view:key(k) and k == 'back' then FULL.close() end
@@ -1962,7 +2121,7 @@ function on_load(c)
   read_accounts(cache_read('accounts.txt'))   -- the saved list draws the folders at once
   keep_wifi(true)
   -- ask the account list right away: it also brings Wi-Fi up for whatever is opened next
-  if cfg.token == '' then screen = 'settings' else load_accounts('connecting Wi-Fi...'); send_pending(); OF.send_queued() end
+  if cfg.token == '' then screen = 'settings' else load_accounts('connecting Wi-Fi...'); send_pending(); OF.send_queued(); HL.send_pending() end
   keep_wifi(true)
 end
 

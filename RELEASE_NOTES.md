@@ -1,14 +1,22 @@
 # v0.28.0
 
-Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26111201**. Instapaper, wallabag, RSS and Readwise need **26110201** or later (API 2.18), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks, Hacker News and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26).
+Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26112401**. Instapaper, wallabag, RSS, Readwise and Hacker News need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26).
 
-Nothing yet.
+## Changed
+
+- **Instapaper 1.6.0, wallabag 1.7.0, Readwise 1.6.0, RSS 1.7.0 and Hacker News 1.6.0: highlights and notes.** A long press on a word starts a highlight, dragging extends it, lifting the finger saves it; it stays underlined, also after the text size or the screen turns. Lift on the page's last word to go on over the next page. A long press on a highlight offers **Remove highlight**, **Add note** / **Edit note** and **Ask AI** (when AI is on); a noted highlight has a small square after it. In Hacker News, stories and comments both. Every highlight and note is also appended, in a Kindle's layout, to `Public/MyClippings.txt` on the card, an archive the apps never shorten. Instapaper can send highlights (with their notes) to Instapaper: Settings → **Send highlights**, manual or automatic. These apps now need firmware with **API 2.33**.
+- **New tool: Highlights and notes** ([tools site](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/)): opens `MyClippings.txt` (or a Kindle's `My Clippings.txt`), shows the highlights with their notes by article, with search and a filter, and exports the chosen ones to Markdown, CSV, Excel, JSON or text. Everything in the browser.
 
 ## Files
 
 | file | content |
 |---|---|
-| all packages | unchanged since v0.27.0 |
+| `hackernews.xtapp` | Hacker News 1.6.0 |
+| `instapaper.xtapp` | Instapaper 1.6.0 |
+| `readwise.xtapp` | Readwise 1.6.0 |
+| `rss.xtapp` | RSS 1.7.0 |
+| `wallabag.xtapp` | wallabag 1.7.0 |
+| all other packages | unchanged since v0.27.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
 

@@ -23,7 +23,8 @@ arrive by themselves. The [app site](https://omer-faruq-xteink.github.io/touch-l
 every app with its screenshots and, in Chrome or Edge on a computer, copies apps straight to the
 reader's SD card in USB mode and shows which installed apps have an update. Its
 [tools](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/)
-convert Anki decks, StarDict dictionaries, Twine / Ink stories and piano scores in the browser, has ready
+convert Anki decks, StarDict dictionaries, Twine / Ink stories and piano scores in the browser, read and export
+the reading apps' [highlights and notes](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/), have ready
 [feed lists](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/feeds/) for RSS and the
 [Zork pack](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/textadv/) for Text adventures, and walks through
 the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/) for RSS and Hacker News.
@@ -65,11 +66,11 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Sokoban** | 385 levels in five classic packs, undo, pack list, position kept per pack; add your own packs |
 | **Merchant** | a turn-based trading game in four settings (caravan, star trader, clipper, antiques); seven languages |
 | **Notes** | freehand drawing, typed text and QR codes on eight pages; one page becomes the lock screen (an ID card with a contact QR), with clock and battery |
-| **RSS** | RSS and Atom feeds as text over Wi-Fi: fetched on the reader with no account, or your CommaFeed articles through the [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker; offline cache and offline articles from the feeds you choose; portrait or landscape; optional AI questions about an article (off by default, your own key); needs firmware 2.18 |
-| **Instapaper** | your Instapaper articles as text, straight from Instapaper with an access token; progress kept in sync, archive and star; offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
-| **wallabag** | your wallabag articles as text, from your own server or a hosted one; archive, star, tags, offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
-| **Readwise** | your Readwise Reader documents and feed as text, straight from Reader; archive, Later and tags straight to Reader; offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
-| **Hacker News** | For you (the stories on topics you choose, also as the sleep screen), Top, New, Best, Ask and Show in HN's order, search, comments level by level; articles as text through the rss-opds Worker; portrait or landscape; optional AI questions about a story and its comments (off by default, your own key); needs firmware with API 2.26 (26111201) |
+| **RSS** | RSS and Atom feeds as text over Wi-Fi: fetched on the reader with no account, or your CommaFeed articles through the [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker; offline cache and offline articles from the feeds you choose; portrait or landscape; highlights and notes; optional AI questions about an article (off by default, your own key); needs firmware with API 2.33 |
+| **Instapaper** | your Instapaper articles as text, straight from Instapaper with an access token; progress kept in sync, archive and star; offline articles to read without Wi-Fi; highlights and notes (sent to Instapaper if you like); optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware with API 2.33 |
+| **wallabag** | your wallabag articles as text, from your own server or a hosted one; archive, star, tags, offline articles to read without Wi-Fi; highlights and notes; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware with API 2.33 |
+| **Readwise** | your Readwise Reader documents and feed as text, straight from Reader; archive, Later and tags straight to Reader; offline articles to read without Wi-Fi; highlights and notes; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware with API 2.33 |
+| **Hacker News** | For you (the stories on topics you choose, also as the sleep screen), Top, New, Best, Ask and Show in HN's order, search, comments level by level; articles as text through the rss-opds Worker; portrait or landscape; highlights and notes in stories and comments; optional AI questions about a story and its comments (off by default, your own key); needs firmware with API 2.33 |
 | **xkcd** | xkcd comics by Randall Munroe: the latest, Prev, Next, Random or any number, wide ones turned to landscape, tap to zoom, the alt text, favourites, the last 20 kept for offline, the latest or a random one on the sleep screen; needs firmware 26111201 |
 | **Bookworm** | a little pet that lives on your reading time: it hatches, grows through four stages and a new generation, gets hungry when you stop, takes after how you read, and sleeps on the sleep screen; an ink octopus and a shelf dragon can join it |
 | **Wikipedia** | search or a random article over Wi-Fi, in the language you choose; articles read are kept for offline reading |
@@ -375,7 +376,7 @@ account: **Unread**, **Starred**, **All**, by **Feed** and by **Tag**. Articles 
 lists), optionally as full text extracted by the Worker; opening one marks it read. The long-press preview
 stars an article, marks it unread and edits its tags. Lists and read
 articles are cached for offline use, and the **Offline** menu downloads the newest articles of the
-feeds, folders, collections, categories or tags you tick, to read without Wi-Fi. CommaFeed, and full text for feeds on the reader, need the free
+feeds, folders, collections, categories or tags you tick, to read without Wi-Fi. **Highlights**: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Needs firmware with API 2.33. CommaFeed, and full text for feeds on the reader, need the free
 [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Cloudflare Worker: the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/) walks through it and works out what to enter in the
 app's Settings. [More](apps/rss/README.md)
 
@@ -391,8 +392,9 @@ Your [Instapaper](https://www.instapaper.com) account on the reader: **Unread**,
 **Archive** and your folders, with the same list, preview and article screens as RSS. Articles open
 where you left off (the progress Instapaper keeps, also from KOReader or the website) and send it
 back when you leave; **Archive** and **Star** from the preview or the article's end. **Offline articles**: keep
-chosen articles (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. No Worker: the
-app talks to Instapaper directly with a personal access token. [More](apps/instapaper/README.md)
+chosen articles (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. **Highlights**: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Highlights can be
+sent to Instapaper too. No Worker: the app talks to Instapaper directly with a personal access token.
+Needs firmware with API 2.33. [More](apps/instapaper/README.md)
 
 ### wallabag
 
@@ -401,7 +403,8 @@ one: **Unread**, **Starred**, **Archive** and your **Tags**, with the same list,
 article screens as Instapaper; **Archive** and **Star** from the preview or the article's end.
 Sign in once with an API client's ID and secret and your username and password (OAuth: then
 refresh tokens). Articles open where you left off on the reader. **Offline articles**: keep chosen
-articles (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. [More](apps/wallabag/README.md)
+articles (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. **Highlights**: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Needs firmware with API 2.33.
+[More](apps/wallabag/README.md)
 
 ### Readwise
 
@@ -410,8 +413,7 @@ Your [Readwise Reader](https://readwise.io/read) library on the reader: **Inbox*
 screens as Instapaper. Reading needs only a Reader access token: the app talks to Reader directly.
 **Archive**, **Later** / **Inbox**, editing **tags** and marking a document seen go straight to
 Reader with the same token; Settings can turn the app to landscape. **Offline articles**: keep chosen
-documents (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. Needs firmware with API 2.18
-(XT Licorice 26110201 or later).
+documents (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. **Highlights**: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Needs firmware with API 2.33.
 [More](apps/readwise/README.md).
 
 ### Hacker News
@@ -420,7 +422,7 @@ documents (or the newest 5 / 10 / 20 of a list) to read without Wi-Fi. Needs fir
 as the sleep screen, refreshed while locked. Top, New, Best, Ask and Show in HN's own order, and search. A story opens with its text (Ask HN) or
 the linked article as text through your rss-opds Worker (the one RSS uses), and ends with its
 address as a QR code. Comments come level by level, loaded while you read; tap "replies" to go
-down a level. Read-only: no login. The Worker needs no CommaFeed account for this, only a full-text
+down a level. Read-only: no login. **Highlights** in stories and comments: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Needs firmware with API 2.33. The Worker needs no CommaFeed account for this, only a full-text
 service: [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/), [more](apps/hackernews/README.md).
 
 ### xkcd
@@ -591,7 +593,8 @@ API 2.21 (26110501 or later). [More](apps/pianofollow/README.md)
 (`python -I tools/build_site.py` builds it into `dist/site`, with the story pack). Its converters
 are JavaScript ports of `apkg2cards.py` and `stardict2shards.py` that give the same files
 (`python -I site/test/test_converters.py`), plus the Gamebook converter, the piano score converter (Verovio; `cd tools/piano && npm test`, which
-also builds the Piano Follow catalog) and the Worker setup guide. A
+also builds the Piano Follow catalog), the Worker setup guide and the Highlights and notes tool
+(`node site/test/test_clippings.mjs`). A
 new tool is a folder under `site/tools/` and a line in `site/assets/site.js`.
 
 ## Build from source

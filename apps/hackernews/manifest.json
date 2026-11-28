@@ -1,12 +1,15 @@
 {
   "app_id": "hackernews",
   "display_name": "Hacker News",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "author": "omer-faruq",
-  "description": "Hacker News: For you (stories on the topics you choose), Top, New, Best, Ask and Show in HN's order, search, comments level by level, articles as text through your rss-opds Worker. The For you stories can be the sleep screen.",
+  "description": "Hacker News: For you (stories on the topics you choose), Top, New, Best, Ask and Show in HN's order, search, comments level by level, articles as text through your rss-opds Worker. The For you stories can be the sleep screen. Highlights and notes in stories and comments, to Public/MyClippings.txt.",
   "entry": "index.lua",
-  "api": "2.26",
-  "permissions": ["net"],
+  "api": "2.33",
+  "permissions": [
+    "net",
+    "folders"
+  ],
   "lockscreen": {
     "enabled": true,
     "entry": "lockscreen.lua",

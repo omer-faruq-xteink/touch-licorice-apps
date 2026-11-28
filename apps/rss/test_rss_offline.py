@@ -428,4 +428,18 @@ tap(30, 790)
 assert len(json.loads(str(g.store['offsel.txt']))['sel']) == n_sel
 key('back'); key('back'); key('back')
 print('rss offline: Back down / up, late answers, taps below the rows OK')
+# highlights (tools/gamekit/highlights.lua): a long CommaFeed article of the Home account
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tools', 'gamekit'))
+import highlights_reader_test  # noqa: E402
+
+
+def open_home_article(ns):
+    for _ in range(4):
+        key('back')
+    tap_label('Home'); ns['g'].flush()
+    tap_label('Unread'); ns['g'].flush()
+    tap(100, row_y(0)); ns['g'].flush()
+
+
+highlights_reader_test.run(globals(), 'Home', 'rss', open_home_article)
 print('rss offline tests passed')

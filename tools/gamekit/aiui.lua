@@ -94,10 +94,12 @@ function U.new(E)
   function M.relayout() if #chat.lines > 0 then M.layout(false) end end
 
   -- the AI button: the ready questions, or the conversation once there is one
-  function M.open()
+  -- passage (optional): questions about that passage of the article (a highlight's Ask AI)
+  function M.open(passage)
     local a = E.article()
     if not a then E.note('wait for the article'); return end
-    if chat.id ~= a.id then chat = { id = a.id, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }; web = false end
+    local cid = a.id .. (passage and ('#' .. passage) or '')
+    if chat.id ~= cid then chat = { id = cid, passage = passage, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }; web = false end
     A.buttons(true)                                  -- ai_buttons.txt may have changed over USB
     if #chat.msgs > 0 then M.layout(false); E.set_screen('chat') else E.set_screen('aimenu') end
   end
@@ -112,7 +114,9 @@ function U.new(E)
     if not j then E.note(jerr); return end
     local web = web and A.web_ok(cfg)
     j.web = web and not A.web_first(cfg)
-    c.msgs[#c.msgs + 1] = { role = 'user', text = prompt, label = (label or prompt) .. (web and ' (web search)' or '') }
+    local about = c.passage and #c.msgs == 0
+    c.msgs[#c.msgs + 1] = { role = 'user', label = (about and 'About the passage: ' or '') .. (label or prompt) .. (web and ' (web search)' or ''),
+      text = about and ('About this passage from the article: "' .. c.passage .. '"\n\n' .. prompt) or prompt }
     local name = A.prov(cfg).name
     local function fail(why)
       c.waiting = false
@@ -364,7 +368,8 @@ function U.new(E)
     local a = E.article()
     E.bar(gg, { 'Back' })
     gg:text(16, TOP + 10, 'Ask ' .. A.prov(cfg).name, { font = f and f.large })
-    if W <= H then gg:text(16, TOP + 46, E.fit(a and a.title or '', f and f.small, W - 32), { font = f and f.small }) end
+    local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (a and a.title or '')
+    if W <= H then gg:text(16, TOP + 46, E.fit(sub, f and f.small, W - 32), { font = f and f.small }) end
     for _, c in ipairs(menu_cells()) do
       gg:rect(c.x, c.y, c.w, c.h)
       if c.item[2] == 'web' and web then gg:rect(c.x + 3, c.y + 3, c.w - 6, c.h - 6) end   -- on: a double frame

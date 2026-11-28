@@ -3,7 +3,7 @@ net:request answers like the Instapaper API v2 and records every call (method, U
 
   python instapaper29/test_instapaper29.py
 """
-import json, os
+import json, os, re
 from lupa import lua54
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -67,6 +67,12 @@ def fake_request(method, url, body, auth):
         return 200, json.dumps({'content': {'body': '<p>' + 'çağ öğün ' * 6000 + '</p>'}, 'metadata': {}})
     if path.endswith('/parse'):
         return 200, json.dumps({'content': {'body': ARTICLE, 'direction': 'ltr'}, 'metadata': {'title': 'Parsed', 'author': {'name': 'Ann Writer'}}})
+    if method == 'POST' and path.endswith('/highlights'):
+        if state.get('hl') == 'limit':
+            return 403, json.dumps({'error': {'code': 403, 'message': 'Non-subscribers are limited to 5 highlights per month'}})
+        return 200, json.dumps({'id': 501, 'bookmark_id': 1000, 'text': 'x', 'position': 0, 'time': 1})
+    if method == 'DELETE' and path.startswith('/highlights/'):
+        return 200, ''
     if method == 'POST':
         return 200, '{}'
     return 404, '{}'
@@ -138,7 +144,7 @@ assert 'Access token (instapaper.com/developers)' in t and 'on the SD card over 
 tap(100, TOP + 20 + 24 + 10)
 g.inputs[1](g.ctx, '  tok123456789  ')
 g.inputs = L.table()
-assert g.store['config.txt'] == 'token=tok123456789\nsize=default\nimages=0\nscreen=portrait', g.store['config.txt']
+assert g.store['config.txt'] == 'token=tok123456789\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual', g.store['config.txt']
 assert 'tok1...6789' in texts()
 tap(*BAR(0))                                             # Back: menu; the folder list is asked
 assert calls[-1][:2] == ('GET', 'https://www.instapaper.com/api/2/folders') and calls[-1][3] == 'Bearer tok123456789', calls[-1]
@@ -295,7 +301,7 @@ assert 'Before the pictures.' in texts() and not any('[[img' in x for x in texts
 key('back'); key('back')
 tap(*MENU(5))                                            # Settings -> Images in articles
 tap(100, TOP + 20 + 2 * 96 + 24 + 10)
-assert g.store['config.txt'].endswith('images=1\nscreen=portrait'), g.store['config.txt']
+assert g.store['config.txt'].endswith('images=1\nscreen=portrait\nhlsync=manual'), g.store['config.txt']
 tap(*BAR(0)); g.flush()
 tap(*MENU(0)); g.flush()
 n = len(calls)
@@ -580,8 +586,109 @@ assert int(g.ctx.screen.width) == 800 and not any('ERR' in v for v in texts()), 
 _sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tools', 'gamekit'))
 import ai_reader_test  # noqa: E402
 import textsize_reader_test  # noqa: E402
+import highlights_reader_test  # noqa: E402
 ai_reader_test.run(globals(), 'Unread', 'instapaper')
 textsize_reader_test.run(globals(), 'Unread', 'instapaper')
+highlights_reader_test.run(globals(), 'Unread', 'instapaper')
+
+# highlights sent to Instapaper: Settings (manual / automatic), the box's Send, the monthly limit,
+# removing a sent one deletes it there too
+def hl_restart(extra):
+    cfgl = re.sub(r'\nhlsync=[^\n]*', '', str(L.globals().store['config.txt'])) + extra
+    L.globals().store['config.txt'] = cfgl
+    L.execute(f"dofile([[{os.path.join(HERE, 'index.lua').replace(os.sep, '/')}]])")
+    L.execute('hsetup()')
+    gl = L.globals()
+    gl.pending = L.table()
+    gl.on_load(gl.ctx)
+    gl.flush()
+    return gl
+
+
+def hl_items():
+    return list(L.globals().hdraw().values())
+
+
+def hl_texts():
+    return [str(v.s) for v in hl_items() if v.k == 'text']
+
+
+def hl_tap_label(label):
+    r = {str(v.s): (int(v.x), int(v.y)) for v in hl_items() if v.k == 'text'}
+    assert label in r, (label, list(r))
+    tap(r[label][0] + 5, r[label][1] + 5)
+
+
+def hl_open():
+    for _ in range(4):
+        key('back')
+    hl_tap_label('Unread'); g.flush()
+    tap(100, row_y(0)); g.flush()
+
+
+def hl_word(k):
+    lines = sorted([(str(v.s), int(v.x), int(v.y)) for v in hl_items() if v.k == 'text' and 100 < int(v.y) < 700 and int(v.x) <= 40 and len(str(v.s).split()) >= 4], key=lambda t: t[2])
+    s, x, y = lines[2]
+    ws = s.split(' ')
+    i = len(' '.join(ws[:k])) + (1 if k else 0)
+    return x + i * 10 + len(ws[k]) * 5, y + 5, ws[k]
+
+
+def hl_make(k):
+    x, y, w = hl_word(k)
+    for ph in ('down', 'hold', 'up'):
+        L.globals().hptr(ph, x, y, 'long' if ph == 'up' else None)
+    g.flush()
+    return x, y, w
+
+
+state['hl'] = 'ok'
+g = hl_restart('\nhlsync=auto')
+assert 'hlsync=auto' in str(g.store['config.txt'])
+hl_open()
+n = len(calls)
+x, y, w = hl_make(1)
+posts = [c for c in calls[n:] if c[0] == 'POST' and c[1].endswith('/bookmarks/1000/highlights')]
+assert len(posts) == 1, calls[n:]
+body = json.loads(posts[0][2])
+assert body['text'] == w and body['position'] >= 0, body
+assert 'Sent to Instapaper' in hl_texts(), hl_texts()
+for ph in ('down', 'hold', 'up'):
+    L.globals().hptr(ph, x, y, 'long' if ph == 'up' else None)
+assert 'Sent to Instapaper' in hl_texts() and 'Remove highlight' in hl_texts(), hl_texts()
+n = len(calls)
+hl_tap_label('Remove highlight'); hl_tap_label('Tap again: remove'); g.flush()
+assert any(c[0] == 'DELETE' and c[1].endswith('/highlights/501') for c in calls[n:]), calls[n:]
+
+# manual: nothing goes until Send in the box
+g = hl_restart('\nhlsync=manual')
+hl_open()
+n = len(calls)
+x, y, w = hl_make(2)
+assert not any(c[1].endswith('/highlights') for c in calls[n:]), calls[n:]
+for ph in ('down', 'hold', 'up'):
+    L.globals().hptr(ph, x, y, 'long' if ph == 'up' else None)
+hl_tap_label('Send to Instapaper'); g.flush()
+assert any(c[0] == 'POST' and c[1].endswith('/bookmarks/1000/highlights') for c in calls[n:]), calls[n:]
+
+# the monthly limit: said plainly, the highlight stays
+state['hl'] = 'limit'
+g = hl_restart('\nhlsync=auto')
+hl_open()
+hl_make(3)
+assert 'Instapaper: 5 highlights a month without Premium' in hl_texts(), hl_texts()
+state['hl'] = 'ok'
+
+# Settings: the row and its two values
+for _ in range(4):
+    key('back')
+hl_tap_label('Settings')
+r = {str(v.s): (int(v.x), int(v.y)) for v in hl_items() if v.k == 'text'}
+lab = next(k for k in r if k.startswith('Send highlights'))
+val = next(k for k in r if k.startswith('automatic'))
+tap(r[val][0] + 5, r[val][1] + 5)
+assert 'hlsync=manual' in str(L.globals().store['config.txt']) and any(t.startswith('manual') for t in hl_texts()), hl_texts()
+print('instapaper: highlights to Instapaper OK')
 # opening and laying out articles asked for more time than a callback's 1000 ms
 assert int(L.globals().extends or 0) > 0, L.globals().extends
 print('instapaper29 tests passed')

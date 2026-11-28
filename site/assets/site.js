@@ -22,6 +22,8 @@ export const TOOLS = [
     blurb: 'Engrave your own MusicXML or ABC sheet music for the reader’s screen and write it to the card.' },
   { id: 'offlinemap', title: 'Offline maps', app: 'Offline Map',
     blurb: 'Choose any area of the world and make a map pack for the reader: streets, paths and names, offline.' },
+  { id: 'clippings', title: 'Highlights and notes', app: 'Instapaper, wallabag, Readwise, RSS, Hacker News',
+    blurb: 'Read the highlights and notes the reading apps keep in MyClippings.txt (or a Kindle’s), and export them to Markdown, CSV, Excel or JSON.' },
   { id: 'worker', title: 'Worker setup', app: 'RSS, Hacker News',
     blurb: 'Step by step: your own free Cloudflare Worker for the apps that use one, and what to type on the reader.' },
 ];

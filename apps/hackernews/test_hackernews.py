@@ -544,4 +544,83 @@ for bad in ('99', '8', 'huge'):
 g.no_err()
 # opening and laying out articles asked for more time than a callback's 1000 ms
 assert int(L.globals().extends or 0) > 0, L.globals().extends
+# highlights (tools/gamekit/highlights.lua) in a story's article and in a comment, notes, the box
+man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
+assert man['api'] == '2.33' and 'folders' in man['permissions'], man
+L.execute(r"""
+hpublic = {}
+hfolder = {
+  append = function(self, n, d) hpublic[n] = (hpublic[n] or '') .. d; return true end,
+  size = function(self, n) if hpublic[n] then return #hpublic[n] end return nil, 'not_found' end,
+  write = function() error('MyClippings.txt must never be rewritten') end,
+}
+function hsetup()
+  ctx.files = ctx.files or {}
+  ctx.files.folder = function(self, name) if name == 'Public' then return hfolder end return nil end
+  ctx.clock.now = function(self) return { year = 2026, month = 11, day = 28, hour = 14, minute = 16, second = 7, weekday = 5, epoch_sec = 1795875360, valid = true } end
+  ctx.input = ctx.input or {}
+  ctx.input.keyboard_h = 300
+  ctx.input.edit = function(self, opts) hedit = opts; return { close = function() end } end
+end
+function hptr(phase, x, y, gesture) on_input(ctx, { type = 'pointer', phase = phase, x = x, y = y, gesture = gesture }) end
+""")
+g.store['settings.txt'] = re.sub(r'size=[^\n]*', 'size=medium', g.store['settings.txt'].replace('screen=landscape', 'screen=portrait'))
+g.restart(); L.execute('hsetup()'); answer_all()
+L.execute("if ctx.screen.set_orientation then ctx.screen:set_orientation('portrait') end")
+g.tap(100, row(1)); answer_all()
+assert screen() == 'story'
+
+
+def clips():
+    v = L.globals().hpublic['MyClippings.txt']
+    return str(v) if v is not None else ''
+
+
+def word_at(text_line, k):
+    r = {str(d.s): (int(d.x), int(d.y)) for d in g.draw()}
+    x, y = r[text_line]
+    ws = text_line.split(' ')
+    i = len(' '.join(ws[:k])) + (1 if k else 0)
+    return x + i * 10 + len(ws[k]) * 5, y + 5
+
+
+def long_press(x, y, x2=None):
+    L.globals().hptr('down', x, y)
+    L.globals().hptr('hold', x, y)
+    if x2 is not None:
+        L.globals().hptr('move', x2, y)
+    L.globals().hptr('up', x2 if x2 is not None else x, y, 'long')
+
+
+line = next(t for t in g.texts() if t.startswith('Lisp is a family'))
+x1, y1 = word_at(line, 3)                         # "family"
+x2, _ = word_at(line, 5)                          # "languages."
+long_press(x1, y1, x2)
+assert 'family of languages.' in str(g.store['highlights.txt']), g.store['highlights.txt']
+c = clips()
+assert c.startswith('An essay about Lisp (example.com)\n- Your Highlight at ') and 'family of languages.\n==========\n' in c, c
+assert any(int(r.h) == 2 for r in g.rects()), 'underlined'
+# a note on it, from the box
+long_press(x1, y1)
+assert 'Add note' in g.texts() and 'Remove highlight' in g.texts(), g.texts()
+g.tap_label('Add note')
+L.globals().hedit.on_end(None, 'Read later.', 'enter')
+assert clips().endswith('- Your Note at ' + clips().split('- Your Note at ')[-1]) and clips().endswith('\n\nRead later.\n==========\n'), clips()[-160:]
+
+# a comment: its own document, the clipping says whose
+g.tap_label('5 comments'); answer_all()
+assert screen() == 'thread'
+line = next(t for t in g.texts() if t.startswith("It's good."))
+cx, cy = word_at(line, 1)                         # "good."
+long_press(cx, cy)
+c = clips()
+assert c.endswith("An essay about Lisp (Hacker News comments)\n- Your Highlight on a comment by alice | Added on Friday, 28 November 2026 14:16:07\n\ngood.\n==========\n"), c[-220:]
+assert '\nc201\t' in '\n' + str(g.store['highlights.txt']), g.store['highlights.txt']
+# Back with the box open closes it, not the thread
+long_press(cx, cy)
+assert 'Remove highlight' in g.texts()
+g.key('back')
+assert 'Remove highlight' not in g.texts() and screen() == 'thread'
+g.no_err()
+print('hackernews: highlights in stories and comments OK')
 print('hackernews tests passed')

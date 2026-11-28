@@ -1,10 +1,13 @@
 {
   "app_id": "instapaper",
   "display_name": "Instapaper",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "author": "omer-faruq",
-  "description": "Read your Instapaper articles; archive, star, progress kept in sync; offline articles; portrait or landscape (firmware 2.18)",
+  "description": "Read your Instapaper articles; archive, star, progress kept in sync; offline articles; highlights to Public/MyClippings.txt; portrait or landscape (firmware API 2.33)",
   "entry": "index.lua",
-  "api": "2.18",
-  "permissions": ["net"]
+  "api": "2.33",
+  "permissions": [
+    "net",
+    "folders"
+  ]
 }

@@ -1,4 +1,7 @@
-# Readwise — XTOS Licorice mini app (API 2.18)
+# Readwise — XTOS Licorice mini app (API 2.33)
+
+**Needs firmware with API 2.33**: older firmware refuses to install it and asks for an update
+(the highlights write to the card's shared `Public` folder, which came with API 2.31).
 
 Reads your [Readwise Reader](https://readwise.io/read) library on the device, as text. The app
 reads Reader directly with a personal access token. It works like the Instapaper app (same list,
@@ -87,6 +90,28 @@ menu's second line says `changes go straight to Readwise`, or `no access token: 
 
 Highlights are not shown, and Shortlist cannot be set (Reader's API does not take it).
 
+## Highlights
+
+Mark passages while reading; they stay with an article and are collected on the card.
+
+- **Long press** a word of the text: it is framed, the highlight has started. **Drag**: the words
+  up to your finger are framed. **Lift** the finger: the highlight is saved ("Highlighted") and
+  underlined from then on, also after the text size or the screen turns. A long press on a
+  picture still opens it on the whole screen.
+- **Over the page**: lift on the page's last word (or below the last line) and the page turns,
+  with "The highlight goes on: tap or drag to where it ends" at the top; a tap or drag there ends
+  it. A highlight can run over several pages; Back or a side key ends it on the page before.
+- A **long press on highlighted text** opens its box: the passage, its note, **Remove highlight**
+  (tap twice), **Add note** / **Edit note**, **Ask AI** (when AI is on: the ready questions
+  about that passage) and **Close**.
+- **Notes**: Add note opens a page with the passage and the keyboard (up to 512 characters, several
+  lines); Save keeps it, Back leaves it as it was, an empty note removes it. A highlight with a
+  note has a small square after its last word.
+- **`Public/MyClippings.txt`** on the SD card collects every highlight and note of all the
+  reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
+  last; an archive: removing a highlight in the app leaves it there. Read and export it
+  (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+
 ## AI questions (optional)
 
 Nothing here is needed to read your articles. **AI is off by default**; while it is off (or not set
@@ -125,5 +150,6 @@ over USB.
 ## Files
 
 - `src/main.lua` — the app (Reader API layer, changes as PATCH, HTML-to-text, screens); `bundle.py`
-  joins it with `tools/gamekit/ai.lua` and `aiui.lua` (the optional AI questions) into `index.lua`.
+  joins it with `tools/gamekit/ai.lua` and `aiui.lua` (the optional AI questions), `offline.lua` (offline articles) and
+  `highlights.lua` (highlights and notes) into `index.lua`.
 - `test_readwise.py` — offline test against a fake Reader API: `python -I apps/readwise/test_readwise.py`.

@@ -175,6 +175,7 @@ local article_back            -- Back from an article: to its preview if it was 
 -- feeds screen
 local feeds = { items = {}, top = 1 }
 -- article screen
+local HL, HLX = nil, {}       -- highlights: the module and this app's side (defined below)
 local art = { id = nil, title = '', feed = '', date = '', lines = {}, starts = { 1 }, page = 1, pages = 1, cached = false }
 local measure_cache = {}
 
@@ -398,30 +399,39 @@ local function wrap_address(s, width, max_lines)
   return lines
 end
 
-local function wrap_para(out, para, fname, width, indent)
+-- base (optional): the byte offset of para in the article's text; each line then carries the
+-- offset of each of its words (wo) and the document (dk), for highlights (highlights.lua)
+local function wrap_para(out, para, fname, width, indent, base, dk)
   local font = font_of(fname)
   local okl, lh = pcall(function() return font.line_height end)
   lh = (okl and tonumber(lh)) or (type(fname) == 'number' and fname * 5 // 4) or (fname == 'large' and 30 or fname == 'small' and 20 or 24)
-  local function push(s) out[#out + 1] = { s = s, f = fname, h = lh, x = indent } end
+  local function push(s, wo) out[#out + 1] = { s = s, f = fname, h = lh, x = indent, wo = wo, dk = wo and dk or nil } end
   if not font then push(para); return end
-  local line, lw = '', 0
+  local line, lw, wo = '', 0, base and {} or nil
   local function measure(f, t) return measure_fk(f, t, fname) end
   local space_w = measure(font, ' ')
-  for word in para:gmatch('%S+') do
+  for at, word in para:gmatch('()(%S+)') do
+    local off = base and (base + at - 1)
     local ww = measure(font, word)
     if ww > width then
       -- long word: flush and split by characters
-      if line ~= '' then push(line); line, lw = '', 0 end
-      local piece = ''
+      if line ~= '' then push(line, wo); line, lw = '', 0 end
+      local piece, pstart = '', off
       for ch in word:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
-        if measure(font, piece .. ch) > width then push(piece); piece = ch else piece = piece .. ch end
+        if measure(font, piece .. ch) > width then
+          push(piece, base and { pstart } or nil)
+          pstart = pstart and (pstart + #piece)
+          piece = ch
+        else piece = piece .. ch end
       end
-      line, lw = piece, measure(font, piece)
-    elseif line == '' then line, lw = word, ww
-    elseif lw + space_w + ww <= width then line, lw = line .. ' ' .. word, lw + space_w + ww
-    else push(line); line, lw = word, ww end
+      line, lw, wo = piece, measure(font, piece), base and { pstart } or nil
+    elseif line == '' then line, lw, wo = word, ww, base and { off } or nil
+    elseif lw + space_w + ww <= width then
+      line, lw = line .. ' ' .. word, lw + space_w + ww
+      if wo then wo[#wo + 1] = off end
+    else push(line, wo); line, lw, wo = word, ww, base and { off } or nil end
   end
-  if line ~= '' then push(line) end
+  if line ~= '' then push(line, wo) end
 end
 
 -- paragraphs come separated by blank lines; "# " marks a heading, "> " a quote, "• " a list item
@@ -441,11 +451,13 @@ local function layout_article(data)
   if S.rule then gap(8); out[#out + 1] = { s = '', f = 'small', h = 6, x = 0, rule = true } end
   gap(14)
   local text = data.text or ''
+  local dk = 'r' .. tostring(art.id)
   local info = {}
   for k, im in ipairs(type(data.images) == 'table' and data.images or {}) do
     if type(im) == 'table' then info[tonumber(im.n) or k] = im end
   end
-  for raw_para in (text .. '\n\n'):gmatch('(.-)\n\n') do
+  for pstart, raw_para in (text .. '\n\n'):gmatch('()(.-)\n\n') do
+    local pbase = pstart + #raw_para:match('^\n*')
     local para = raw_para:gsub('^\n+', ''):gsub('\n+$', '')  -- Lua 5.5: loop variables are const
     local imgn = tonumber(para:match('^%[%[img:(%d+)%]%]$'))
     if imgn then
@@ -460,11 +472,12 @@ local function layout_article(data)
         out[#out + 1] = { s = '', f = 'small', h = ih + 12, x = 0, img = imgn, iw = iw, ih = ih, src = isrc }
       end
     elseif para ~= '' then
-      for line in (para .. '\n'):gmatch('([^\n]*)\n') do
-        if line:sub(1, 2) == '# ' then wrap_para(out, line:sub(3), S.head, W - 24, 0)
-        elseif line:sub(1, 2) == '> ' then wrap_para(out, line:sub(3), S.body, W - 48, 24)
-        elseif line:sub(1, 4) == '• ' then wrap_para(out, line, S.body, W - 40, 16)  -- the bullet is 3 UTF-8 bytes
-        elseif line ~= '' then wrap_para(out, line, S.body, W - 24, 0) end
+      for lat, line in (para .. '\n'):gmatch('()([^\n]*)\n') do
+        local b = pbase + lat - 1
+        if line:sub(1, 2) == '# ' then wrap_para(out, line:sub(3), S.head, W - 24, 0, b + 2, dk)
+        elseif line:sub(1, 2) == '> ' then wrap_para(out, line:sub(3), S.body, W - 48, 24, b + 2, dk)
+        elseif line:sub(1, 4) == '• ' then wrap_para(out, line, S.body, W - 40, 16, b, dk)  -- the bullet is 3 UTF-8 bytes
+        elseif line ~= '' then wrap_para(out, line, S.body, W - 24, 0, b, dk) end
       end
       gap(10)
     end
@@ -493,6 +506,11 @@ local function layout_article(data)
   art.pages = #art.starts
   art.page = 1
   art.title = data.title or ''
+  if HL then
+    HL.doc(dk, { text = text, title = data.title or art.title, kind = 'article',
+      site = data.feed or data.site_name or data.domain_name or art.feed,
+      pct = function(o) return #text > 0 and math.floor((o - 1) * 100 / #text) or 0 end })
+  end
 end
 
 ------------------------------------------------------------------ Reader data
@@ -988,6 +1006,17 @@ end
 -- newest N and Delete boxes, moves waiting for the network); OFF is this app's side. A document
 -- read in parts keeps its first part (the rest needs Wi-Fi, as before).
 local OFF = {}
+-- highlights (tools/gamekit/highlights.lua): HL the module, HLX this app's side of it
+HL = require('highlights').new({
+  read = cache_read, write = cache_write,
+  public = function() local ok, f = pcall(function() return ctx.files:folder('Public') end); return ok and f or nil end,
+  now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
+  measure = function(f, s) return measure_fk(font_of(f), s, f) end,
+  note = note, refresh = refresh, fit = fit, dims = function() return W, H end,
+  has_next = function() return art.page < art.pages end,
+  ai_on = function() return UI.on() end, ask_ai = function(p) UI.open(p) end,
+})
+
 local OF = require('offline').new({
   read = cache_read, write = cache_write, remove = cache_remove, pre = cpre,
   encode = art_encode, decode = art_decode, row_meta = row_meta,
@@ -1749,10 +1778,14 @@ local function draw_article(gg)
       gg:text(b.x + 16, b.y + 14, 'Next part (' .. (art.part + 1) .. ')  >', { font = F and F.medium })
       art.btns = art.btns or {}
       art.btns[#art.btns + 1] = b
-    elseif ln.s ~= '' then gg:text(12 + ln.x, y, ln.s, { font = font_of(ln.f) }) end
+    elseif ln.s ~= '' then
+      gg:text(12 + ln.x, y, ln.s, { font = font_of(ln.f) })
+      if ln.wo then HLX.mark(gg, ln, y) end
+    end
     y = y + ln.h
   end
   if #art.lines == 0 and not busy() then gg:text(16, TOP + 30, short(art.title, wide(42)), { font = F and F.medium }) end
+  HLX.overlay(gg)
   draw_status(gg)
 end
 
@@ -1930,6 +1963,70 @@ local function page_article(delta)
   elseif p < 1 and (art.part or 1) > 1 then
     open_part(art.item, art.part - 1, true)
   end
+end
+
+-- the text lines on the page shown, where they are drawn (as draw_article lays them out)
+function HLX.rows()
+  local rows, y = {}, TOP + 4
+  local first = art.starts and art.starts[art.page] or 1
+  local last = (art.starts and art.starts[art.page + 1]) and (art.starts[art.page + 1] - 1) or #art.lines
+  for i = first, last do
+    local ln = art.lines[i]
+    if not ln then break end
+    if ln.wo then rows[#rows + 1] = { ln = ln, x = 12 + ln.x, y = y } end
+    y = y + ln.h
+  end
+  return rows
+end
+
+-- a line's marks: the words being selected framed, highlighted ones underlined
+function HLX.mark(gg, ln, y)
+  for _, m in ipairs(HL.marks({ ln = ln, x = 12 + ln.x, y = y })) do
+    if m.sel then gg:rect(m.x1 - 3, y - 2, m.x2 - m.x1 + 6, ln.h + 2, { line_width = 2 })
+    else gg:rect(m.x1, y + ln.h - 3, m.x2 - m.x1, 2, { fill = true }) end
+    if m.note then gg:rect(m.x2 + 3, y + 4, 6, 6, { fill = true }) end   -- it has a note
+  end
+end
+
+-- over the bar while a highlight goes on to the next page; the box of a highlight
+function HLX.overlay(gg)
+  local b = HL.banner()
+  if b then
+    local F = ctx.fonts
+    local cut = b:find('%. ') or #b
+    gg:rect(0, 0, W, TOP - 4, { fill = true, color = 0 })
+    gg:text(8, 4, fit(b:sub(1, cut), F and F.small, W - 16), { font = F and F.small })
+    gg:text(8, 26, fit(b:sub(cut + 2), F and F.small, W - 16), { font = F and F.small })
+    gg:line(0, TOP - 4, W, TOP - 4)
+  end
+  if HL.box() then HL.box_draw(gg) end
+  HL.note_draw(gg)                                 -- the note screen, over everything
+end
+
+-- a long press on a word starts a highlight (on a highlight: its box), the drag extends it, the
+-- lift ends it or goes on to the next page; while it goes on, a tap or drag there ends it
+function HLX.after(r)
+  if r == 'continue' then page_article(1); HL.next_page(HLX.rows()) end
+end
+function HLX.pointer(ev)
+  local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
+  if HL.editing() then return true end             -- the keyboard's text area has the screen
+  if HL.box() then
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
+    return true
+  end
+  if HL.selecting() then
+    if ph == 'move' then HL.move(x, y, HLX.rows())
+    elseif ph == 'up' then suppress_up = false; HLX.after(HL.up(x, y, HLX.rows())) end
+    return true
+  end
+  if ph == 'hold' then
+    local r = HL.hold(x, y, HLX.rows())
+    if r == 'box' then HLX.skip_up = true end
+    if r then suppress_up = true; return true end
+  end
+  return false
 end
 
 local function page_feeds(delta)
@@ -2141,6 +2238,7 @@ end
 -- an article opened from the preview goes back to that preview (now marked read); one opened
 -- straight from the list goes back to the list
 article_back = function()
+  HL.cancel()
   keep_progress()
   screen = 'list'
   local it = art.from_preview
@@ -2205,6 +2303,7 @@ function on_input(c, ev)
     sync_screen()
     if type(ev) ~= 'table' then return end
     if ev.type == 'pointer' then
+      if screen == 'article' and not FULL.is_open() and HLX.pointer(ev) then return end
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
         local px, py = ev.x or 0, ev.y or 0
@@ -2254,6 +2353,18 @@ function on_input(c, ev)
       end
     elseif ev.type == 'key' and key_accepted(ev) then
       local k = ev.key
+      if screen == 'article' and HL.editing() then
+        if k == 'back' then HL.note_back() end
+        return
+      end
+      if screen == 'article' and HL.box() then
+        if k == 'back' then HL.box_back() end
+        return
+      end
+      if screen == 'article' and HL.going() then   -- a key ends it at the end of the page before
+        HL.finish()
+        if k == 'back' then return end
+      end
       if FULL.is_open() then
         -- Back: from a zoomed part to the whole picture, from there to the article
         if not FULL.view:key(k) and k == 'back' then FULL.close() end

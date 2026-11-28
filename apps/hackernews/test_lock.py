@@ -22,8 +22,8 @@ def check(ok, what):
 NOW = 1793070000                       # 03:00:00 UTC (the clock below is UTC)
 man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
 lk = man.get('lockscreen', {})
-check(man['api'] == '2.26' and lk.get('net') is True and lk.get('interval_sec') == 1800 and lk.get('entry') == 'lockscreen.lua'
-      and 'net' in man['permissions'], f'manifest: api 2.26, lockscreen net, 30 min: {lk}')
+check(man['api'] == '2.33' and 'folders' in man['permissions'] and lk.get('net') is True and lk.get('interval_sec') == 1800 and lk.get('entry') == 'lockscreen.lua'
+      and 'net' in man['permissions'], f'manifest: api 2.33 (folders), lockscreen net, 30 min: {lk}')
 
 STUBS = r"""
 store, requests, timers, drawn = {}, {}, {}, {}

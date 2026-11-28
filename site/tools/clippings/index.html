@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Highlights and notes</title>
+<meta name="description" content="Read the highlights and notes from the Xteink X4 Pro reading apps (MyClippings.txt) or a Kindle, and export them to Markdown, CSV, Excel or JSON.">
+<link rel="stylesheet" href="../../assets/site.css">
+<style>
+  .cl-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 10px 0; }
+  .cl-bar input[type=search] { flex: 1 1 220px; min-width: 0; padding: 6px 8px; font: inherit; }
+  .cl-inline { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 0.92rem; }
+  .cl-inline select { max-width: 260px; }
+  .cl-group { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+  .cl-group > label { display: flex; gap: 10px; align-items: baseline; font-weight: 600; cursor: pointer; }
+  .cl-src { color: var(--muted); font-weight: 400; font-size: 0.92rem; }
+  .cl-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0 8px 2px; border-bottom: 1px dashed var(--line); }
+  .cl-item:last-child { border-bottom: 0; }
+  .cl-item input { margin-top: 4px; flex: none; }
+  .cl-body { min-width: 0; flex: 1; }
+  .cl-text { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cl-note { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cl-note b { font-weight: 600; }
+  .cl-old { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; white-space: pre-wrap; }
+  .cl-meta { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Highlights and notes</h1>
+  <p class="lead">The reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) keep every highlight and note
+    in <code>Public/MyClippings.txt</code> on the reader's SD card. Read them here, choose some or all, and export
+    them. A Kindle's <code>My Clippings.txt</code> opens too.</p>
+
+  <div class="panel">
+    <div class="drop" tabindex="0" id="drop">
+      <strong>Drop MyClippings.txt here, or click to choose</strong>
+      <span>On the card: Public/MyClippings.txt (reader in USB mode)</span>
+      <input type="file" accept=".txt,text/plain">
+    </div>
+    <div class="row" id="cardrow" hidden>
+      <button class="quiet" id="card">Open from the card</button>
+      <span class="note">Chrome or Edge: choose the card's drive; only Public/MyClippings.txt is read.</span>
+    </div>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <section id="view" hidden>
+    <div class="cl-bar">
+      <input type="search" id="q" placeholder="Search highlights and notes" aria-label="Search">
+      <label class="cl-inline">Article or book <select id="title"><option value="">All</option></select></label>
+      <label><input type="checkbox" id="versions"> Every version of a note</label>
+    </div>
+    <div class="cl-bar">
+      <button class="quiet" id="all">Select all</button>
+      <button class="quiet" id="none">Select none</button>
+      <span class="note" id="count"></span>
+    </div>
+    <div class="panel">
+      <div class="row">
+        <label class="field">Format
+          <select id="fmt">
+            <option value="md">Markdown (.md)</option>
+            <option value="csv">CSV (.csv, opens in Excel)</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="json">JSON (.json)</option>
+            <option value="txt">Text, Kindle layout (.txt)</option>
+          </select>
+        </label>
+        <label class="field">Which
+          <select id="which">
+            <option value="sel">The selected ones</option>
+            <option value="shown">All shown</option>
+          </select>
+        </label>
+        <button id="dl">Download</button>
+        <button class="quiet" id="copy">Copy</button>
+      </div>
+      <div class="msg" id="outmsg"></div>
+    </div>
+    <div id="list"></div>
+  </section>
+  <p class="note">Everything happens in this browser; the file is not uploaded. A note is shown under the highlight
+    it was written for (the same article and place, as on a Kindle); a note changed later shows its latest text.</p>
+</main>
+<script type="module">
+  import { chrome, dropZone, download, message, esc } from '../../assets/site.js';
+  import { parse, group, toMarkdown, toCSV, toJSON, toText, toXlsx } from './clippings.js';
+  chrome('clippings');
+
+  const $ = (id) => document.getElementById(id);
+  let groups = [];
+  const selected = new Set();                 // "g:i" keys
+  const key = (gi, ii) => gi + ':' + ii;
+
+  function load(text, name) {
+    const entries = parse(text);
+    groups = group(entries);
+    selected.clear();
+    if (!groups.length) { message($('msg'), `${name}: no highlights or notes found.`, 'warn'); $('view').hidden = true; return; }
+    const n = groups.reduce((s, g) => s + g.items.length, 0);
+    message($('msg'), `${name}: ${n} highlights from ${groups.length} articles or books.`, 'ok');
+    const sel = $('title');
+    sel.innerHTML = '<option value="">All</option>' + groups.map((g, i) => `<option value="${i}">${esc(g.title)}</option>`).join('');
+    $('view').hidden = false;
+    draw();
+  }
+
+  function shown() {
+    const q = $('q').value.trim().toLowerCase();
+    const only = $('title').value;
+    const out = [];
+    groups.forEach((g, gi) => {
+      if (only !== '' && String(gi) !== only) return;
+      const items = [];
+      g.items.forEach((it, ii) => {
+        const hay = (g.title + '\n' + g.source + '\n' + it.text + '\n' + it.notes.map((n) => n.text).join('\n')).toLowerCase();
+        if (!q || hay.includes(q)) items.push({ it, ii });
+      });
+      if (items.length) out.push({ g, gi, items });
+    });
+    return out;
+  }
+
+  function draw() {
+    const list = shown();
+    const every = $('versions').checked;
+    let total = 0;
+    $('list').innerHTML = list.map(({ g, gi, items }) => {
+      total += items.length;
+      const all = items.every(({ ii }) => selected.has(key(gi, ii)));
+      return `<div class="cl-group"><label><input type="checkbox" data-g="${gi}"${all ? ' checked' : ''}>` +
+        `<span>${esc(g.title)} <span class="cl-src">${esc(g.source)}</span></span></label>` +
+        items.map(({ it, ii }) => {
+          const old = every ? it.notes.slice(0, -1) : [];
+          return `<div class="cl-item"><input type="checkbox" data-k="${key(gi, ii)}"${selected.has(key(gi, ii)) ? ' checked' : ''} aria-label="Select">` +
+            '<div class="cl-body">' +
+            (it.text ? `<p class="cl-text">${esc(it.text)}</p>` : '') +
+            old.map((n) => `<p class="cl-old">Earlier note (${esc(n.added)}): ${esc(n.text)}</p>`).join('') +
+            (it.note ? `<p class="cl-note"><b>Note:</b> ${esc(it.note)}</p>` : '') +
+            `<div class="cl-meta">${esc([it.place, it.added].filter(Boolean).join(' · '))}</div></div></div>`;
+        }).join('') + '</div>';
+    }).join('') || '<p class="note">Nothing matches.</p>';
+    $('count').textContent = `${selected.size} selected of ${total} shown`;
+  }
+
+  // the groups to export: the selected items, or everything shown
+  function picked() {
+    const which = $('which').value;
+    const every = $('versions').checked;
+    return shown().map(({ g, gi, items }) => ({
+      title: g.title, source: g.source,
+      items: items.filter(({ ii }) => which === 'shown' || selected.has(key(gi, ii))).map(({ it }) => (every && it.notes.length > 1
+        ? { ...it, note: it.notes.map((n) => n.text).join('\n\n') } : it)),
+    })).filter((g) => g.items.length);
+  }
+
+  const FMT = {
+    md: ['clippings.md', 'text/markdown', toMarkdown], csv: ['clippings.csv', 'text/csv', toCSV],
+    json: ['clippings.json', 'application/json', toJSON], txt: ['clippings.txt', 'text/plain', toText],
+  };
+  $('dl').addEventListener('click', async () => {
+    const gs = picked();
+    if (!gs.length) { message($('outmsg'), 'Nothing selected: tick some highlights, or choose “All shown”.', 'warn'); return; }
+    const f = $('fmt').value;
+    if (f === 'xlsx') download('clippings.xlsx', await toXlsx(gs), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    else { const [name, type, fn] = FMT[f]; download(name, fn(gs), type + ';charset=utf-8'); }
+    message($('outmsg'), `Downloaded ${gs.reduce((s, g) => s + g.items.length, 0)} highlights.`, 'ok');
+  });
+  $('copy').addEventListener('click', async () => {
+    const gs = picked();
+    const f = $('fmt').value === 'xlsx' ? 'csv' : $('fmt').value;
+    if (!gs.length) { message($('outmsg'), 'Nothing selected.', 'warn'); return; }
+    try {
+      await navigator.clipboard.writeText(FMT[f][2](gs).replace(/^﻿/, ''));
+      message($('outmsg'), 'Copied' + ($('fmt').value === 'xlsx' ? ' (as CSV).' : '.'), 'ok');
+    } catch (e) { message($('outmsg'), 'The browser did not allow copying: ' + e.message, 'err'); }
+  });
+
+  $('list').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.k) { if (t.checked) selected.add(t.dataset.k); else selected.delete(t.dataset.k); }
+    else if (t.dataset.g !== undefined) {
+      const entry = shown().find((x) => String(x.gi) === t.dataset.g);
+      for (const { ii } of entry ? entry.items : []) { const k = key(t.dataset.g, ii); if (t.checked) selected.add(k); else selected.delete(k); }
+    }
+    draw();
+  });
+  $('all').addEventListener('click', () => { for (const { gi, items } of shown()) for (const { ii } of items) selected.add(key(gi, ii)); draw(); });
+  $('none').addEventListener('click', () => { selected.clear(); draw(); });
+  for (const id of ['q', 'title', 'versions']) $(id).addEventListener('input', draw);
+
+  dropZone($('drop'), (files) => {
+    const f = files[0];
+    load(new TextDecoder().decode(f.bytes), f.name);
+  });
+  if ('showDirectoryPicker' in window) {
+    $('cardrow').hidden = false;
+    $('card').addEventListener('click', async () => {
+      try {
+        const root = await window.showDirectoryPicker({ id: 'xteink-card', mode: 'read' });
+        const pub = await root.getDirectoryHandle('Public');
+        const file = await (await pub.getFileHandle('MyClippings.txt')).getFile();
+        load(await file.text(), 'Public/MyClippings.txt');
+      } catch (e) {
+        if (e.name !== 'AbortError') message($('msg'), 'Could not read Public/MyClippings.txt from that drive: ' + e.message, 'err');
+      }
+    });
+  }
+</script>
+</body>
+</html>

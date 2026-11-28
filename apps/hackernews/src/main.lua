@@ -37,6 +37,7 @@ for k, v in pairs(A.DEFAULTS) do cfg[k] = v end
 local screen = 'list'           -- list | story | thread | settings | aimenu | chat | aiset | aiprov | aibtns
 local L = nil                   -- the list: { tab, query, rows, top, ids, next, page, more, stale }
 local S = nil                   -- the open story: { row, item, article, article_err, lines, pages, page }
+local HL, HLX = nil, {}         -- highlights (tools/gamekit/highlights.lua) and this app's side of them
 local levels = {}               -- comment levels, deepest last: { parent, kids, got, next, page, lines, pages }
 local thread_from = 'list'
 local chat = { msgs = {}, lines = {}, pages = { 1 }, page = 1 }   -- the AI conversation of the open story
@@ -295,9 +296,40 @@ local function big_font(plus) local n = size_px(cfg.size); return n and (n + plu
 
 -- text with paragraphs (and the Worker's "# " headings, "> " quotes) as document lines; quotes
 -- are indented (an article's lose the marker, a comment's keep the ">" its writer typed)
-local function add_text(out, text, cidx, article, images)
+-- lines of one paragraph with the 1-based byte offset of each word (as N.wrap cuts them); base:
+-- the offset of s in its document, nil for no offsets
+function HLX.wrap(s, fname, w, base)
+  local f, out = kit.font(fname), {}
+  local line, wo = '', base and {} or nil
+  for at, word in s:gmatch('()([^ \t]+)') do
+    local off = base and (base + at - 1)
+    local cand = line == '' and word or (line .. ' ' .. word)
+    if kit.width(f, cand) <= w then
+      line = cand
+      if wo then wo[#wo + 1] = off end
+    else
+      if line ~= '' then out[#out + 1] = { line, wo } end
+      line, wo = word, base and { off } or nil
+      while kit.width(f, line) > w do
+        local n = 0                                      -- the bytes of whole characters that fit
+        for at in line:gmatch('()[%z\1-\127\194-\244][\128-\191]*') do
+          if at > 1 and kit.width(f, line:sub(1, at - 1)) > w then break end
+          n = at - 1
+        end
+        n = math.max(1, n)
+        out[#out + 1] = { line:sub(1, n), wo }
+        if off then off = off + n end
+        line, wo = line:sub(n + 1), base and { off } or nil
+      end
+    end
+  end
+  out[#out + 1] = { line, (line ~= '' and wo) or nil }
+  return out
+end
+
+local function add_text(out, text, cidx, article, images, dk)
   local f = body_font()
-  for para in (tostring(text) .. '\n'):gmatch('([^\n]*)\n') do
+  for pstart, para in (tostring(text) .. '\n'):gmatch('()([^\n]*)\n') do
     local imgn = tonumber(para:match('^%[%[img:(%d+)%]%]$') or '')
     if imgn then
       -- an article picture (Settings: Images): a box of its size, drawn once loaded
@@ -312,8 +344,9 @@ local function add_text(out, text, cidx, article, images)
       local font, x, s = f, 16, para
       if para:sub(1, 2) == '# ' then font, s = big_font(4), para:sub(3)
       elseif para:sub(1, 1) == '>' then x = 40; if article then s = para:gsub('^>%s*', '') end end
-      for _k, l in ipairs(N.wrap(s, font, W - 16 - x)) do
-        out[#out + 1] = { s = l, f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx }
+      local base = dk and (pstart + #para - #s) or nil
+      for _k, l in ipairs(HLX.wrap(s, font, W - 16 - x, base)) do
+        out[#out + 1] = { s = l[1], f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx, wo = l[2], dk = l[2] and dk or nil }
       end
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 8, cidx = cidx }
     end
@@ -462,9 +495,15 @@ local function build_story()
   if r.url then add_lines(out, N.domain(r.url) or r.url, 'small', 16) end
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 62, likes = true }    -- More like this / Less like this
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
-  if S.item and S.item.text then add_text(out, N.text(S.item.text)) end
+  if S.item and S.item.text then
+    local t = N.text(S.item.text)
+    add_text(out, t, nil, nil, nil, 'hp' .. tostring(r.id))
+    HLX.doc('hp' .. tostring(r.id), t, r)
+  end
   if r.url then
-    if S.article then add_text(out, S.article, nil, true, S.images)
+    if S.article then
+      add_text(out, S.article, nil, true, S.images, 'h' .. tostring(r.id))
+      HLX.doc('h' .. tostring(r.id), S.article, r)
     elseif S.article_err then add_lines(out, 'No article text: ' .. S.article_err .. '.', 'small', 16)
     elseif S.reading then add_lines(out, 'Getting the article...', 'small', 16)
     elseif not worker_url('') then
@@ -546,13 +585,14 @@ local function build_thread(lv)
       local b = {}
       local ago = N.ago(cm.time, now)
       add_lines(b, cm.by .. (ago ~= '' and (' · ' .. ago) or ''), 'small', 16, k, { head = true })
-      add_text(b, cm.text, k)
+      add_text(b, cm.text, k, nil, nil, cm.id and ('c' .. cm.id))
       if #cm.kids > 0 then
         add_lines(b, #cm.kids .. (#cm.kids == 1 and ' reply' or ' replies') .. ' >', 'medium', 260, k, { link = true })
       end
       b[#b + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
       cm.block, cm.block_size = b, cfg.size .. W
     end
+    if cm.id then HLX.doc('c' .. cm.id, cm.text, S and S.row, cm.by) end
     for _j, ln in ipairs(cm.block) do out[#out + 1] = ln end
   end
   if lv.next <= #lv.kids then add_lines(out, 'Loading comments...', 'small', 16)
@@ -568,6 +608,7 @@ local function thread_pump()
   local lv = level()
   if not lv or lv.loading or lv.next > #lv.kids or #lv.pages - lv.page >= 2 then return end
   lv.loading = true
+  local cid = tostring(lv.kids[lv.next])            -- the id as HN wrote it (big ids lose digits as numbers)
   get(N.item_url(lv.kids[lv.next]), 'Loading comments...', function(d, err, code, body)
     lv.loading = false
     if level() ~= lv then return end
@@ -575,7 +616,7 @@ local function thread_pump()
     if not d then status = 'A comment failed: ' .. err end
     if type(d) == 'table' and not d.deleted and not d.dead and d.text then
       lv.got[#lv.got + 1] = { by = tostring(d.by or '?'), time = tonumber(d.time) or 0,
-                              text = N.text(d.text), kids = N.kids(body) }
+                              text = N.text(d.text), kids = N.kids(body), id = cid }
     end
     build_thread(lv)
     thread_pump()
@@ -676,9 +717,11 @@ function AI.check()
   end
 end
 
-function AI.open()
+-- passage (optional): questions about that passage (a highlight's Ask AI)
+function AI.open(passage)
   if not S then return end
-  if chat.id ~= S.row.id then chat = { id = S.row.id, msgs = {}, lines = {}, pages = { 1 }, page = 1 } end
+  local cid = tostring(S.row.id) .. (passage and ('#' .. passage) or '')
+  if chat.id ~= cid then chat = { id = cid, passage = passage, msgs = {}, lines = {}, pages = { 1 }, page = 1 } end
   AI.check()
   if screen == 'story' or screen == 'thread' then ai_from = screen end
   A.buttons(true)                                  -- ai_buttons.txt may have changed over USB
@@ -726,7 +769,9 @@ function AI.ask(prompt, label)
   local web = chat.web and A.web_ok(cfg)
   J.web = web and not A.web_first(cfg)
   local story, c, mode = S, chat, cfg.aisend
-  c.msgs[#c.msgs + 1] = { role = 'user', text = prompt, label = (label or prompt) .. (web and ' (web search)' or '') }
+  local about = c.passage and #c.msgs == 0
+  c.msgs[#c.msgs + 1] = { role = 'user', label = (about and 'About the passage: ' or '') .. (label or prompt) .. (web and ' (web search)' or ''),
+    text = about and ('About this passage: "' .. c.passage .. '"\n\n' .. prompt) or prompt }
   screen = 'chat'
   local function fail(why)
     c.waiting, c.job = nil, nil
@@ -943,7 +988,10 @@ local function draw_doc(gg, doc)
       kit.button(gg, 32 + bw, y + 6, bw, 48, 'Less like this', { font = 'small' })
     elseif ln.qr then draw_qr(gg, ln.qr, y)
     elseif ln.img then draw_pic(gg, ln.img, y)
-    elseif ln.s ~= '' then gg:text(ln.x, y, ln.s, { font = kit.font(ln.f) }) end
+    elseif ln.s ~= '' then
+      gg:text(ln.x, y, ln.s, { font = kit.font(ln.f) })
+      if ln.wo then HLX.mark(gg, ln, y) end
+    end
     y = y + ln.h
   end
   if #doc.pages > 1 then gg:text(W - 90, BTN_Y - 26, doc.page .. ' / ' .. #doc.pages, { font = kit.font('small') }) end
@@ -1270,7 +1318,8 @@ end
 
 function AI.draw_menu(gg)
   gg:text(16, 12, 'Ask ' .. A.prov(cfg).name, { font = kit.font('large') })
-  if W <= H then gg:text(16, 50, fit(S and S.row.title or '', 'small', W - 32), { font = kit.font('small') }) end
+  local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (S and S.row.title or '')
+  if W <= H then gg:text(16, 50, fit(sub, 'small', W - 32), { font = kit.font('small') }) end
   for _k, c in ipairs(AI.menu_cells()) do
     kit.button(gg, c.x, c.y, c.w, c.h, c.item[1], { font = 'medium',
       line_width = (c.item[2] == 'send' or (c.item[2] == 'web' and chat.web)) and 3 or 1 })
@@ -1334,6 +1383,92 @@ local function sync_screen()
   for _k, lv in ipairs(levels) do again(lv, function() build_thread(lv) end) end
 end
 
+------------------------------------------------------------------ highlights (highlights.lua)
+
+HL = require('highlights').new({
+  read = function(n) return kit.read(n) end, write = function(n, v) kit.write(n, v) end,
+  public = function() local ok, f = pcall(function() return ctx.files:folder('Public') end); return ok and f or nil end,
+  now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
+  measure = function(f, v) return kit.width(kit.font(f), v) end,
+  note = function(v) status = v end, refresh = function() kit.refresh() end,
+  fit = function(v, font, w) return fit(v, 'medium', w) end, dims = function() return W, H end,
+  has_next = function() local d = HLX.doc_shown(); return d ~= nil and d.page < #d.pages end,
+  ai_on = function() return AI.on() end, ask_ai = function(p) AI.open(p) end,
+})
+
+-- a story's text or a comment, as a document of the highlights
+function HLX.doc(dk, text, row, by)
+  if not HL then return end
+  local t = tostring(text or '')
+  HL.doc(dk, { text = t, title = row and row.title or '', site = row and row.url and N.domain(row.url) or 'Hacker News',
+    kind = by and 'comment' or 'article', by = by,
+    pct = function(o) return #t > 0 and math.floor((o - 1) * 100 / #t) or 0 end })
+end
+
+function HLX.doc_shown()
+  if screen == 'story' then return S elseif screen == 'thread' then return level() end
+  return nil
+end
+
+-- the text lines on the page shown, where draw_doc puts them
+function HLX.rows()
+  local doc, rows, y = HLX.doc_shown(), {}, DOC_TOP
+  if not doc or not doc.lines then return rows end
+  local last = (doc.pages[doc.page + 1] or (#doc.lines + 1)) - 1
+  for k = doc.pages[doc.page] or 1, last do
+    local ln = doc.lines[k]
+    if ln.wo then rows[#rows + 1] = { ln = ln, x = ln.x, y = y } end
+    y = y + ln.h
+  end
+  return rows
+end
+
+function HLX.mark(gg, ln, y)
+  for _, m in ipairs(HL.marks({ ln = ln, x = ln.x, y = y })) do
+    if m.sel then gg:rect(m.x1 - 3, y - 2, m.x2 - m.x1 + 6, ln.h + 2, { line_width = 2 })
+    else gg:rect(m.x1, y + ln.h - 5, m.x2 - m.x1, 2, { fill = true }) end
+    if m.note then gg:rect(m.x2 + 3, y + 4, 6, 6, { fill = true }) end   -- it has a note
+  end
+end
+
+-- over the buttons while a highlight goes on to the next page; its box; the note screen
+function HLX.overlay(gg)
+  local b = HL.banner()
+  if b then
+    local cut = b:find('%. ') or #b
+    gg:rect(0, BTN_Y - 4, W, H - BTN_Y + 4, { fill = true, color = 0 })
+    gg:line(0, BTN_Y - 4, W, BTN_Y - 4)
+    gg:text(12, BTN_Y + 4, fit(b:sub(1, cut), 'small', W - 24), { font = kit.font('small') })
+    gg:text(12, BTN_Y + 28, fit(b:sub(cut + 2), 'small', W - 24), { font = kit.font('small') })
+  end
+  if HL.box() then HL.box_draw(gg) end
+  HL.note_draw(gg)
+end
+
+function HLX.after(r)
+  if r == 'continue' then doc_page(1); HL.next_page(HLX.rows()) end
+end
+function HLX.pointer(ev)
+  local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
+  if HL.editing() then return true end
+  if HL.box() then
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
+    return true
+  end
+  if HL.selecting() then
+    if ph == 'move' then HL.move(x, y, HLX.rows())
+    elseif ph == 'up' then suppress_up, long_done = false, false; HLX.after(HL.up(x, y, HLX.rows())) end
+    return true
+  end
+  if ph == 'hold' and y < DOC_BOTTOM then
+    local r = HL.hold(x, y, HLX.rows())
+    if r == 'box' then HLX.skip_up = true end
+    if r then long_done, suppress_up = true, true; return true end
+  end
+  return false
+end
+
 function on_draw(c, gg)
   if not gg then return end
   local ok, e = pcall(function()
@@ -1358,6 +1493,7 @@ function on_draw(c, gg)
     -- under the buttons: above them it overlapped the last list row
     if line then gg:text(12, BTN_Y + BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
     for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
+    if screen == 'story' or screen == 'thread' then HLX.overlay(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
@@ -1373,6 +1509,7 @@ local function ask(title, value, fn)
 end
 
 local function back()
+  HL.cancel()
   if screen == 'chat' then screen = ai_from
   elseif screen == 'aimenu' then screen = #chat.msgs > 0 and 'chat' or ai_from
   elseif screen == 'aiset' or screen == 'fyset' or screen == 'textsize' then screen = 'settings'
@@ -1593,6 +1730,7 @@ function on_input(c, ev)
     pump()
     if ev.type == 'pointer' then
       local x, y = ev.x or 0, ev.y or 0
+      if (screen == 'story' or screen == 'thread') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
       if ev.phase == 'down' then long_done = false end
       if (ev.gesture == 'long' or ev.phase == 'hold') and not kit.modal() then
         if FULL.is_open() then long_done = true
@@ -1616,6 +1754,9 @@ function on_input(c, ev)
     elseif ev.type == 'key' and ev.key == 'back' then
       -- Back acts on its release (the host reads only the up event's answer)
       if ev.phase ~= 'up' and ev.phase ~= nil then return end
+      if HL.editing() then HL.note_back(); return end
+      if HL.box() then HL.box_back(); return end
+      if HL.going() then HL.finish(); return end
       if kit.modal() then
         if kit.modal().cancel then kit.modal().cancel() end
       elseif screen == 'list' then
@@ -1624,6 +1765,8 @@ function on_input(c, ev)
         if not FULL.view:key('back') then FULL.close() end
       else back() end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
+      if HL.editing() or HL.box() then return end
+      if HL.going() then HL.finish() end            -- a page key ends it at the end of the page before
       if FULL.is_open() then FULL.view:key(ev.key)
       elseif not kit.modal() then
         local delta = (ev.key == 'down' or ev.key == 'right') and 1 or (ev.key == 'up' or ev.key == 'left') and -1 or nil

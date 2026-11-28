@@ -981,6 +981,620 @@ end
 return IV
 end
 
+__mods['highlights'] = function()
+-- Highlights for the reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News): a long press
+-- on a word starts one, dragging extends it, lifting the finger ends it; lifting on the page's
+-- last word goes on to the next page. Highlights are kept per document in the app's private
+-- storage and drawn underlined; every new one is also appended, in Kindle's layout, to
+-- Public/MyClippings.txt, an archive that is never rewritten or shortened. A long press on a
+-- highlight opens a box: Remove highlight, Ask AI, Close.
+--
+-- The app hands over in E:
+--   read(name), write(name, s)   private files
+--   public()                     ctx.files:folder('Public') or nil
+--   now()                        ctx.clock:now() (year month day hour minute second weekday)
+--   measure(f, s)                width in px of s in the line font f
+--   note(s), refresh(), fit(s, font, w), dims() (W, H)
+--   has_next()                   another page follows the one on screen
+--   ai_on(), ask_ai(passage)     optional: the AI questions about a passage
+--   sync                         optional: sending highlights to the service, { name, auto(),
+--                                send(it, done(remote_id) | done(nil, err)), delete(rid, done(err)),
+--                                explain(err) -> text }; it.send_text, it.pos (which copy of the
+--                                text in the article, from 0) go along
+--
+-- Documents: HL.doc(dk, { text, title, site, pct = function(offset) -> 0..100, kind = 'article' |
+-- 'comment', by = author }). Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
+-- line has s, f, h, dk and wo (the 1-based byte offset in its document's text of each
+-- space-separated word of s). Offsets a..b are 1-based and inclusive.
+--
+-- highlights.txt: one line per highlight, "dk \t a \t b \t epoch \t text \t rid \t pos \t note \t
+-- cend \t stamp" (text and note with \n, \t, \ escaped; rid: the service's id once sent, "p" while
+-- it waits for the network, "r<id>" sent but its note changed since; pos: which copy of the text;
+-- cend: the size of MyClippings.txt right after this highlight was written there; stamp: its
+-- "Added on" date). hl_delete.txt: service ids to delete, waiting for the network.
+--
+-- Notes: the long-press box shows a highlight's note and Add note / Edit note; the note screen
+-- (M.editing(), M.note_draw(gg)) edits it with the host's docked keyboard (ctx.input:edit).
+
+local HL = {}
+
+local DAYS = { 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' }
+local MONTHS = { 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+                 'September', 'October', 'November', 'December' }
+local GOES_ON = 'The highlight goes on: tap or drag to where it ends. Back ends it on the previous page.'
+
+-- a JSON string (the request bodies of the services)
+function HL.json_str(s)
+  return '"' .. tostring(s):gsub('[%c"\\]', function(c)
+    if c == '"' then return '\\"' elseif c == '\\' then return '\\\\' elseif c == '\n' then return '\\n'
+    elseif c == '\t' then return '\\t' elseif c == '\r' then return '\\r' end
+    return string.format('\\u%04x', c:byte())
+  end) .. '"'
+end
+
+-- an error from the network, not from the service: worth trying again later
+local function net_error(err)
+  err = tostring(err or '')
+  return not (err:match('^HTTP') or err:match('^token') or err:match('^bad json') or err:match('rejected')
+    or err:match('refused') or err:match('^no access') or err:match('^set the') or err:match('^not '))
+end
+
+function HL.new(E)
+  local M = {}
+  local IDX, CLIPS, DEL = 'highlights.txt', 'MyClippings.txt', 'hl_delete.txt'
+  local items = nil            -- { { dk, a, b, t, text } }
+  local docs = {}              -- dk -> { d = doc, spans = { { a, b, item } } }
+  local sel = nil              -- { dk, s0, e0, s, e, going, prev_e }
+  local box = nil              -- { item, lines, btns = { { label, again, armed, fn } } }
+
+  local function esc(s) return (s:gsub('\\', '\\\\'):gsub('\n', '\\n'):gsub('\t', '\\t')) end
+  local function unesc(s)
+    return (s:gsub('\\(.)', function(c) return c == 'n' and '\n' or c == 't' and '\t' or c end))
+  end
+
+  local function load()
+    if items then return items end
+    items = {}
+    for line in (E.read(IDX) or ''):gmatch('[^\n]+') do
+      local f = {}
+      for v in (line .. '\t'):gmatch('([^\t]*)\t') do f[#f + 1] = v end
+      if #f >= 5 and tonumber(f[2]) and tonumber(f[3]) then
+        items[#items + 1] = { dk = f[1], a = tonumber(f[2]), b = tonumber(f[3]), t = tonumber(f[4]) or 0, text = unesc(f[5]),
+                              rid = f[6] or '', pos = tonumber(f[7]) or 0, note = unesc(f[8] or ''),
+                              cend = tonumber(f[9]), stamp = f[10] or '' }
+      end
+    end
+    return items
+  end
+  local function save_index()
+    local out = {}
+    for _, it in ipairs(load()) do
+      out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
+        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t')
+    end
+    E.write(IDX, table.concat(out, '\n'))
+  end
+
+  -- where a stored highlight is in the document now: its offsets when the text there is the
+  -- same, else the first place the text is found, else nowhere
+  local function place(it, text)
+    if text:sub(it.a, it.b) == it.text then return it.a, it.b end
+    local s = text:find(it.text, 1, true)
+    if s then return s, s + #it.text - 1 end
+    return nil
+  end
+  local function relocate(dk)
+    local D = docs[dk]
+    if not D then return end
+    D.spans = {}
+    for _, it in ipairs(load()) do
+      if it.dk == dk then
+        local a, b = place(it, D.d.text or '')
+        if a then D.spans[#D.spans + 1] = { a = a, b = b, item = it } end
+      end
+    end
+  end
+
+  function M.doc(dk, d)
+    docs[dk] = { d = d, spans = {} }
+    relocate(dk)
+  end
+  function M.forget() docs, sel, box = {}, nil, nil end
+
+  ---------------------------------------------------------------- words on screen
+
+  -- the words of a row: { s, e (byte offsets in the document), x1, x2 (px) }
+  local function words(r)
+    local ln = r.ln
+    if r.words and r.words.s == ln.s then return r.words.list end
+    local list, i, pos = {}, 0, 1
+    for w in (ln.s or ''):gmatch('[^ ]+') do
+      i = i + 1
+      local at = ln.s:find(w, pos, true)
+      local off = ln.wo and ln.wo[i]
+      if off then
+        local x1 = r.x + E.measure(ln.f, ln.s:sub(1, at - 1))
+        list[#list + 1] = { s = off, e = off + #w - 1, x1 = x1, x2 = x1 + E.measure(ln.f, w) }
+      end
+      pos = at + #w
+    end
+    r.words = { s = ln.s, list = list }
+    return list
+  end
+  local function text_row(r) return r.ln and r.ln.wo and r.ln.dk and #r.ln.wo > 0 end
+
+  -- the word at (x, y): on a text row of the given document (dk; nil: any); strict: only when
+  -- (x, y) is on that row, else the nearest row and word
+  local function hit(x, y, rows, dk, strict)
+    local best, bd = nil, nil
+    for _, r in ipairs(rows) do
+      if text_row(r) and (not dk or r.ln.dk == dk) then
+        local top, bot = r.y, r.y + (r.ln.h or 24)
+        local d = (y < top and top - y) or (y >= bot and y - bot + 1) or 0
+        if not bd or d < bd then best, bd = r, d end
+      end
+    end
+    if not best or (strict and bd > 0) then return nil end
+    local list = words(best)
+    if #list == 0 then return nil end
+    if strict and x > list[#list].x2 + 24 then return nil end
+    local w = list[#list]
+    for _, c in ipairs(list) do
+      if x < c.x2 + 6 then w = c; break end
+    end
+    return { dk = best.ln.dk, s = w.s, e = w.e, row = best }
+  end
+
+  -- the last word of a document on these rows
+  local function last_word(rows, dk)
+    local lw, lr = nil, nil
+    for _, r in ipairs(rows) do
+      if text_row(r) and r.ln.dk == dk then
+        local list = words(r)
+        if #list > 0 then lw, lr = list[#list], r end
+      end
+    end
+    return lw, lr
+  end
+  local function first_word(rows, dk)
+    for _, r in ipairs(rows) do
+      if text_row(r) and r.ln.dk == dk then
+        local list = words(r)
+        if #list > 0 then return list[1] end
+      end
+    end
+    return nil
+  end
+
+  local function in_span(dk, s)
+    local D = docs[dk]
+    for _, sp in ipairs(D and D.spans or {}) do
+      if s >= sp.a and s <= sp.b then return sp end
+    end
+    return nil
+  end
+
+  ---------------------------------------------------------------- the clippings file
+
+  local function clean(t)
+    t = t:gsub('%[%[img:%d+%]%]', ' '):gsub('\n[#>] ', '\n'):gsub('^[#>] ', '')
+    return (t:gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', ''))
+  end
+  local function stamp()
+    local c = E.now() or {}
+    if not c.year then return '' end
+    return string.format('%s, %d %s %d %02d:%02d:%02d', DAYS[(c.weekday or 0) + 1] or '', c.day or 0,
+      MONTHS[c.month or 1] or '', c.year, c.hour or 0, c.minute or 0, c.second or 0)
+  end
+  -- one entry in Kindle's layout: what = 'Highlight' or 'Note'
+  local function entry(d, a, what, when, text)
+    local head, where
+    if d.kind == 'comment' then
+      head = (d.title or '') .. ' (Hacker News comments)'
+      where = 'on a comment by ' .. (d.by or 'someone')
+    else
+      head = (d.title or '') .. ((d.site or '') ~= '' and (' (' .. d.site .. ')') or '')
+      where = 'at ' .. math.floor(tonumber(d.pct and d.pct(a)) or 0) .. '%'
+    end
+    return head .. '\n- Your ' .. what .. ' ' .. where .. ' | Added on ' .. when .. '\n\n' .. text .. '\n==========\n'
+  end
+  -- append to MyClippings.txt; the file's size afterwards, or nil when it could not be written
+  local function append(text)
+    local f = E.public()
+    if not f then return nil end
+    local ok = pcall(function() local r, e = f:append(CLIPS, text); if r == nil and e then error(e) end end)
+    if not ok then return nil end
+    local okz, n = pcall(function() return f:size(CLIPS) end)
+    return (okz and tonumber(n)) or 0
+  end
+  local function clip(it, d)
+    it.stamp = stamp()
+    it.cend = append(entry(d, it.a, 'Highlight', it.stamp, clean(it.text)))
+    return it.cend ~= nil
+  end
+  -- a note entry, alone (Kindle's way): tools that read the file pair it with its highlight by
+  -- the title and the place ("at 42%"); writing the highlight again would import it twice
+  local function clip_note(it, d)
+    local size = append(entry(d, it.a, 'Note', stamp(), it.note))
+    if size then it.cend = size end
+    return size ~= nil
+  end
+
+  local function store_sel()
+    local dk, D = sel.dk, docs[sel.dk]
+    local s, e = sel.s, sel.e
+    if sel.going and sel.prev_e then e = sel.prev_e end
+    if s > e then s, e = e, s end
+    sel = nil
+    if not D then return nil end
+    local full = D.d.text or ''
+    local raw = full:sub(s, e)
+    local pos, from = 0, 1                        -- which copy of the text this is
+    while true do
+      local at = full:find(raw, from, true)
+      if not at or at >= s then break end
+      pos, from = pos + 1, at + 1
+    end
+    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '' }
+    table.insert(load(), it)
+    local written = clip(it, D.d)
+    save_index()
+    relocate(it.dk)
+    if written then E.note('Highlighted')
+    else E.note('Highlighted (MyClippings.txt could not be written)') end
+    if E.sync and E.sync.auto() then M.push(it) end
+    E.refresh()
+    return 'saved'
+  end
+
+  ---------------------------------------------------------------- the service
+
+  -- send one highlight; without a network it waits ("p") for send_pending
+  local remote_delete
+  function M.push(it)
+    local Y = E.sync
+    if not Y then return end
+    local old = tostring(it.rid or ''):match('^r(%d+)$')
+    if old then remote_delete(old) end           -- its note changed: the old one goes first
+    it.send_text, it.rid = clean(it.text), 'p'
+    save_index()
+    Y.send(it, function(rid, err)
+      if rid then it.rid = tostring(rid); E.note('Sent to ' .. Y.name)
+      elseif net_error(err) then it.rid = 'p'; E.note(Y.name .. ': the highlight goes when online')
+      else it.rid = ''; E.note(Y.explain and Y.explain(err) or (Y.name .. ': ' .. tostring(err))) end
+      save_index()
+      E.refresh()
+    end)
+  end
+
+  local function del_list()
+    local t = {}
+    for rid in (E.read(DEL) or ''):gmatch('[^\n]+') do t[#t + 1] = rid end
+    return t
+  end
+  local function del_write(t) E.write(DEL, table.concat(t, '\n')) end
+  remote_delete = function(rid)
+    local Y = E.sync
+    Y.delete(rid, function(err)
+      local t = {}
+      for _, r in ipairs(del_list()) do if r ~= rid then t[#t + 1] = r end end
+      if err and net_error(err) then t[#t + 1] = rid end
+      del_write(t)
+    end)
+  end
+
+  -- at the start: what waited for the network
+  function M.send_pending()
+    if not E.sync then return end
+    for _, it in ipairs(load()) do if it.rid == 'p' then M.push(it) end end
+    for _, rid in ipairs(del_list()) do remote_delete(rid) end
+  end
+
+  ---------------------------------------------------------------- selecting
+
+  local function extend(w)
+    if not w then return end
+    if sel.going then
+      sel.e = math.max(w.e, sel.page_s or w.e)
+      sel.s = sel.s0
+      return
+    end
+    if w.s >= sel.s0 then sel.s, sel.e = sel.s0, w.e else sel.s, sel.e = w.s, sel.e0 end
+  end
+
+  function M.going() return sel ~= nil and sel.going == true end
+  function M.selecting() return sel ~= nil end
+  function M.banner() return M.going() and GOES_ON or nil end
+
+  -- a long press: 'select' (a highlight started), 'box' (on a highlight), false (not on text)
+  function M.hold(x, y, rows)
+    if sel and sel.going then return 'select' end
+    local w = hit(x, y, rows, nil, true)
+    if not w then return false end
+    local sp = in_span(w.dk, w.s)
+    if sp then M.open_box(sp.item); return 'box' end
+    sel = { dk = w.dk, s0 = w.s, e0 = w.e, s = w.s, e = w.e }
+    E.refresh()
+    return 'select'
+  end
+
+  function M.move(x, y, rows)
+    if not sel then return end
+    extend(hit(x, y, rows, sel.dk, false))
+  end
+
+  -- the finger lifts: 'saved', or 'continue' when it lifts on the page's last word (or below
+  -- the last line) and another page follows
+  function M.up(x, y, rows)
+    if not sel then return nil end
+    local w = hit(x, y, rows, sel.dk, false)
+    extend(w)
+    local lw, lr = last_word(rows, sel.dk)
+    local below = lr and y >= lr.y + (lr.ln.h or 24)
+    if lw and (sel.e >= lw.e or below) and sel.e >= sel.s0 and E.has_next() then
+      sel.e = lw.e
+      sel.going, sel.prev_e = true, lw.e
+      E.refresh()
+      return 'continue'
+    end
+    sel.going = false
+    return store_sel()
+  end
+  M.tap = M.up
+
+  -- the next page is on screen: the marking starts at its first word
+  function M.next_page(rows)
+    if not (sel and sel.going) then return end
+    local fw = first_word(rows, sel.dk)
+    if not fw then return M.finish() end
+    sel.page_s = fw.e
+    sel.e = fw.e
+  end
+
+  -- Back, or a page turned while going on: it ends at the end of the previous page
+  function M.finish()
+    if not sel then return nil end
+    if not sel.going then sel = nil; return nil end
+    return store_sel()
+  end
+  function M.cancel() sel = nil end
+
+  -- marks for one row: { x1, x2, sel } spans, words next to each other joined
+  function M.marks(r)
+    local out = {}
+    if not text_row(r) then return out end
+    local dk = r.ln.dk
+    local D = docs[dk]
+    local cur = nil
+    for _, w in ipairs(words(r)) do
+      local is_sel = sel and sel.dk == dk and w.s >= math.min(sel.s, sel.e) and w.e <= math.max(sel.s, sel.e)
+      if sel and sel.dk == dk and not is_sel then
+        local lo, hi = math.min(sel.s, sel.e), math.max(sel.s, sel.e)
+        is_sel = w.s <= hi and w.e >= lo
+      end
+      local kind, noted = is_sel and 'sel' or nil, false
+      if not kind then
+        for _, sp in ipairs(D and D.spans or {}) do
+          if w.s <= sp.b and w.e >= sp.a then
+            kind = 'hl'
+            noted = (sp.item.note or '') ~= '' and w.e >= sp.b
+            break
+          end
+        end
+      end
+      if kind then
+        if cur and cur.kind == kind then cur.x2 = w.x2
+        else cur = { x1 = w.x1, x2 = w.x2, kind = kind, sel = kind == 'sel' }; out[#out + 1] = cur end
+        if noted then cur.note = true end
+      else
+        cur = nil
+      end
+    end
+    return out
+  end
+
+  ---------------------------------------------------------------- the box
+
+  function M.box() return box ~= nil end
+
+  local function remove(it)
+    local list = load()
+    for i, x in ipairs(list) do if x == it then table.remove(list, i); break end end
+    save_index()
+    relocate(it.dk)
+    local rid = tostring(it.rid or ''):match('^r?(%d+)$')
+    if E.sync and rid then remote_delete(rid) end
+  end
+
+  function M.open_box(it)
+    local btns = { { label = 'Remove highlight', again = 'Tap again: remove', fn = function()
+      remove(it); box = nil; E.note('Highlight removed') end } }
+    local noted = (it.note or '') ~= ''
+    btns[#btns + 1] = { label = noted and 'Edit note' or 'Add note', fn = function() box = nil; M.edit_note(it) end }
+    local Y = E.sync
+    if Y then
+      local done = it.rid ~= '' and it.rid ~= 'p' and not tostring(it.rid):match('^r')
+      btns[#btns + 1] = { label = (done and 'Sent to ' or 'Send to ') .. Y.name, fn = function()
+        box = nil
+        if not done then M.push(it) end
+      end }
+    end
+    if E.ai_on and E.ai_on() and E.ask_ai then
+      btns[#btns + 1] = { label = 'Ask AI', fn = function() box = nil; E.ask_ai(clean(it.text)) end }
+    end
+    btns[#btns + 1] = { label = 'Close', fn = function() box = nil end }
+    box = { item = it, btns = btns }
+  end
+
+  local function wrap(text, width, max)
+    local lines, line = {}, ''
+    for w in text:gmatch('%S+') do
+      local t = line == '' and w or (line .. ' ' .. w)
+      if E.measure('small', t) > width and line ~= '' then
+        lines[#lines + 1] = line
+        line = w
+        if #lines >= max then lines[#lines] = lines[#lines] .. ' …'; return lines end
+      else line = t end
+    end
+    if line ~= '' then lines[#lines + 1] = line end
+    return lines
+  end
+
+  local function layout()
+    local W, H = E.dims()
+    local x, w, y = 16, W - 32, math.max(16, math.floor(H / 8))
+    box.lines = box.lines or wrap(clean(box.item.text), w - 32, 6)
+    box.note = box.note or ((box.item.note or '') ~= '' and wrap('Note: ' .. clean(box.item.note), w - 32, 4) or {})
+    local cy = y + 20 + 44 + (#box.lines + #box.note) * 26 + (#box.note > 0 and 10 or 0) + 14
+    local btns = {}
+    for i = 1, #box.btns do btns[i] = { x = x + 16, y = cy, w = w - 32, h = 52 }; cy = cy + 64 end
+    return { box = { x = x, y = y, w = w, h = cy - y + 4 }, btns = btns }
+  end
+  local function inside(r, x, y) return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h end
+
+  function M.box_draw(gg)
+    local F = ctx.fonts
+    local Lb = layout()
+    local b = Lb.box
+    gg:rect(b.x, b.y, b.w, b.h, { fill = true, color = 0 })
+    gg:rect(b.x, b.y, b.w, b.h)
+    gg:rect(b.x + 3, b.y + 3, b.w - 6, b.h - 6)
+    gg:text(b.x + 16, b.y + 20, 'Highlight', { font = F and F.large })
+    for i, ln in ipairs(box.lines) do
+      gg:text(b.x + 16, b.y + 64 + (i - 1) * 26, ln, { font = F and F.small })
+    end
+    local ny = b.y + 64 + #box.lines * 26 + 10
+    for i, ln in ipairs(box.note) do
+      gg:text(b.x + 16, ny + (i - 1) * 26, ln, { font = F and F.small })
+    end
+    for i, r in ipairs(Lb.btns) do
+      local c = box.btns[i]
+      gg:rect(r.x, r.y, r.w, r.h)
+      gg:text(r.x + 16, r.y + 14, E.fit(c.armed and c.again or c.label, F and F.medium, r.w - 32), { font = F and F.medium })
+    end
+  end
+
+  local function press(c)
+    if c.again and not c.armed then
+      for _, o in ipairs(box.btns) do o.armed = nil end
+      c.armed = true
+      return
+    end
+    c.fn()
+  end
+
+  function M.box_tap(x, y)
+    local Lb = layout()
+    for i, r in ipairs(Lb.btns) do
+      if inside(r, x, y) then press(box.btns[i]); E.refresh(); return end
+    end
+    if not inside(Lb.box, x, y) then box = nil end
+    E.refresh()
+  end
+  function M.box_back() box = nil; E.refresh() end
+
+  ---------------------------------------------------------------- the note screen
+
+  local edit = nil             -- { item, lines, rect, ed }
+  function M.editing() return edit ~= nil end
+
+  local function note_rect()
+    local W, H = E.dims()
+    local kh = 0
+    pcall(function() kh = tonumber(ctx.input.keyboard_h) or 0 end)
+    local y = 56 + 44 + #edit.lines * 26 + 16
+    return { x = 16, y = y, w = W - 32, h = math.max(48, H - kh - y - 12) }
+  end
+
+  -- save keeps the text (empty: no note), Back leaves the note as it was
+  function M.set_note(it, text)
+    text = tostring(text or ''):gsub('^%s+', ''):gsub('%s+$', '')
+    if text == (it.note or '') then return end
+    it.note = text
+    local D = docs[it.dk]
+    if text ~= '' and D then
+      if not clip_note(it, D.d) then E.note('Note kept (MyClippings.txt could not be written)') end
+    end
+    if E.sync and tostring(it.rid or ''):match('^%d+$') then it.rid = 'r' .. it.rid end
+    save_index()
+    relocate(it.dk)
+    if text ~= '' then E.note('Note saved') else E.note('Note removed') end
+    if E.sync and E.sync.auto() and tostring(it.rid or ''):match('^r') then M.push(it) end
+    E.refresh()
+  end
+
+  function M.edit_note(it)
+    local W = E.dims()
+    edit = { item = it, lines = wrap(clean(it.text), W - 32, 5) }
+    local r = note_rect()
+    edit.rect = r
+    local why = nil
+    local ok, ed = pcall(function()
+      -- rect with named fields (section 4); the text area stays above the docked keyboard
+      local e, err = ctx.input:edit({ rect = { x = r.x + 4, y = r.y + 4, w = r.w - 8, h = r.h - 8 }, text = it.note or '', multiline = true,
+        max_chars = 512, enter = 'save', placeholder = 'Your note',
+        on_end = function(_, text, how)
+          local target = edit and edit.item
+          edit = nil
+          if target and how == 'enter' then M.set_note(target, text) end
+          E.refresh()
+        end })
+      why = err
+      return e
+    end)
+    if not ok or not ed then
+      edit = nil
+      E.note('the keyboard could not be opened (' .. tostring(ok and why or ed) .. ')')
+      E.refresh()
+      return
+    end
+    edit.ed = ed
+    E.refresh()
+  end
+  -- Back reached the app while the note screen is open: it closes, the note stays as it was
+  function M.note_back()
+    local ed = edit and edit.ed
+    edit = nil
+    if ed then pcall(function() ed:close() end) end
+    E.refresh()
+  end
+
+  function M.note_draw(gg)
+    if not edit then return end
+    local F = ctx.fonts
+    local W, H = E.dims()
+    gg:rect(0, 0, W, H, { fill = true, color = 0 })
+    gg:text(16, 12, (edit.item.note or '') ~= '' and 'Edit note' or 'Add note', { font = F and F.large })
+    gg:text(16, 62, 'On:', { font = F and F.small })
+    for i, ln in ipairs(edit.lines) do gg:text(16, 88 + (i - 1) * 26, ln, { font = F and F.small }) end
+    local r = edit.rect
+    gg:rect(r.x, r.y, r.w, r.h)
+  end
+
+  -- for tests: the labels shown, the note's lines, and a press by label
+  function M.box_note_lines()
+    if not box then return {} end
+    layout()
+    return box.note
+  end
+  function M.box_labels()
+    local t = {}
+    for i, c in ipairs(box and box.btns or {}) do t[i] = c.armed and c.again or c.label end
+    return t
+  end
+  function M.box_tap_label(label)
+    for _, c in ipairs(box and box.btns or {}) do
+      if (c.armed and c.again or c.label) == label then press(c); return true end
+    end
+    return false
+  end
+
+  return M
+end
+
+return HL
+end
+
 __mods['hn'] = function()
 -- Hacker News pieces that need no screen: the addresses of the two public APIs, HN's comment
 -- HTML as plain text, ages and domains, and word wrap that also breaks words too long for a line
@@ -1324,6 +1938,7 @@ for k, v in pairs(A.DEFAULTS) do cfg[k] = v end
 local screen = 'list'           -- list | story | thread | settings | aimenu | chat | aiset | aiprov | aibtns
 local L = nil                   -- the list: { tab, query, rows, top, ids, next, page, more, stale }
 local S = nil                   -- the open story: { row, item, article, article_err, lines, pages, page }
+local HL, HLX = nil, {}         -- highlights (tools/gamekit/highlights.lua) and this app's side of them
 local levels = {}               -- comment levels, deepest last: { parent, kids, got, next, page, lines, pages }
 local thread_from = 'list'
 local chat = { msgs = {}, lines = {}, pages = { 1 }, page = 1 }   -- the AI conversation of the open story
@@ -1582,9 +2197,40 @@ local function big_font(plus) local n = size_px(cfg.size); return n and (n + plu
 
 -- text with paragraphs (and the Worker's "# " headings, "> " quotes) as document lines; quotes
 -- are indented (an article's lose the marker, a comment's keep the ">" its writer typed)
-local function add_text(out, text, cidx, article, images)
+-- lines of one paragraph with the 1-based byte offset of each word (as N.wrap cuts them); base:
+-- the offset of s in its document, nil for no offsets
+function HLX.wrap(s, fname, w, base)
+  local f, out = kit.font(fname), {}
+  local line, wo = '', base and {} or nil
+  for at, word in s:gmatch('()([^ \t]+)') do
+    local off = base and (base + at - 1)
+    local cand = line == '' and word or (line .. ' ' .. word)
+    if kit.width(f, cand) <= w then
+      line = cand
+      if wo then wo[#wo + 1] = off end
+    else
+      if line ~= '' then out[#out + 1] = { line, wo } end
+      line, wo = word, base and { off } or nil
+      while kit.width(f, line) > w do
+        local n = 0                                      -- the bytes of whole characters that fit
+        for at in line:gmatch('()[%z\1-\127\194-\244][\128-\191]*') do
+          if at > 1 and kit.width(f, line:sub(1, at - 1)) > w then break end
+          n = at - 1
+        end
+        n = math.max(1, n)
+        out[#out + 1] = { line:sub(1, n), wo }
+        if off then off = off + n end
+        line, wo = line:sub(n + 1), base and { off } or nil
+      end
+    end
+  end
+  out[#out + 1] = { line, (line ~= '' and wo) or nil }
+  return out
+end
+
+local function add_text(out, text, cidx, article, images, dk)
   local f = body_font()
-  for para in (tostring(text) .. '\n'):gmatch('([^\n]*)\n') do
+  for pstart, para in (tostring(text) .. '\n'):gmatch('()([^\n]*)\n') do
     local imgn = tonumber(para:match('^%[%[img:(%d+)%]%]$') or '')
     if imgn then
       -- an article picture (Settings: Images): a box of its size, drawn once loaded
@@ -1599,8 +2245,9 @@ local function add_text(out, text, cidx, article, images)
       local font, x, s = f, 16, para
       if para:sub(1, 2) == '# ' then font, s = big_font(4), para:sub(3)
       elseif para:sub(1, 1) == '>' then x = 40; if article then s = para:gsub('^>%s*', '') end end
-      for _k, l in ipairs(N.wrap(s, font, W - 16 - x)) do
-        out[#out + 1] = { s = l, f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx }
+      local base = dk and (pstart + #para - #s) or nil
+      for _k, l in ipairs(HLX.wrap(s, font, W - 16 - x, base)) do
+        out[#out + 1] = { s = l[1], f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx, wo = l[2], dk = l[2] and dk or nil }
       end
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 8, cidx = cidx }
     end
@@ -1749,9 +2396,15 @@ local function build_story()
   if r.url then add_lines(out, N.domain(r.url) or r.url, 'small', 16) end
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 62, likes = true }    -- More like this / Less like this
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
-  if S.item and S.item.text then add_text(out, N.text(S.item.text)) end
+  if S.item and S.item.text then
+    local t = N.text(S.item.text)
+    add_text(out, t, nil, nil, nil, 'hp' .. tostring(r.id))
+    HLX.doc('hp' .. tostring(r.id), t, r)
+  end
   if r.url then
-    if S.article then add_text(out, S.article, nil, true, S.images)
+    if S.article then
+      add_text(out, S.article, nil, true, S.images, 'h' .. tostring(r.id))
+      HLX.doc('h' .. tostring(r.id), S.article, r)
     elseif S.article_err then add_lines(out, 'No article text: ' .. S.article_err .. '.', 'small', 16)
     elseif S.reading then add_lines(out, 'Getting the article...', 'small', 16)
     elseif not worker_url('') then
@@ -1833,13 +2486,14 @@ local function build_thread(lv)
       local b = {}
       local ago = N.ago(cm.time, now)
       add_lines(b, cm.by .. (ago ~= '' and (' · ' .. ago) or ''), 'small', 16, k, { head = true })
-      add_text(b, cm.text, k)
+      add_text(b, cm.text, k, nil, nil, cm.id and ('c' .. cm.id))
       if #cm.kids > 0 then
         add_lines(b, #cm.kids .. (#cm.kids == 1 and ' reply' or ' replies') .. ' >', 'medium', 260, k, { link = true })
       end
       b[#b + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
       cm.block, cm.block_size = b, cfg.size .. W
     end
+    if cm.id then HLX.doc('c' .. cm.id, cm.text, S and S.row, cm.by) end
     for _j, ln in ipairs(cm.block) do out[#out + 1] = ln end
   end
   if lv.next <= #lv.kids then add_lines(out, 'Loading comments...', 'small', 16)
@@ -1855,6 +2509,7 @@ local function thread_pump()
   local lv = level()
   if not lv or lv.loading or lv.next > #lv.kids or #lv.pages - lv.page >= 2 then return end
   lv.loading = true
+  local cid = tostring(lv.kids[lv.next])            -- the id as HN wrote it (big ids lose digits as numbers)
   get(N.item_url(lv.kids[lv.next]), 'Loading comments...', function(d, err, code, body)
     lv.loading = false
     if level() ~= lv then return end
@@ -1862,7 +2517,7 @@ local function thread_pump()
     if not d then status = 'A comment failed: ' .. err end
     if type(d) == 'table' and not d.deleted and not d.dead and d.text then
       lv.got[#lv.got + 1] = { by = tostring(d.by or '?'), time = tonumber(d.time) or 0,
-                              text = N.text(d.text), kids = N.kids(body) }
+                              text = N.text(d.text), kids = N.kids(body), id = cid }
     end
     build_thread(lv)
     thread_pump()
@@ -1963,9 +2618,11 @@ function AI.check()
   end
 end
 
-function AI.open()
+-- passage (optional): questions about that passage (a highlight's Ask AI)
+function AI.open(passage)
   if not S then return end
-  if chat.id ~= S.row.id then chat = { id = S.row.id, msgs = {}, lines = {}, pages = { 1 }, page = 1 } end
+  local cid = tostring(S.row.id) .. (passage and ('#' .. passage) or '')
+  if chat.id ~= cid then chat = { id = cid, passage = passage, msgs = {}, lines = {}, pages = { 1 }, page = 1 } end
   AI.check()
   if screen == 'story' or screen == 'thread' then ai_from = screen end
   A.buttons(true)                                  -- ai_buttons.txt may have changed over USB
@@ -2013,7 +2670,9 @@ function AI.ask(prompt, label)
   local web = chat.web and A.web_ok(cfg)
   J.web = web and not A.web_first(cfg)
   local story, c, mode = S, chat, cfg.aisend
-  c.msgs[#c.msgs + 1] = { role = 'user', text = prompt, label = (label or prompt) .. (web and ' (web search)' or '') }
+  local about = c.passage and #c.msgs == 0
+  c.msgs[#c.msgs + 1] = { role = 'user', label = (about and 'About the passage: ' or '') .. (label or prompt) .. (web and ' (web search)' or ''),
+    text = about and ('About this passage: "' .. c.passage .. '"\n\n' .. prompt) or prompt }
   screen = 'chat'
   local function fail(why)
     c.waiting, c.job = nil, nil
@@ -2230,7 +2889,10 @@ local function draw_doc(gg, doc)
       kit.button(gg, 32 + bw, y + 6, bw, 48, 'Less like this', { font = 'small' })
     elseif ln.qr then draw_qr(gg, ln.qr, y)
     elseif ln.img then draw_pic(gg, ln.img, y)
-    elseif ln.s ~= '' then gg:text(ln.x, y, ln.s, { font = kit.font(ln.f) }) end
+    elseif ln.s ~= '' then
+      gg:text(ln.x, y, ln.s, { font = kit.font(ln.f) })
+      if ln.wo then HLX.mark(gg, ln, y) end
+    end
     y = y + ln.h
   end
   if #doc.pages > 1 then gg:text(W - 90, BTN_Y - 26, doc.page .. ' / ' .. #doc.pages, { font = kit.font('small') }) end
@@ -2557,7 +3219,8 @@ end
 
 function AI.draw_menu(gg)
   gg:text(16, 12, 'Ask ' .. A.prov(cfg).name, { font = kit.font('large') })
-  if W <= H then gg:text(16, 50, fit(S and S.row.title or '', 'small', W - 32), { font = kit.font('small') }) end
+  local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (S and S.row.title or '')
+  if W <= H then gg:text(16, 50, fit(sub, 'small', W - 32), { font = kit.font('small') }) end
   for _k, c in ipairs(AI.menu_cells()) do
     kit.button(gg, c.x, c.y, c.w, c.h, c.item[1], { font = 'medium',
       line_width = (c.item[2] == 'send' or (c.item[2] == 'web' and chat.web)) and 3 or 1 })
@@ -2621,6 +3284,92 @@ local function sync_screen()
   for _k, lv in ipairs(levels) do again(lv, function() build_thread(lv) end) end
 end
 
+------------------------------------------------------------------ highlights (highlights.lua)
+
+HL = require('highlights').new({
+  read = function(n) return kit.read(n) end, write = function(n, v) kit.write(n, v) end,
+  public = function() local ok, f = pcall(function() return ctx.files:folder('Public') end); return ok and f or nil end,
+  now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
+  measure = function(f, v) return kit.width(kit.font(f), v) end,
+  note = function(v) status = v end, refresh = function() kit.refresh() end,
+  fit = function(v, font, w) return fit(v, 'medium', w) end, dims = function() return W, H end,
+  has_next = function() local d = HLX.doc_shown(); return d ~= nil and d.page < #d.pages end,
+  ai_on = function() return AI.on() end, ask_ai = function(p) AI.open(p) end,
+})
+
+-- a story's text or a comment, as a document of the highlights
+function HLX.doc(dk, text, row, by)
+  if not HL then return end
+  local t = tostring(text or '')
+  HL.doc(dk, { text = t, title = row and row.title or '', site = row and row.url and N.domain(row.url) or 'Hacker News',
+    kind = by and 'comment' or 'article', by = by,
+    pct = function(o) return #t > 0 and math.floor((o - 1) * 100 / #t) or 0 end })
+end
+
+function HLX.doc_shown()
+  if screen == 'story' then return S elseif screen == 'thread' then return level() end
+  return nil
+end
+
+-- the text lines on the page shown, where draw_doc puts them
+function HLX.rows()
+  local doc, rows, y = HLX.doc_shown(), {}, DOC_TOP
+  if not doc or not doc.lines then return rows end
+  local last = (doc.pages[doc.page + 1] or (#doc.lines + 1)) - 1
+  for k = doc.pages[doc.page] or 1, last do
+    local ln = doc.lines[k]
+    if ln.wo then rows[#rows + 1] = { ln = ln, x = ln.x, y = y } end
+    y = y + ln.h
+  end
+  return rows
+end
+
+function HLX.mark(gg, ln, y)
+  for _, m in ipairs(HL.marks({ ln = ln, x = ln.x, y = y })) do
+    if m.sel then gg:rect(m.x1 - 3, y - 2, m.x2 - m.x1 + 6, ln.h + 2, { line_width = 2 })
+    else gg:rect(m.x1, y + ln.h - 5, m.x2 - m.x1, 2, { fill = true }) end
+    if m.note then gg:rect(m.x2 + 3, y + 4, 6, 6, { fill = true }) end   -- it has a note
+  end
+end
+
+-- over the buttons while a highlight goes on to the next page; its box; the note screen
+function HLX.overlay(gg)
+  local b = HL.banner()
+  if b then
+    local cut = b:find('%. ') or #b
+    gg:rect(0, BTN_Y - 4, W, H - BTN_Y + 4, { fill = true, color = 0 })
+    gg:line(0, BTN_Y - 4, W, BTN_Y - 4)
+    gg:text(12, BTN_Y + 4, fit(b:sub(1, cut), 'small', W - 24), { font = kit.font('small') })
+    gg:text(12, BTN_Y + 28, fit(b:sub(cut + 2), 'small', W - 24), { font = kit.font('small') })
+  end
+  if HL.box() then HL.box_draw(gg) end
+  HL.note_draw(gg)
+end
+
+function HLX.after(r)
+  if r == 'continue' then doc_page(1); HL.next_page(HLX.rows()) end
+end
+function HLX.pointer(ev)
+  local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
+  if HL.editing() then return true end
+  if HL.box() then
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
+    return true
+  end
+  if HL.selecting() then
+    if ph == 'move' then HL.move(x, y, HLX.rows())
+    elseif ph == 'up' then suppress_up, long_done = false, false; HLX.after(HL.up(x, y, HLX.rows())) end
+    return true
+  end
+  if ph == 'hold' and y < DOC_BOTTOM then
+    local r = HL.hold(x, y, HLX.rows())
+    if r == 'box' then HLX.skip_up = true end
+    if r then long_done, suppress_up = true, true; return true end
+  end
+  return false
+end
+
 function on_draw(c, gg)
   if not gg then return end
   local ok, e = pcall(function()
@@ -2645,6 +3394,7 @@ function on_draw(c, gg)
     -- under the buttons: above them it overlapped the last list row
     if line then gg:text(12, BTN_Y + BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
     for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
+    if screen == 'story' or screen == 'thread' then HLX.overlay(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
@@ -2660,6 +3410,7 @@ local function ask(title, value, fn)
 end
 
 local function back()
+  HL.cancel()
   if screen == 'chat' then screen = ai_from
   elseif screen == 'aimenu' then screen = #chat.msgs > 0 and 'chat' or ai_from
   elseif screen == 'aiset' or screen == 'fyset' or screen == 'textsize' then screen = 'settings'
@@ -2880,6 +3631,7 @@ function on_input(c, ev)
     pump()
     if ev.type == 'pointer' then
       local x, y = ev.x or 0, ev.y or 0
+      if (screen == 'story' or screen == 'thread') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
       if ev.phase == 'down' then long_done = false end
       if (ev.gesture == 'long' or ev.phase == 'hold') and not kit.modal() then
         if FULL.is_open() then long_done = true
@@ -2903,6 +3655,9 @@ function on_input(c, ev)
     elseif ev.type == 'key' and ev.key == 'back' then
       -- Back acts on its release (the host reads only the up event's answer)
       if ev.phase ~= 'up' and ev.phase ~= nil then return end
+      if HL.editing() then HL.note_back(); return end
+      if HL.box() then HL.box_back(); return end
+      if HL.going() then HL.finish(); return end
       if kit.modal() then
         if kit.modal().cancel then kit.modal().cancel() end
       elseif screen == 'list' then
@@ -2911,6 +3666,8 @@ function on_input(c, ev)
         if not FULL.view:key('back') then FULL.close() end
       else back() end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
+      if HL.editing() or HL.box() then return end
+      if HL.going() then HL.finish() end            -- a page key ends it at the end of the page before
       if FULL.is_open() then FULL.view:key(ev.key)
       elseif not kit.modal() then
         local delta = (ev.key == 'down' or ev.key == 'right') and 1 or (ev.key == 'up' or ev.key == 'left') and -1 or nil

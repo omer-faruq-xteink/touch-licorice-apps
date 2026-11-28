@@ -124,7 +124,7 @@ def manifest_for(app, app_dir, ids):
     # every app here is drawn for the X4 Pro's touch screen; the X4 Classic has only keys
     m['requires'] = sorted(set(m.get('requires', [])) | {'pointer'})
     # only the official names (an unknown one refuses the install); the older host's sys.* go
-    m['permissions'] = [x for x in m.get('permissions', []) if x in ('net', 'reader', 'ble')]
+    m['permissions'] = [x for x in m.get('permissions', []) if x in ('net', 'reader', 'ble', 'gamepad', 'folders', 'apps')]
     if not m['permissions']:
         m.pop('permissions', None)
     lock = m.get('lockscreen')

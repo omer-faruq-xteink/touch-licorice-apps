@@ -243,7 +243,7 @@ def build_container(manifest_obj, pubkey, code_files, data_files, icons=None):
     return out, dek
 
 
-API2_PERMISSIONS = ('net', 'reader', 'ble')       # ble: API 2.19
+API2_PERMISSIONS = ('net', 'reader', 'ble', 'gamepad', 'folders', 'apps')   # ble 2.19, gamepad 2.30, folders 2.31, apps 2.32
 
 
 def validate_manifest(obj, where):
