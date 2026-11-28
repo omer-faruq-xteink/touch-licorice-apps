@@ -442,4 +442,6 @@ def open_home_article(ns):
 
 
 highlights_reader_test.run(globals(), 'Home', 'rss', open_home_article)
+import offline_wifi_test  # noqa: E402
+offline_wifi_test.run(globals(), ['Offline', 'Articles ('], 'rss')
 print('rss offline tests passed')

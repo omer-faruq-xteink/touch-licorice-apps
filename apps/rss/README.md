@@ -33,7 +33,8 @@ CommaFeed, or full text for feeds on the reader:
    any size from 16 to 40 px with **Smaller** / **Larger**, drawn in the reader's .ttf font (the
    one chosen in Ink App settings → Font, or else the reader's body font; with no .ttf on the card
    the page says so and the nearest system size is used). A sample shows the chosen size. **Images in articles** (off by default)
-   shows article pictures where they are in the text. **Screen**: portrait
+   shows article pictures where they are in the text: **on tap** (a tap on a picture's frame
+   loads it) or **automatic**; in Offline always on tap, so no picture brings Wi-Fi up unasked. **Screen**: portrait
    or landscape; the app turns at once and opens that way next time. In landscape a list page
    holds 6 articles (the Worker is asked for 6 at a time), the menu and Settings take two columns,
    and an open article is laid out again at about the same place.
@@ -110,6 +111,9 @@ or with an older Worker, the app looks exactly as before. Nothing to set in the 
   if no QR can be made).
 - Wi-Fi is kept up while the app is used (5 minutes from the last tap) and let go when you leave,
   so pages load in about a second and a half even with Wi-Fi off in the device settings.
+  In **Offline** (its menu, the downloaded articles and an article or the AI questions opened from
+  them) Wi-Fi is not kept up: it is let go, so the reader can turn it off; downloading and
+  Choose feeds still bring it up for their requests.
 - Network requests run one at a time (the device does not carry two at once). One with no
   answer is cancelled after 30 s, 60 s for an article; Reload gives up a stuck one at once.
 - A list that fails to load is tried once more; if it still fails, the screen says why (and
@@ -172,6 +176,10 @@ Mark passages while reading; they stay with an article and are collected on the 
   reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
   last; an archive: removing a highlight in the app leaves it there. Read and export it
   (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+- **In AI answers** too: the same long press, drag and lift in an answer marks a passage and
+  writes it to MyClippings.txt ("Article title (AI answer)", "Your Highlight on an AI answer"),
+  with a note if you add one. It stays underlined while the app runs; answers are not kept, so
+  neither is the underline. It is never sent to a service.
 
 ## AI questions (optional)
 

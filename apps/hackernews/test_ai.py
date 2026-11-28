@@ -295,6 +295,32 @@ assert '» Sky' in g.texts()                         # the answer opens at its q
 if 'Rayleigh.' not in g.texts(): g.tap_label('Next')
 assert 'Rayleigh.' in g.texts(), g.texts()
 
+# a highlight in an AI answer: MyClippings.txt gets it, highlights.txt does not, no Ask AI in its box
+L.execute("hpublic = {}; ctx.files.folder = function(self, n) if n == 'Public' then return { append = function(_, f, d) hpublic[f] = (hpublic[f] or '') .. d; return true end, "
+          "size = function(_, f) return #(hpublic[f] or '') end } end end; "
+          f"ctx.clock.now = function(self) return {{ year = 2026, month = 11, day = 28, hour = 14, minute = 16, second = 7, weekday = 5, epoch_sec = {NOW} }} end; "
+          "function hptr(phase, x, y, gesture) on_input(ctx, { type = 'pointer', phase = phase, x = x, y = y, gesture = gesture }) end")
+ai_answers.append(json.dumps({'choices': [{'message': {'content': 'Lisp has a long history of clever macros and tiny cores.'}}]}))
+g.tap_label('More'); g.tap_label('Sky'); answer_all()
+if not any(t.startswith('Lisp has a long') for t in g.texts()): g.tap_label('Next')
+r = {str(d.s): (int(d.x), int(d.y)) for d in g.draw()}
+line = next(t for t in r if t.startswith('Lisp has a long'))
+lx, ly = r[line]
+ws = line.split(' ')
+def wx(k): return lx + (len(' '.join(ws[:k])) + (1 if k else 0)) * 10 + len(ws[k]) * 5
+idx = g.store['highlights.txt']
+for ph, px in (('down', wx(1)), ('hold', wx(1)), ('move', wx(3)), ('up', wx(3))):
+    L.globals().hptr(ph, px, ly + 5, 'long' if ph == 'up' else None)
+c = str(L.globals().hpublic['MyClippings.txt'])
+assert c == 'An essay about Lisp (AI answer)\n- Your Highlight on an AI answer | Added on Friday, 28 November 2026 14:16:07\n\nhas a long\n==========\n', c
+assert str(g.store['highlights.txt'] or '') == str(idx or ''), g.store['highlights.txt']
+for ph in ('down', 'hold', 'up'):
+    L.globals().hptr(ph, wx(1), ly + 5, 'long' if ph == 'up' else None)
+t = g.texts()
+assert 'Remove highlight' in t and 'Add note' in t and not any(s.startswith(('Ask AI', 'Send to')) for s in t), t
+g.key('back')
+assert 'Remove highlight' not in g.texts() and screen() == 'chat', (screen(), g.texts())
+
 # Start over; Back to the story; the comments' screen has AI too and comes back to them
 g.tap_label('More'); g.tap_label('Start over')
 assert 'Start over' not in g.texts() and screen() == 'aimenu'

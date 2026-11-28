@@ -301,7 +301,29 @@ assert 'Before the pictures.' in texts() and not any('[[img' in x for x in texts
 key('back'); key('back')
 tap(*MENU(5))                                            # Settings -> Images in articles
 tap(100, TOP + 20 + 2 * 96 + 24 + 10)
+assert g.store['config.txt'].endswith('images=tap\nscreen=portrait\nhlsync=manual'), g.store['config.txt']
+assert 'on tap' in texts(), texts()
+# Images: on tap - no picture loads until it is tapped; the tap loads that one and does not turn the page
+tap(*BAR(0)); g.flush()
+tap(*MENU(0)); g.flush()
+n = len(calls)
+tap(100, row_y(6)); g.flush()
+for _ in range(page_ind()[0]):
+    key('left')
+for _ in range(page_ind()[1]):
+    if 'Tap to load the image' in texts():
+        break
+    key('right'); g.flush()
+assert 'Tap to load the image' in texts() and not any('weserv' in c[1] for c in calls[n:]), (texts(), calls[n:])
+x, y = recs()['Tap to load the image']
+p0 = page_ind()[0]
+tap(x + 5, y + 5); g.flush()
+assert len([c for c in calls[n:] if 'weserv' in c[1]]) == 1 and page_ind()[0] == p0, (page_ind(), [c[1] for c in calls[n:]])
+key('back'); key('back')
+tap(*MENU(5))
+tap(100, TOP + 20 + 2 * 96 + 24 + 10)
 assert g.store['config.txt'].endswith('images=1\nscreen=portrait\nhlsync=manual'), g.store['config.txt']
+assert 'automatic' in texts(), texts()
 tap(*BAR(0)); g.flush()
 tap(*MENU(0)); g.flush()
 n = len(calls)
@@ -538,6 +560,23 @@ tap_label('Close'); key('back')
 assert 'Offline articles (3)' in texts(), texts()
 long_press(*MENU(4)); tap_label('Delete all (3)'); tap_label('Tap again: delete all (3)')   # the tests below start clean
 assert 'Offline articles (0)' in texts() and '3 offline articles deleted' in texts(), texts()
+# Images automatic: still on tap in the offline articles (no picture brings Wi-Fi up unasked)
+assert 'images=1' in str(g.store['config.txt']), g.store['config.txt']
+tap(*MENU(0)); g.flush()
+long_press(100, row_y(6)); tap_label('Offline'); g.flush()
+key('back'); key('back')
+tap_label('Offline articles (1)'); g.flush()
+n = len(calls)
+tap(100, row_y(0)); g.flush()
+for _ in range(page_ind()[0]):
+    key('left')
+seen = False
+for _ in range(page_ind()[1]):
+    seen = seen or 'Tap to load the image' in texts()
+    key('right'); g.flush()
+assert seen and not any('weserv' in c[1] for c in calls[n:]), [c[1] for c in calls[n:]]
+key('back'); key('back')
+long_press(*MENU(4)); tap_label('Delete all (1)'); tap_label('Tap again: delete all (1)')
 g.store['offline.txt'] = '\n'.join('%d\t0\t0\t\t\t\tKept %d\t' % (9000 + i, i) for i in range(200))   # full: 200
 g = restart(); g.flush(); key('back')
 tap(*MENU(0)); g.flush()
@@ -590,6 +629,8 @@ import highlights_reader_test  # noqa: E402
 ai_reader_test.run(globals(), 'Unread', 'instapaper')
 textsize_reader_test.run(globals(), 'Unread', 'instapaper')
 highlights_reader_test.run(globals(), 'Unread', 'instapaper')
+import offline_wifi_test  # noqa: E402
+offline_wifi_test.run(globals(), ['Offline articles'], 'instapaper')
 
 # highlights sent to Instapaper: Settings (manual / automatic), the box's Send, the monthly limit,
 # removing a sent one deletes it there too

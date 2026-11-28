@@ -16,17 +16,19 @@
 --                                (the passage with the title, source and link) or 'article' (and the text)
 --   sync                         optional: sending highlights to the service, { name, auto(),
 --                                send(it, done(remote_id) | done(nil, err)), delete(rid, done(err)),
---                                explain(err) -> text }; it.send_text, it.pos (which copy of the
---                                text in the article, from 0) go along
+--                                explain(err) -> text, resend (true: sending a highlight again
+--                                updates its note there, so a changed note is not deleted first) };
+--                                it.send_text, it.pos (which copy of the text, from 0) go along
 --
 -- Documents: HL.doc(dk, { text, title, site, pct = function(offset) -> 0..100, kind = 'article' |
--- 'comment', by = author }). Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
+-- 'comment' | 'ai', by = author }); an 'ai' document is an AI answer: its highlights go to
+-- MyClippings.txt but are kept only while the app runs (temp), never sent to the service. Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
 -- line has s, f, h, dk and wo (the 1-based byte offset in its document's text of each
 -- space-separated word of s). Offsets a..b are 1-based and inclusive.
 --
 -- highlights.txt: one line per highlight, "dk \t a \t b \t epoch \t text \t rid \t pos \t note \t
 -- cend \t stamp" (text and note with \n, \t, \ escaped; rid: the service's id once sent, "p" while
--- it waits for the network, "r<id>" sent but its note changed since; pos: which copy of the text;
+-- it waits for the network, "~<id>" sent but its note changed since (older files: "r<digits>"); pos: which copy of the text;
 -- cend: the size of MyClippings.txt right after this highlight was written there; stamp: its
 -- "Added on" date). hl_delete.txt: service ids to delete, waiting for the network.
 --
@@ -50,6 +52,17 @@ function HL.json_str(s)
 end
 
 -- an error from the network, not from the service: worth trying again later
+-- a stored rid: the id of a sent highlight whose note changed since; the id of any sent one
+local function changed_id(rid)
+  rid = tostring(rid or '')
+  return rid:match('^~(.+)$') or rid:match('^r(%d+)$')
+end
+local function sent_id(rid)
+  rid = tostring(rid or '')
+  if rid == '' or rid == 'p' then return nil end
+  return changed_id(rid) or rid
+end
+
 local function net_error(err)
   err = tostring(err or '')
   return not (err:match('^HTTP') or err:match('^token') or err:match('^bad json') or err:match('rejected')
@@ -86,8 +99,8 @@ function HL.new(E)
   local function save_index()
     local out = {}
     for _, it in ipairs(load()) do
-      out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
-        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t')
+      if not it.temp then out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
+        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t') end
     end
     E.write(IDX, table.concat(out, '\n'))
   end
@@ -209,6 +222,9 @@ function HL.new(E)
     if d.kind == 'comment' then
       head = (d.title or '') .. ' (Hacker News comments)'
       where = 'on a comment by ' .. (d.by or 'someone')
+    elseif d.kind == 'ai' then
+      head = (d.title or '') .. ' (AI answer)'
+      where = 'on an AI answer'
     else
       head = (d.title or '') .. ((d.site or '') ~= '' and (' (' .. d.site .. ')') or '')
       where = 'at ' .. math.floor(tonumber(d.pct and d.pct(a)) or 0) .. '%'
@@ -252,14 +268,15 @@ function HL.new(E)
       if not at or at >= s then break end
       pos, from = pos + 1, at + 1
     end
-    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '' }
+    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '',
+                 temp = D.d.kind == 'ai' or nil }
     table.insert(load(), it)
     local written = clip(it, D.d)
     save_index()
     relocate(it.dk)
     if written then E.note('Highlighted')
     else E.note('Highlighted (MyClippings.txt could not be written)') end
-    if E.sync and E.sync.auto() then M.push(it) end
+    if E.sync and E.sync.auto() and not it.temp then M.push(it) end
     E.refresh()
     return 'saved'
   end
@@ -270,9 +287,9 @@ function HL.new(E)
   local remote_delete
   function M.push(it)
     local Y = E.sync
-    if not Y then return end
-    local old = tostring(it.rid or ''):match('^r(%d+)$')
-    if old then remote_delete(old) end           -- its note changed: the old one goes first
+    if not Y or it.temp then return end
+    local old = changed_id(it.rid)
+    if old and not Y.resend then remote_delete(old) end   -- its note changed: the old one goes first
     it.send_text, it.rid = clean(it.text), 'p'
     save_index()
     Y.send(it, function(rid, err)
@@ -419,7 +436,7 @@ function HL.new(E)
     for i, x in ipairs(list) do if x == it then table.remove(list, i); break end end
     save_index()
     relocate(it.dk)
-    local rid = tostring(it.rid or ''):match('^r?(%d+)$')
+    local rid = sent_id(it.rid)
     if E.sync and rid then remote_delete(rid) end
   end
 
@@ -428,15 +445,15 @@ function HL.new(E)
       remove(it); box = nil; E.note('Highlight removed') end } }
     local noted = (it.note or '') ~= ''
     btns[#btns + 1] = { label = noted and 'Edit note' or 'Add note', fn = function() box = nil; M.edit_note(it) end }
-    local Y = E.sync
+    local Y = not it.temp and E.sync
     if Y then
-      local done = it.rid ~= '' and it.rid ~= 'p' and not tostring(it.rid):match('^r')
+      local done = sent_id(it.rid) ~= nil and not changed_id(it.rid)
       btns[#btns + 1] = { label = (done and 'Sent to ' or 'Send to ') .. Y.name, fn = function()
         box = nil
         if not done then M.push(it) end
       end }
     end
-    if E.ai_on and E.ai_on() and E.ask_ai then
+    if E.ai_on and E.ai_on() and E.ask_ai and not it.temp then
       btns[#btns + 1] = { label = 'Ask AI: passage only', fn = function() box = nil; E.ask_ai(clean(it.text), 'passage') end }
       btns[#btns + 1] = { label = 'Ask AI: with the article', fn = function() box = nil; E.ask_ai(clean(it.text), 'article') end }
     end
@@ -533,11 +550,11 @@ function HL.new(E)
     if text ~= '' and D then
       if not clip_note(it, D.d) then E.note('Note kept (MyClippings.txt could not be written)') end
     end
-    if E.sync and tostring(it.rid or ''):match('^%d+$') then it.rid = 'r' .. it.rid end
+    if E.sync and sent_id(it.rid) and not changed_id(it.rid) then it.rid = '~' .. it.rid end
     save_index()
     relocate(it.dk)
     if text ~= '' then E.note('Note saved') else E.note('Note removed') end
-    if E.sync and E.sync.auto() and tostring(it.rid or ''):match('^r') then M.push(it) end
+    if E.sync and E.sync.auto() and not it.temp and changed_id(it.rid) then M.push(it) end
     E.refresh()
   end
 

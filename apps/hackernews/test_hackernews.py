@@ -369,7 +369,18 @@ g.tap_label('Settings'); g.tap(300, 70 + 3 * 86 + 40)
 assert A().cfg.images == 'off' and 'images=off' in g.store['settings.txt']
 g.tap_label('Back'); g.tap(100, row(1)); answer_all()
 assert not any('images=1' in r for r in requests[-2:]) and 'picture' not in page_text()
-g.tap_label('Back'); g.tap_label('Settings'); g.tap(300, 70 + 3 * 86 + 40); g.tap_label('Back'); g.tap(100, row(1)); answer_all()
+g.tap_label('Back'); g.tap_label('Settings'); g.tap(300, 70 + 3 * 86 + 40)
+assert A().cfg.images == 'tap' and 'images=tap' in g.store['settings.txt'] and 'on tap' in g.texts(), g.texts()
+# Pictures: on tap - the text asks for its pictures, none loads until one is tapped
+g.tap_label('Back'); n = len(requests); g.tap(100, row(1)); answer_all()
+assert any('images=1' in r for r in requests[n:]) and not any('img.example' in r for r in requests[n:]), requests[n:]
+assert 'Tap to load the picture' in g.texts(), g.texts()
+pr = {str(d.s): (int(d.x), int(d.y)) for d in g.draw()}
+g.tap(pr['Tap to load the picture'][0] + 5, pr['Tap to load the picture'][1] + 5); answer_all()
+assert any('img.example' in r for r in requests[n:]) and 'Tap to load the picture' not in g.texts(), requests[n:]
+g.tap_label('Back'); g.tap_label('Settings'); g.tap(300, 70 + 3 * 86 + 40)
+assert A().cfg.images == 'on' and 'automatic' in g.texts(), g.texts()
+g.tap_label('Back'); g.tap(100, row(1)); answer_all()
 mode['worker'] = 'old'
 g.tap_label('Back'); g.tap(100, row(1)); answer_all()
 assert 'the Worker is older than /api/read; update it' in page_text()

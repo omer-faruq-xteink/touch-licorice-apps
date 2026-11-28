@@ -245,5 +245,42 @@ def run(ns, menu_label, app, open_fn=None):
     ns['g'].flush()
     body = str(L.eval('(function() for i = #hreq, 1, -1 do if hreq[i]:find("messages", 1, true) then return hreq[i] end end return "" end)()'))
     assert saved.split()[0] in body and len(body) > len(passage_body) + 300, ('the article goes along', len(body), len(passage_body))
+
+    # a highlight in the AI answer: MyClippings.txt gets it, highlights.txt does not (kept while
+    # the app runs), its box has no Send or Ask AI
+    answer = 'The article makes three clear points about the highlighted passage and its wider context today.'
+    L.globals().hai_body = json.dumps({'choices': [{'message': {'content': answer}}]})
+    L.execute("if not haiwrapped then haiwrapped = true; local nr = ctx.net.request; "
+              "ctx.net.request = function(self, opts, fn) "
+              "  if hai_body and tostring(opts.url):find('https://api.deepseek.com/', 1, true) == 1 then "
+              "    local b = hai_body; pending[#pending + 1] = function() fn(ctx, { ok = true, status = 200, body = b, headers = {}, bytes = #b }) end; "
+              "    return { cancel = function() end } end "
+              "  return nr(self, opts, fn) end end")
+    rr = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
+    tap(rr['More'][0] + 5, rr['More'][1] + 5) if 'More' in rr else None
+    rr = {str(v.s): (int(v.x), int(v.y)) for v in items() if v.k == 'text'}
+    tap(rr['Summarize'][0] + 5, rr['Summarize'][1] + 5)
+    ns['g'].flush()
+    L.globals().hai_body = None
+    alines = [ln for ln in body_lines() if ln[0].startswith('The article makes')]
+    assert alines, body_lines()
+    idx_before, n_clips = store('highlights.txt'), clips().count('==========')
+    ax1, ay1 = word_xy(alines[0], 1)
+    ax2, ay2 = word_xy(alines[0], 3)
+    L.globals().hptr('down', ax1, ay1)
+    L.globals().hptr('hold', ax1, ay1)
+    L.globals().hptr('move', ax2, ay2)
+    L.globals().hptr('up', ax2, ay2, 'long')
+    entry = clips().split('==========\n')[-2]
+    assert clips().count('==========') == n_clips + 1 and ' (AI answer)\n- Your Highlight on an AI answer | Added on ' in entry \
+        and entry.endswith('\n\narticle makes three\n'), entry
+    assert store('highlights.txt') == idx_before, 'an AI answer\'s highlight is not stored'
+    assert underlines(), 'underlined in the answer'
+    for ph in ('down', 'hold', 'up'):
+        L.globals().hptr(ph, ax1, ay1, 'long' if ph == 'up' else None)
+    t = texts()
+    assert 'Remove highlight' in t and 'Add note' in t and not any(s.startswith(('Ask AI', 'Send to', 'Sent to')) for s in t), t
+    key('back')
+    assert 'Remove highlight' not in texts() and any(s.startswith('The article makes') for s in texts()), texts()
     print(app + ': highlights OK')
     restart(base)

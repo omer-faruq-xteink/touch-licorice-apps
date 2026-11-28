@@ -98,6 +98,19 @@ The highlighted text
   **Send to Instapaper** again (automatic: sent at once); sending deletes the old one there and
   creates it again with the note (it counts toward the monthly 5 without Premium).
 
+## In AI answers (user, 2026-11-28)
+- The same long press, drag and lift works in an AI answer (the RSS-style apps' shared AI screen and
+  Hacker News's own). The clipping reads `Article title (AI answer)` / `- Your Highlight on an AI
+  answer | Added on ...`; notes as elsewhere.
+- Not kept: answers are not saved, so their highlights live only while the app runs (not in
+  highlights.txt) and are never sent to a service; the box has no Send and no Ask AI.
+
+## Sending to Readwise (user, 2026-11-28)
+- Settings → **Send highlights** (manual / automatic) as in Instapaper.
+- Reader's save endpoint with `parent_id` (the document) and `content` (the passage), `notes` the
+  note; sending again updates the note there, so a changed note is re-sent, not deleted first.
+  Removing deletes it (`/api/v3/delete/<id>/`). A 400 (passage not found) is said in the status line.
+
 ## Rules (my calls)
 - Highlights are kept per article in the app's private storage (one index file, not a file per
   article: the 512-file limit).

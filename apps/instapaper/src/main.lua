@@ -220,7 +220,7 @@ local function load_cfg()
   if ok and type(s) == 'string' then
     for k, v in s:gmatch('(%w+)=([^\n]*)') do
       if k == 'full' then cfg.full = (v == '1')
-      elseif k == 'images' then cfg.images = (v == '1')
+      elseif k == 'images' then cfg.images, cfg.imgtap = (v == '1' or v == 'tap'), v == 'tap'
       elseif k == 'hlsync' then cfg.hlsync = v:match('^auto') and 'auto' or 'manual'
       elseif k == 'size' then cfg.size = (SIZES[v] or size_px(v)) and v or 'default'
       elseif k == 'screen' then cfg.screen = v:match('^landscape') and 'landscape' or 'portrait'
@@ -230,7 +230,7 @@ local function load_cfg()
 end
 
 local function save_cfg()
-  pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and '1' or '0') .. '\nscreen=' .. cfg.screen .. '\nhlsync=' .. cfg.hlsync .. A.cfg_lines(cfg)) end)
+  pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and (cfg.imgtap and 'tap' or '1') or '0') .. '\nscreen=' .. cfg.screen .. '\nhlsync=' .. cfg.hlsync .. A.cfg_lines(cfg)) end)
 end
 
 local function base_url()
@@ -777,6 +777,19 @@ end
 -- Articles kept for reading without Wi-Fi (tools/gamekit/offline.lua: the store, the Download
 -- newest N and Delete boxes, Archive / Star waiting for the network); OFF is this app's side.
 local OFF = {}
+-- in the offline articles (and an article or the AI questions opened from them) Wi-Fi is not
+-- kept up: the keep is let go once, unless a request is under way (a request keeps it itself)
+function OFF.offline_mode()
+  return list.kind == 'offline' and (screen == 'list' or screen == 'article' or screen == 'chat'
+    or screen == 'aimenu' or screen == 'aiask')
+end
+function OFF.wifi()
+  if not OFF.offline_mode() then keep_wifi(); return end
+  if wifi_kept_at ~= false and not net_active and #net_queue == 0 then
+    wifi_kept_at = false                             -- the next keep_wifi() calls the host again
+    pcall(function() ctx.net:keep_wifi(1) end)
+  end
+end
 -- highlights (tools/gamekit/highlights.lua): HL the module, HLX this app's side of it
 HL = require('highlights').new({
   read = cache_read, write = cache_write,
@@ -784,7 +797,7 @@ HL = require('highlights').new({
   now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
   measure = function(f, s) return measure_fk(font_of(f), s, f) end,
   note = note, refresh = refresh, fit = fit, dims = function() return W, H end,
-  has_next = function() return art.page < art.pages end,
+  has_next = function() if screen == 'chat' then return UI.has_next() end; return art.page < art.pages end,
   ai_on = function() return UI.on() end, ask_ai = function(p, mode) UI.open(p, mode) end,
   sync = {
     name = 'Instapaper',
@@ -1163,7 +1176,7 @@ load_page_images = function()
   if img_busy then return end
   for i = first, last do
     local ln = art.lines[i]
-    if ln and ln.img and not img_mem[ln.img] then
+    if ln and ln.img and not img_mem[ln.img] and FULL.may_load(ln.img) then
       local n, id = ln.img, art.id
       if img_bytes[n] then decode(n, img_bytes[n]); refresh(); return load_page_images() end
       img_busy = true
@@ -1193,7 +1206,8 @@ draw_image_line = function(gg, ln, y)
     gg:text(12, y + 6, '[image]', { font = F and F.small })
   else
     gg:rect(x, y + 6, ln.iw, ln.ih)
-    gg:text(x + 10, y + 16, 'image…', { font = F and F.small })
+    gg:text(x + 10, y + 16, fit(FULL.may_load(ln.img) and 'image…' or 'Tap to load the image', F and F.small, math.max(40, ln.iw - 20)),
+      { font = F and F.small })
   end
 end
 
@@ -1232,6 +1246,23 @@ function FULL.image_at(x, y)
 end
 
 function FULL.is_open() return FULL.view:is_open() end
+
+-- Settings → Images: on tap (and always in the offline articles, so no picture brings Wi-Fi up
+-- unasked) a picture loads only once tapped; automatic: as each page shows
+function FULL.tap_mode() return cfg.images and (cfg.imgtap or OFF.offline_mode()) end
+function FULL.may_load(n)
+  return not FULL.tap_mode() or img_bytes[n] ~= nil or (img_bytes.want or {})[n] == true
+end
+-- a tap on a picture not loaded yet (on tap): it loads; true when the tap was that
+function FULL.tap(x, y)
+  if not FULL.tap_mode() then return false end
+  local ln = FULL.image_at(x, y)
+  if not ln or img_mem[ln.img] or FULL.may_load(ln.img) then return false end
+  img_bytes.want = img_bytes.want or {}
+  img_bytes.want[ln.img] = true
+  load_page_images()
+  return true
+end
 
 function FULL.open(x, y)
   local ln, k, total = FULL.image_at(x, y)
@@ -1592,7 +1623,7 @@ local function draw_settings(gg)
     gg:text(x, y, fit(s[2], F and F.small, w), { font = F and F.small })
     gg:rect(x, y + 24, w, 48)
     local v = s[1] == 'full' and (cfg.full and 'on' or 'off') or cfg[s[1]]
-    if s[1] == 'images' then v = cfg.images and 'on' or 'off' end
+    if s[1] == 'images' then v = not cfg.images and 'off' or cfg.imgtap and 'on tap' or 'automatic' end
     if s[1] == 'hlsync' then v = cfg.hlsync == 'auto' and 'automatic' or 'manual' end
     if s[1] == 'size' then v = (size_px(cfg.size) and (cfg.size .. ' px') or cfg.size) .. '   (tap to change)' end
     if s[1] == 'screen' then v = cfg.screen .. '   (tap to change)' end
@@ -1630,6 +1661,7 @@ UI = require('aiui').new({
   draw_status = draw_status, busy = busy, status = function() return status end,
   dims = function() return W, H, TOP end,
   get_screen = function() return screen end, set_screen = function(v) screen = v end,
+  hl = function() return HL end, mark = function(gg, ln, y) HLX.mark(gg, ln, y) end, overlay = function(gg) HLX.overlay(gg) end,
   article = function()
     if not art.data or #art.lines == 0 then return nil end
     local d = art.data
@@ -1660,7 +1692,10 @@ local function edit_setting(i)
   end
   clear_armed = false
   if s[1] == 'full' then cfg.full = not cfg.full; save_cfg(); return end
-  if s[1] == 'images' then cfg.images = not cfg.images; save_cfg(); return end
+  if s[1] == 'images' then   -- off, on tap, automatic
+    if not cfg.images then cfg.images, cfg.imgtap = true, true elseif cfg.imgtap then cfg.imgtap = false else cfg.images = false end
+    save_cfg(); return
+  end
   if s[1] == 'hlsync' then cfg.hlsync = cfg.hlsync == 'auto' and 'manual' or 'auto'; save_cfg(); return end
   if s[1] == 'screen' then
     cfg.screen = cfg.screen == 'landscape' and 'portrait' or 'landscape'
@@ -1696,6 +1731,7 @@ end
 
 -- the text lines on the page shown, where they are drawn (as draw_article lays them out)
 function HLX.rows()
+  if screen == 'chat' then return UI.rows() end   -- an AI answer
   local rows, y = {}, TOP + 4
   local first = art.starts and art.starts[art.page] or 1
   local last = (art.starts and art.starts[art.page + 1]) and (art.starts[art.page + 1] - 1) or #art.lines
@@ -1735,7 +1771,7 @@ end
 -- a long press on a word starts a highlight (on a highlight: its box), the drag extends it, the
 -- lift ends it or goes on to the next page; while it goes on, a tap or drag there ends it
 function HLX.after(r)
-  if r == 'continue' then page_article(1); HL.next_page(HLX.rows()) end
+  if r == 'continue' then if screen == 'chat' then UI.page(1) else page_article(1) end; HL.next_page(HLX.rows()) end
 end
 function HLX.pointer(ev)
   local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
@@ -1835,6 +1871,7 @@ local function tap(x, y)
         return
       end
     end
+    if FULL.tap(x, y) then return end              -- Images: on tap
     if x < W / 3 then page_article(-1) else page_article(1) end
   end
 end
@@ -2012,12 +2049,12 @@ function on_input(c, ev)
   if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not preview and not OF.active() and not (multi() and acct) then
     return false
   end
-  keep_wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s)
+  OFF.wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s); not in the offline articles
   local ok, e = pcall(function()
     sync_screen()
     if type(ev) ~= 'table' then return end
     if ev.type == 'pointer' then
-      if screen == 'article' and not FULL.is_open() and HLX.pointer(ev) then return end
+      if ((screen == 'article' and not FULL.is_open()) or screen == 'chat') and HLX.pointer(ev) then return end
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
         local px, py = ev.x or 0, ev.y or 0
@@ -2067,15 +2104,15 @@ function on_input(c, ev)
       end
     elseif ev.type == 'key' and key_accepted(ev) then
       local k = ev.key
-      if screen == 'article' and HL.editing() then
+      if (screen == 'article' or screen == 'chat') and HL.editing() then
         if k == 'back' then HL.note_back() end
         return
       end
-      if screen == 'article' and HL.box() then
+      if (screen == 'article' or screen == 'chat') and HL.box() then
         if k == 'back' then HL.box_back() end
         return
       end
-      if screen == 'article' and HL.going() then   -- a key ends it at the end of the page before
+      if (screen == 'article' or screen == 'chat') and HL.going() then   -- a key ends it at the end of the page before
         HL.finish()
         if k == 'back' then return end
       end

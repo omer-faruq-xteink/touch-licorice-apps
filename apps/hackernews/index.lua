@@ -1000,17 +1000,19 @@ __mods['highlights'] = function()
 --                                (the passage with the title, source and link) or 'article' (and the text)
 --   sync                         optional: sending highlights to the service, { name, auto(),
 --                                send(it, done(remote_id) | done(nil, err)), delete(rid, done(err)),
---                                explain(err) -> text }; it.send_text, it.pos (which copy of the
---                                text in the article, from 0) go along
+--                                explain(err) -> text, resend (true: sending a highlight again
+--                                updates its note there, so a changed note is not deleted first) };
+--                                it.send_text, it.pos (which copy of the text, from 0) go along
 --
 -- Documents: HL.doc(dk, { text, title, site, pct = function(offset) -> 0..100, kind = 'article' |
--- 'comment', by = author }). Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
+-- 'comment' | 'ai', by = author }); an 'ai' document is an AI answer: its highlights go to
+-- MyClippings.txt but are kept only while the app runs (temp), never sent to the service. Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
 -- line has s, f, h, dk and wo (the 1-based byte offset in its document's text of each
 -- space-separated word of s). Offsets a..b are 1-based and inclusive.
 --
 -- highlights.txt: one line per highlight, "dk \t a \t b \t epoch \t text \t rid \t pos \t note \t
 -- cend \t stamp" (text and note with \n, \t, \ escaped; rid: the service's id once sent, "p" while
--- it waits for the network, "r<id>" sent but its note changed since; pos: which copy of the text;
+-- it waits for the network, "~<id>" sent but its note changed since (older files: "r<digits>"); pos: which copy of the text;
 -- cend: the size of MyClippings.txt right after this highlight was written there; stamp: its
 -- "Added on" date). hl_delete.txt: service ids to delete, waiting for the network.
 --
@@ -1034,6 +1036,17 @@ function HL.json_str(s)
 end
 
 -- an error from the network, not from the service: worth trying again later
+-- a stored rid: the id of a sent highlight whose note changed since; the id of any sent one
+local function changed_id(rid)
+  rid = tostring(rid or '')
+  return rid:match('^~(.+)$') or rid:match('^r(%d+)$')
+end
+local function sent_id(rid)
+  rid = tostring(rid or '')
+  if rid == '' or rid == 'p' then return nil end
+  return changed_id(rid) or rid
+end
+
 local function net_error(err)
   err = tostring(err or '')
   return not (err:match('^HTTP') or err:match('^token') or err:match('^bad json') or err:match('rejected')
@@ -1070,8 +1083,8 @@ function HL.new(E)
   local function save_index()
     local out = {}
     for _, it in ipairs(load()) do
-      out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
-        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t')
+      if not it.temp then out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
+        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t') end
     end
     E.write(IDX, table.concat(out, '\n'))
   end
@@ -1193,6 +1206,9 @@ function HL.new(E)
     if d.kind == 'comment' then
       head = (d.title or '') .. ' (Hacker News comments)'
       where = 'on a comment by ' .. (d.by or 'someone')
+    elseif d.kind == 'ai' then
+      head = (d.title or '') .. ' (AI answer)'
+      where = 'on an AI answer'
     else
       head = (d.title or '') .. ((d.site or '') ~= '' and (' (' .. d.site .. ')') or '')
       where = 'at ' .. math.floor(tonumber(d.pct and d.pct(a)) or 0) .. '%'
@@ -1236,14 +1252,15 @@ function HL.new(E)
       if not at or at >= s then break end
       pos, from = pos + 1, at + 1
     end
-    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '' }
+    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '',
+                 temp = D.d.kind == 'ai' or nil }
     table.insert(load(), it)
     local written = clip(it, D.d)
     save_index()
     relocate(it.dk)
     if written then E.note('Highlighted')
     else E.note('Highlighted (MyClippings.txt could not be written)') end
-    if E.sync and E.sync.auto() then M.push(it) end
+    if E.sync and E.sync.auto() and not it.temp then M.push(it) end
     E.refresh()
     return 'saved'
   end
@@ -1254,9 +1271,9 @@ function HL.new(E)
   local remote_delete
   function M.push(it)
     local Y = E.sync
-    if not Y then return end
-    local old = tostring(it.rid or ''):match('^r(%d+)$')
-    if old then remote_delete(old) end           -- its note changed: the old one goes first
+    if not Y or it.temp then return end
+    local old = changed_id(it.rid)
+    if old and not Y.resend then remote_delete(old) end   -- its note changed: the old one goes first
     it.send_text, it.rid = clean(it.text), 'p'
     save_index()
     Y.send(it, function(rid, err)
@@ -1403,7 +1420,7 @@ function HL.new(E)
     for i, x in ipairs(list) do if x == it then table.remove(list, i); break end end
     save_index()
     relocate(it.dk)
-    local rid = tostring(it.rid or ''):match('^r?(%d+)$')
+    local rid = sent_id(it.rid)
     if E.sync and rid then remote_delete(rid) end
   end
 
@@ -1412,15 +1429,15 @@ function HL.new(E)
       remove(it); box = nil; E.note('Highlight removed') end } }
     local noted = (it.note or '') ~= ''
     btns[#btns + 1] = { label = noted and 'Edit note' or 'Add note', fn = function() box = nil; M.edit_note(it) end }
-    local Y = E.sync
+    local Y = not it.temp and E.sync
     if Y then
-      local done = it.rid ~= '' and it.rid ~= 'p' and not tostring(it.rid):match('^r')
+      local done = sent_id(it.rid) ~= nil and not changed_id(it.rid)
       btns[#btns + 1] = { label = (done and 'Sent to ' or 'Send to ') .. Y.name, fn = function()
         box = nil
         if not done then M.push(it) end
       end }
     end
-    if E.ai_on and E.ai_on() and E.ask_ai then
+    if E.ai_on and E.ai_on() and E.ask_ai and not it.temp then
       btns[#btns + 1] = { label = 'Ask AI: passage only', fn = function() box = nil; E.ask_ai(clean(it.text), 'passage') end }
       btns[#btns + 1] = { label = 'Ask AI: with the article', fn = function() box = nil; E.ask_ai(clean(it.text), 'article') end }
     end
@@ -1517,11 +1534,11 @@ function HL.new(E)
     if text ~= '' and D then
       if not clip_note(it, D.d) then E.note('Note kept (MyClippings.txt could not be written)') end
     end
-    if E.sync and tostring(it.rid or ''):match('^%d+$') then it.rid = 'r' .. it.rid end
+    if E.sync and sent_id(it.rid) and not changed_id(it.rid) then it.rid = '~' .. it.rid end
     save_index()
     relocate(it.dk)
     if text ~= '' then E.note('Note saved') else E.note('Note removed') end
-    if E.sync and E.sync.auto() and tostring(it.rid or ''):match('^r') then M.push(it) end
+    if E.sync and E.sync.auto() and not it.temp and changed_id(it.rid) then M.push(it) end
     E.refresh()
   end
 
@@ -1988,7 +2005,7 @@ local function load_cfg()
   local t = kit.kv(kit.read('settings.txt'))
   for k in pairs(cfg) do if t[k] then cfg[k] = t[k] end end
   if not (SIZES[cfg.size] or size_px(cfg.size)) then cfg.size = 'medium' end
-  if cfg.images ~= 'off' then cfg.images = 'on' end
+  if cfg.images ~= 'off' and cfg.images ~= 'tap' then cfg.images = 'on' end   -- tap: a picture loads once tapped
   if cfg.screen ~= 'landscape' then cfg.screen = 'portrait' end
   A.normalize(cfg)                 -- aion: a boolean
   if cfg.aisend ~= 'article' and cfg.aisend ~= 'comments' and cfg.aisend ~= 'link' then cfg.aisend = 'both' end
@@ -2305,7 +2322,7 @@ load_pics = function()
       on_page[im.src] = true
       local p = pics[im.src]
       if p and p.job and p.job.dropped then pics[im.src], p = nil, nil end
-      if not p and not todo then todo = im end
+      if not p and not todo and (cfg.images ~= 'tap' or (S.want or {})[im.src]) then todo = im end
     end
   end
   release_pics(on_page)
@@ -2336,7 +2353,8 @@ local function draw_pic(gg, im, y)
   if p and p.img and pcall(function() gg:image(p.img, x, y + 6) end) then return end
   if p and (p.img or p.failed) then gg:text(16, y + 6, '[picture]', { font = kit.font('small') }); return end
   gg:rect(x, y + 6, im.w, im.h)
-  gg:text(x + 10, y + 16, 'picture...', { font = kit.font('small') })
+  local asked = cfg.images ~= 'tap' or (S and S.want or {})[im.src]
+  gg:text(x + 10, y + 16, fit(asked and 'picture...' or 'Tap to load the picture', 'small', math.max(40, im.w - 20)), { font = kit.font('small') })
 end
 
 -- A picture on the whole screen: a long press on it in a story (tools/gamekit/imgview.lua asks the
@@ -2436,7 +2454,7 @@ local function open_story(row)
     if d.descendants then row.comments = tonumber(d.descendants) or row.comments end
     build_story()
   end)
-  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images == 'on' and '&images=1' or '') .. '&url=' .. N.enc(row.url))
+  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images ~= 'off' and '&images=1' or '') .. '&url=' .. N.enc(row.url))
   if url then
     story.reading = true
     local headers = { ['Accept'] = 'application/json' }
@@ -2591,7 +2609,10 @@ function AI.layout(to_last)
       add_lines(out, '» ' .. (m.label or m.text), 'small', 32)
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 8 }
     else
-      add_text(out, A.plain(m.text))
+      local text = A.plain(m.text)                 -- an answer: a document of the highlights
+      if HL and not m.dk then HLX.answers = (HLX.answers or 0) + 1; m.dk = 'ai' .. HLX.answers end
+      if HL then HL.doc(m.dk, { text = text, title = S and S.row.title or '', kind = 'ai' }) end
+      add_text(out, text, nil, nil, nil, HL and m.dk)
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
     end
   end
@@ -3137,6 +3158,7 @@ local function draw_settings(gg)
     if s[1] == 'auth' and v ~= '' then v = (v:match('^[^:]*') or '') .. ':***' end
     if s[1] == 'ai' then v = AI.on() and A.prov(cfg).name or (cfg.aion and 'not set up yet' or 'off') end
     if s[1] == 'size' and size_px(v) then v = v .. ' px' end
+    if s[1] == 'images' then v = v == 'tap' and 'on tap' or v == 'on' and 'automatic' or 'off' end
     if s[1] == 'foryou' then v = #fy.topics .. (#fy.topics == 1 and ' topic' or ' topics') end
     gg:text(x, y + 8, fit((cols() > 1 and s[3]) or s[2], 'small', w), { font = kit.font('small') })
     gg:text(x, y + 36, v ~= '' and fit(v, 'medium', w) or '(empty)', { font = kit.font('medium') })
@@ -3353,7 +3375,7 @@ function HLX.doc(dk, text, row, by)
 end
 
 function HLX.doc_shown()
-  if screen == 'story' then return S elseif screen == 'thread' then return level() end
+  if screen == 'story' then return S elseif screen == 'thread' then return level() elseif screen == 'chat' then return chat end
   return nil
 end
 
@@ -3441,7 +3463,7 @@ function on_draw(c, gg)
     -- under the buttons: above them it overlapped the last list row
     if line then gg:text(12, BTN_Y + BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
     for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
-    if screen == 'story' or screen == 'thread' then HLX.overlay(gg) end
+    if screen == 'story' or screen == 'thread' or screen == 'chat' then HLX.overlay(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
@@ -3596,6 +3618,10 @@ local function tap(x, y, long)
   elseif screen == 'story' then
     local ln = y < DOC_BOTTOM and doc_line_at(S, y)
     if ln and ln.likes then like_menu(x < W // 2)
+    elseif ln and ln.img and cfg.images == 'tap' and not pics[ln.img.src] and not (S.want or {})[ln.img.src] then
+      S.want = S.want or {}                      -- Pictures: on tap
+      S.want[ln.img.src] = true
+      load_pics()
     elseif y < DOC_BOTTOM then doc_page(x < W // 3 and -1 or 1) end        -- left third back, else on
   elseif screen == 'fyset' then
     tap_fyset(x, y)
@@ -3657,7 +3683,7 @@ local function tap(x, y, long)
         if s[1] == 'ai' then AI.import(); screen = 'aiset'
         elseif s[1] == 'foryou' then load_foryou(); fy_page = 1; screen = 'fyset'
         elseif s[1] == 'size' then screen = 'textsize'
-        elseif s[1] == 'images' then cfg.images = cfg.images == 'on' and 'off' or 'on'; save_cfg()
+        elseif s[1] == 'images' then cfg.images = cfg.images == 'off' and 'tap' or cfg.images == 'tap' and 'on' or 'off'; save_cfg()
         elseif s[1] == 'screen' then
           cfg.screen = cfg.screen == 'landscape' and 'portrait' or 'landscape'
           save_cfg()
@@ -3679,7 +3705,7 @@ function on_input(c, ev)
     pump()
     if ev.type == 'pointer' then
       local x, y = ev.x or 0, ev.y or 0
-      if (screen == 'story' or screen == 'thread') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
+      if (screen == 'story' or screen == 'thread' or screen == 'chat') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
       if ev.phase == 'down' then long_done = false end
       if (ev.gesture == 'long' or ev.phase == 'hold') and not kit.modal() then
         if FULL.is_open() then long_done = true

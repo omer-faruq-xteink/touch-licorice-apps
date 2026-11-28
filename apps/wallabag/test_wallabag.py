@@ -411,6 +411,8 @@ import highlights_reader_test  # noqa: E402
 ai_reader_test.run(globals(), 'Unread', 'wallabag')
 textsize_reader_test.run(globals(), 'Unread', 'wallabag')
 highlights_reader_test.run(globals(), 'Unread', 'wallabag')
+import offline_wifi_test  # noqa: E402
+offline_wifi_test.run(globals(), ['Offline articles'], 'wallabag')
 # opening and laying out articles asked for more time than a callback's 1000 ms
 assert int(L.globals().extends or 0) > 0, L.globals().extends
 print('wallabag tests passed')

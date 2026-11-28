@@ -14,6 +14,7 @@ _sp.run([_sys.executable, '-I', os.path.join(HERE, 'bundle.py')], check=True, st
 L = lua54.LuaRuntime(unpack_returned_tuples=True)
 
 calls = []          # (method, url, body, headers)
+hl_saves = []       # highlights saved to Reader (the bodies)
 state = {'token_ok': True, 'throttle': False}
 
 
@@ -52,6 +53,14 @@ def answer(method, url, body, headers):
         return 200, b'\xff\xd8' + b'x' * 50
     if headers.get('Authorization') != 'Token rwTOKEN123456' or not state['token_ok']:
         return 401, '{"detail":"Invalid token."}'
+    if url == 'https://readwise.io/api/v3/save/' and method == 'POST':          # a highlight (parent_id)
+        b = json.loads(body)
+        hl_saves.append(b)
+        if state.get('hl') == 'missing':
+            return 400, '{"detail":"The passage was not found in the parent document."}'
+        return 201, json.dumps({'id': '01hl' + str(len(hl_saves)), 'url': 'https://read.readwise.io/read/01hl'})
+    if re.fullmatch(r'https://readwise\.io/api/v3/delete/(\w+)/', url):
+        return (204, '') if method == 'DELETE' else (405, '{"detail":"Method not allowed."}')
     if state['throttle']:
         return 429, '{"detail":"Request was throttled."}'
     if state.get('throttle_n'):                          # throttled this many times, then served
@@ -175,7 +184,7 @@ g.on_load(g.ctx)
 t = texts()
 assert 'Access token (readwise.io/access_token)' in t and 'config.txt over USB.' in t, t
 tap(*SET(0)); type_in('  rwTOKEN123456  ')
-assert g.store['config.txt'] == 'token=rwTOKEN123456\nsize=default\nimages=0\nscreen=portrait', g.store['config.txt']
+assert g.store['config.txt'] == 'token=rwTOKEN123456\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual', g.store['config.txt']
 assert 'rwTO...3456' in texts()
 tap(*BAR(0))
 assert calls[-1][:2] == ('GET', 'https://readwise.io/api/v3/tags/') and calls[-1][3]['Authorization'] == 'Token rwTOKEN123456', calls[-1]
@@ -563,4 +572,111 @@ import highlights_reader_test  # noqa: E402
 ai_reader_test.run(globals(), 'Inbox', 'readwise')
 textsize_reader_test.run(globals(), 'Inbox', 'readwise')
 highlights_reader_test.run(globals(), 'Inbox', 'readwise')
+import offline_wifi_test  # noqa: E402
+offline_wifi_test.run(globals(), ['Offline articles'], 'readwise')
+
+# highlights sent to Readwise: Settings (manual / automatic), the box's Send, a passage Reader
+# cannot find, a changed note sent again (not deleted first), removing a sent one deletes it there
+def hl_restart(extra):
+    cfgl = re.sub(r'\nhlsync=[^\n]*', '', str(L.globals().store['config.txt'])) + extra
+    L.globals().store['config.txt'] = cfgl
+    L.execute(f"dofile([[{SRC}]])")
+    L.execute('hsetup()')
+    gl = L.globals()
+    gl.pending = L.table()
+    gl.on_load(gl.ctx)
+    gl.flush()
+    return gl
+
+
+def hl_texts():
+    return [str(v.s) for v in L.globals().hdraw().values() if v.k == 'text']
+
+
+def hl_tap_label(label):
+    r = {str(v.s): (int(v.x), int(v.y)) for v in L.globals().hdraw().values() if v.k == 'text'}
+    assert label in r, (label, list(r))
+    tap(r[label][0] + 5, r[label][1] + 5)
+    g.flush()
+
+
+def hl_open():
+    for _ in range(4):
+        key('back')
+    hl_tap_label('Inbox')
+    tap(100, row_y(0)); g.flush()
+
+
+def hl_make(k):
+    lines = sorted([(str(v.s), int(v.x), int(v.y)) for v in L.globals().hdraw().values() if v.k == 'text' and 100 < int(v.y) < 700
+                    and int(v.x) <= 40 and len(str(v.s).split()) >= 4], key=lambda t: t[2])
+    s, x, y = lines[2]
+    ws = s.split(' ')
+    i = len(' '.join(ws[:k])) + (1 if k else 0)
+    x, y = x + i * 10 + len(ws[k]) * 5, y + 5
+    for ph in ('down', 'hold', 'up'):
+        L.globals().hptr(ph, x, y, 'long' if ph == 'up' else None)
+    g.flush()
+    return x, y, ws[k]
+
+
+def hl_box(x, y):
+    for ph in ('down', 'hold', 'up'):
+        L.globals().hptr(ph, x, y, 'long' if ph == 'up' else None)
+
+
+g = hl_restart('\nhlsync=auto')
+assert 'hlsync=auto' in str(g.store['config.txt'])
+hl_open()
+n = len(hl_saves)
+x, y, w = hl_make(1)
+assert len(hl_saves) == n + 1 and hl_saves[-1]['content'] == w and hl_saves[-1]['parent_id'].startswith('01doc') \
+    and hl_saves[-1]['notes'] == '', hl_saves[-1:]
+assert '\t01hl' in str(g.store['highlights.txt']), g.store['highlights.txt']
+hl_box(x, y)
+assert 'Sent to Readwise' in hl_texts() and 'Remove highlight' in hl_texts(), hl_texts()
+# a note: the highlight goes again with it, nothing deleted
+c0 = len(calls)
+hl_tap_label('Add note')
+L.globals().hedit.on_end(None, 'Worth keeping.', 'enter'); g.flush()
+assert hl_saves[-1]['notes'] == 'Worth keeping.' and hl_saves[-1]['content'] == w, hl_saves[-1]
+assert not any('/delete/' in c[1] for c in calls[c0:]), calls[c0:]
+hl_box(x, y)
+assert 'Sent to Readwise' in hl_texts(), hl_texts()
+c0 = len(calls)
+hl_tap_label('Remove highlight'); hl_tap_label('Tap again: remove')
+assert any(c[0] == 'DELETE' and c[1] == 'https://readwise.io/api/v3/delete/01hl%d/' % len(hl_saves) for c in calls[c0:]), calls[c0:]
+
+# manual: nothing goes until Send in the box
+g = hl_restart('\nhlsync=manual')
+hl_open()
+n = len(hl_saves)
+x, y, w = hl_make(2)
+assert len(hl_saves) == n, hl_saves[n:]
+hl_box(x, y)
+hl_tap_label('Send to Readwise')
+assert len(hl_saves) == n + 1 and hl_saves[-1]['content'] == w
+
+# a passage Reader cannot find: said plainly, the highlight stays (Send again in its box)
+state['hl'] = 'missing'
+g = hl_restart('\nhlsync=auto')
+hl_open()
+x, y, w = hl_make(3)
+assert 'Readwise could not find the passage in the document' in hl_texts(), hl_texts()
+state['hl'] = None
+hl_box(x, y)
+assert 'Send to Readwise' in hl_texts(), hl_texts()
+key('back')
+
+# Settings: the row and its two values
+for _ in range(4):
+    key('back')
+hl_tap_label('Settings')
+r = {str(v.s): (int(v.x), int(v.y)) for v in L.globals().hdraw().values() if v.k == 'text'}
+assert any(k.startswith('Send highlights') for k in r), list(r)
+val = next(k for k in r if k.startswith('automatic'))
+tap(r[val][0] + 5, r[val][1] + 5)
+assert 'hlsync=manual' in str(L.globals().store['config.txt']) and any(t.startswith('manual') for t in hl_texts()), hl_texts()
+assert all(int(v.y) < 740 for v in L.globals().hdraw().values() if v.k == 'text' and str(v.s) == 'config.txt over USB.'), 'Settings and its note fit above the status line'
+print('readwise: highlights to Readwise OK')
 print('readwise tests passed')

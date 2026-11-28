@@ -30,7 +30,10 @@ It is **off by default**, and while it is off nothing of it shows anywhere. See
    `XTApps/readwise/files/config.txt` on the SD card.
 3. **Back** → **Inbox**.
 
-The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave. The
+The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave.
+In **Offline articles** (and an article or the AI questions opened from them) the app does not
+keep Wi-Fi up: it lets it go, so the reader can turn Wi-Fi off; a request made there (Ask AI, a
+picture) still brings it up for itself. The
 menu's second line says `changes go straight to Readwise`, or `no access token: open Settings`.
 
 ## Using it
@@ -50,7 +53,8 @@ menu's second line says `changes go straight to Readwise`, or `no access token: 
   progress points (from the app or the website). Reader's API cannot set reading progress, so the
   position stays on the card. Opening an unseen document marks it seen in Reader.
 - The last page shows the source's link as a **QR code**, then the two moves and **Tags**.
-- **Text size** and **Images in articles** in Settings, as in Instapaper.
+- **Text size** and **Images in articles** in Settings, as in Instapaper: **off**, **on tap** or
+  **automatic** (in Offline articles always on tap).
 - A **long press on a picture** shows it on the whole screen, asked again from the resizer at the
   screen's size so the lettering of a screenshot stays sharp; a wide one comes turned a quarter
   (read it with the reader on its side). **Double tap** it (or **Zoom in**) for the part around that
@@ -88,7 +92,7 @@ menu's second line says `changes go straight to Readwise`, or `no access token: 
 - Reader allows 20 list requests a minute; paging very fast can answer `Readwise: too many
   requests, wait a minute`.
 
-Highlights are not shown, and Shortlist cannot be set (Reader's API does not take it).
+Highlights made in Reader are not shown, and Shortlist cannot be set (Reader's API does not take it).
 
 ## Highlights
 
@@ -111,6 +115,17 @@ Mark passages while reading; they stay with an article and are collected on the 
   reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
   last; an archive: removing a highlight in the app leaves it there. Read and export it
   (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+- **In AI answers** too: the same long press, drag and lift in an answer marks a passage and
+  writes it to MyClippings.txt ("Article title (AI answer)", "Your Highlight on an AI answer"),
+  with a note if you add one. It stays underlined while the app runs; answers are not kept, so
+  neither is the underline. It is never sent to a service.
+
+**Sending to Readwise**: Settings → **Send highlights**: **manual** (the box's **Send to
+Readwise**; then it reads Sent to Readwise) or **automatic** (each new highlight as it is saved).
+It goes to the document in Reader, with its note; a changed note is sent again and replaces the
+old one there. Without a connection it waits for the next start. When Reader cannot find the
+passage in its copy of the document, the status line says so and the box offers Send again.
+Removing a sent highlight removes it in Reader too.
 
 ## AI questions (optional)
 

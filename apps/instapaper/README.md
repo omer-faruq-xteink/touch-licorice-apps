@@ -27,6 +27,9 @@ it once, in a computer's browser (a few minutes; the steps are under
 2. **Back** → **Unread**.
 
 The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave.
+In **Offline articles** (and an article or the AI questions opened from them) the app does not
+keep Wi-Fi up: it lets it go, so the reader can turn Wi-Fi off; a request made there (Ask AI, a
+picture) still brings it up for itself.
 
 ### Getting an access token
 
@@ -86,7 +89,11 @@ out of free credits or busy for a while: try again later.
 - **Images in articles** in Settings (off by default): pictures appear where they are in the text,
   as greyscale JPEGs fitted to the screen width, from the free images.weserv.nl resizer, loaded
   for the page on screen only. Icons and tracking pixels are left out; a picture that cannot be
-  loaded shows as `[image]`, the text never waits for it.
+  loaded shows as `[image]`, the text never waits for it. Three values:
+  **off**, **on tap** (a frame reading "Tap to load the image" marks each picture; a tap on it
+  loads it, a tap beside it turns the page) or **automatic** (each page's pictures load as it
+  shows). In **Offline articles** pictures load only on a tap even when automatic, so none brings
+  Wi-Fi up unasked.
 - A **long press on a picture** shows it on the whole screen, asked again from the resizer at the
   screen's size so the lettering of a screenshot stays sharp; a wide one comes turned a quarter
   (read it with the reader on its side). **Double tap** it (or **Zoom in**) for the part around that
@@ -133,6 +140,10 @@ Mark passages while reading; they stay with an article and are collected on the 
   reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
   last; an archive: removing a highlight in the app leaves it there. Read and export it
   (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+- **In AI answers** too: the same long press, drag and lift in an answer marks a passage and
+  writes it to MyClippings.txt ("Article title (AI answer)", "Your Highlight on an AI answer"),
+  with a note if you add one. It stays underlined while the app runs; answers are not kept, so
+  neither is the underline. It is never sent to a service.
 
 **Sending to Instapaper**: Settings → **Send highlights**: **manual** (the box's **Send to
 Instapaper**; then it reads Sent to Instapaper) or **automatic** (each new highlight as it is

@@ -85,7 +85,7 @@ local function load_cfg()
   local t = kit.kv(kit.read('settings.txt'))
   for k in pairs(cfg) do if t[k] then cfg[k] = t[k] end end
   if not (SIZES[cfg.size] or size_px(cfg.size)) then cfg.size = 'medium' end
-  if cfg.images ~= 'off' then cfg.images = 'on' end
+  if cfg.images ~= 'off' and cfg.images ~= 'tap' then cfg.images = 'on' end   -- tap: a picture loads once tapped
   if cfg.screen ~= 'landscape' then cfg.screen = 'portrait' end
   A.normalize(cfg)                 -- aion: a boolean
   if cfg.aisend ~= 'article' and cfg.aisend ~= 'comments' and cfg.aisend ~= 'link' then cfg.aisend = 'both' end
@@ -402,7 +402,7 @@ load_pics = function()
       on_page[im.src] = true
       local p = pics[im.src]
       if p and p.job and p.job.dropped then pics[im.src], p = nil, nil end
-      if not p and not todo then todo = im end
+      if not p and not todo and (cfg.images ~= 'tap' or (S.want or {})[im.src]) then todo = im end
     end
   end
   release_pics(on_page)
@@ -433,7 +433,8 @@ local function draw_pic(gg, im, y)
   if p and p.img and pcall(function() gg:image(p.img, x, y + 6) end) then return end
   if p and (p.img or p.failed) then gg:text(16, y + 6, '[picture]', { font = kit.font('small') }); return end
   gg:rect(x, y + 6, im.w, im.h)
-  gg:text(x + 10, y + 16, 'picture...', { font = kit.font('small') })
+  local asked = cfg.images ~= 'tap' or (S and S.want or {})[im.src]
+  gg:text(x + 10, y + 16, fit(asked and 'picture...' or 'Tap to load the picture', 'small', math.max(40, im.w - 20)), { font = kit.font('small') })
 end
 
 -- A picture on the whole screen: a long press on it in a story (tools/gamekit/imgview.lua asks the
@@ -533,7 +534,7 @@ local function open_story(row)
     if d.descendants then row.comments = tonumber(d.descendants) or row.comments end
     build_story()
   end)
-  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images == 'on' and '&images=1' or '') .. '&url=' .. N.enc(row.url))
+  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images ~= 'off' and '&images=1' or '') .. '&url=' .. N.enc(row.url))
   if url then
     story.reading = true
     local headers = { ['Accept'] = 'application/json' }
@@ -688,7 +689,10 @@ function AI.layout(to_last)
       add_lines(out, '» ' .. (m.label or m.text), 'small', 32)
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 8 }
     else
-      add_text(out, A.plain(m.text))
+      local text = A.plain(m.text)                 -- an answer: a document of the highlights
+      if HL and not m.dk then HLX.answers = (HLX.answers or 0) + 1; m.dk = 'ai' .. HLX.answers end
+      if HL then HL.doc(m.dk, { text = text, title = S and S.row.title or '', kind = 'ai' }) end
+      add_text(out, text, nil, nil, nil, HL and m.dk)
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
     end
   end
@@ -1234,6 +1238,7 @@ local function draw_settings(gg)
     if s[1] == 'auth' and v ~= '' then v = (v:match('^[^:]*') or '') .. ':***' end
     if s[1] == 'ai' then v = AI.on() and A.prov(cfg).name or (cfg.aion and 'not set up yet' or 'off') end
     if s[1] == 'size' and size_px(v) then v = v .. ' px' end
+    if s[1] == 'images' then v = v == 'tap' and 'on tap' or v == 'on' and 'automatic' or 'off' end
     if s[1] == 'foryou' then v = #fy.topics .. (#fy.topics == 1 and ' topic' or ' topics') end
     gg:text(x, y + 8, fit((cols() > 1 and s[3]) or s[2], 'small', w), { font = kit.font('small') })
     gg:text(x, y + 36, v ~= '' and fit(v, 'medium', w) or '(empty)', { font = kit.font('medium') })
@@ -1450,7 +1455,7 @@ function HLX.doc(dk, text, row, by)
 end
 
 function HLX.doc_shown()
-  if screen == 'story' then return S elseif screen == 'thread' then return level() end
+  if screen == 'story' then return S elseif screen == 'thread' then return level() elseif screen == 'chat' then return chat end
   return nil
 end
 
@@ -1538,7 +1543,7 @@ function on_draw(c, gg)
     -- under the buttons: above them it overlapped the last list row
     if line then gg:text(12, BTN_Y + BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
     for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
-    if screen == 'story' or screen == 'thread' then HLX.overlay(gg) end
+    if screen == 'story' or screen == 'thread' or screen == 'chat' then HLX.overlay(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
@@ -1693,6 +1698,10 @@ local function tap(x, y, long)
   elseif screen == 'story' then
     local ln = y < DOC_BOTTOM and doc_line_at(S, y)
     if ln and ln.likes then like_menu(x < W // 2)
+    elseif ln and ln.img and cfg.images == 'tap' and not pics[ln.img.src] and not (S.want or {})[ln.img.src] then
+      S.want = S.want or {}                      -- Pictures: on tap
+      S.want[ln.img.src] = true
+      load_pics()
     elseif y < DOC_BOTTOM then doc_page(x < W // 3 and -1 or 1) end        -- left third back, else on
   elseif screen == 'fyset' then
     tap_fyset(x, y)
@@ -1754,7 +1763,7 @@ local function tap(x, y, long)
         if s[1] == 'ai' then AI.import(); screen = 'aiset'
         elseif s[1] == 'foryou' then load_foryou(); fy_page = 1; screen = 'fyset'
         elseif s[1] == 'size' then screen = 'textsize'
-        elseif s[1] == 'images' then cfg.images = cfg.images == 'on' and 'off' or 'on'; save_cfg()
+        elseif s[1] == 'images' then cfg.images = cfg.images == 'off' and 'tap' or cfg.images == 'tap' and 'on' or 'off'; save_cfg()
         elseif s[1] == 'screen' then
           cfg.screen = cfg.screen == 'landscape' and 'portrait' or 'landscape'
           save_cfg()
@@ -1776,7 +1785,7 @@ function on_input(c, ev)
     pump()
     if ev.type == 'pointer' then
       local x, y = ev.x or 0, ev.y or 0
-      if (screen == 'story' or screen == 'thread') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
+      if (screen == 'story' or screen == 'thread' or screen == 'chat') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
       if ev.phase == 'down' then long_done = false end
       if (ev.gesture == 'long' or ev.phase == 'hold') and not kit.modal() then
         if FULL.is_open() then long_done = true

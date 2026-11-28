@@ -33,6 +33,9 @@ kept in `config.txt` to sign in again once the refresh token has run out; leave 
 the app asks for it then. Changing any sign-in setting signs in afresh.
 
 The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave.
+In **Offline articles** (and an article or the AI questions opened from them) the app does not
+keep Wi-Fi up: it lets it go, so the reader can turn Wi-Fi off; a request made there (Ask AI, a
+picture) still brings it up for itself.
 
 ## Using it
 
@@ -51,7 +54,8 @@ The device must be on Wi-Fi; the app keeps it on while in use and lets it go whe
 - The last page shows the article's link as a **QR code**, then **Archive** and **Star** (tap
   **Starred** to remove the star).
 - **Text size** and **Images in articles** in Settings, as in Instapaper: pictures come as
-  greyscale JPEGs from the free images.weserv.nl resizer, for the page on screen only.
+  greyscale JPEGs from the free images.weserv.nl resizer, for the page on screen only; **off**,
+  **on tap** or **automatic** (in Offline articles always on tap).
 - A **long press on a picture** shows it on the whole screen, asked again from the resizer at the
   screen's size so the lettering of a screenshot stays sharp; a wide one comes turned a quarter
   (read it with the reader on its side). **Double tap** it (or **Zoom in**) for the part around that
@@ -98,6 +102,10 @@ Mark passages while reading; they stay with an article and are collected on the 
   reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
   last; an archive: removing a highlight in the app leaves it there. Read and export it
   (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+- **In AI answers** too: the same long press, drag and lift in an answer marks a passage and
+  writes it to MyClippings.txt ("Article title (AI answer)", "Your Highlight on an AI answer"),
+  with a note if you add one. It stays underlined while the app runs; answers are not kept, so
+  neither is the underline. It is never sent to a service.
 
 ## AI questions (optional)
 

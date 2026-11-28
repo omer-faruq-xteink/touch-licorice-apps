@@ -572,6 +572,8 @@ __mods['aiui'] = function()
 --   font(name) (optional: the font of a wrapped line's name, when style() gives pixel sizes),
 --   bar(gg, labels), bar_hit(x, n), cell(i, y0, row_h, h), fit(s, font, w), short(s, n),
 --   draw_status(gg), busy(), status() (the status line's text), dims() (W, H, TOP),
+--   hl() (optional: the highlights module; AI answers can then be highlighted), mark(gg, ln, y),
+--   overlay(gg) (the app's highlight marks, box and note screen),
 --   get_screen(), set_screen(s), article() ({ id, title, feed, date, url, text } of the article
 --   open, or nil while it loads), folder (e.g. 'AppFiles/rss'), what (e.g. 'an article').
 --
@@ -587,6 +589,7 @@ function U.new(E)
   local cfg = E.cfg
   local chat = { id = nil, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }
   local SCREENS = { chat = true, aimenu = true, aiset = true, aiprov = true, aibtns = true, aiask = true }
+  local answers = 0                                -- AI answers so far: each a document of the highlights
   local asking = nil                               -- your question being typed: { title, back, rect, ed }
   local web = false                                -- the web search switch: off for each new article
   local function dec(s) return ctx.json:decode(s) end
@@ -603,14 +606,18 @@ function U.new(E)
   function M.chat() return chat end
 
   -- an answer's text: headings, list items and paragraphs as in an article
-  local function text_lines(out, text, S, W)
-    for raw in (text .. '\n\n'):gmatch('(.-)\n\n') do
+  -- dk (optional): the answer as a document of the highlights; its lines then carry the offset
+  -- of each word in text
+  local function text_lines(out, text, S, W, dk)
+    for at, raw in (text .. '\n\n'):gmatch('()(.-)\n\n') do
+      local lead = #raw:match('^\n*')
       local para = raw:gsub('^\n+', ''):gsub('\n+$', '')
       if para ~= '' then
-        for line in (para .. '\n'):gmatch('([^\n]*)\n') do
-          if line:sub(1, 2) == '# ' then E.wrap(out, line:sub(3), S.head, W - 24, 0)
-          elseif line:sub(1, 4) == '• ' then E.wrap(out, line, S.body, W - 40, 16)
-          elseif line ~= '' then E.wrap(out, line, S.body, W - 24, 0) end
+        for lat, line in (para .. '\n'):gmatch('()([^\n]*)\n') do
+          local b = dk and (at + lead + lat - 1)
+          if line:sub(1, 2) == '# ' then E.wrap(out, line:sub(3), S.head, W - 24, 0, b and b + 2, dk)
+          elseif line:sub(1, 4) == '• ' then E.wrap(out, line, S.body, W - 40, 16, b, dk)
+          elseif line ~= '' then E.wrap(out, line, S.body, W - 24, 0, b, dk) end
         end
         out[#out + 1] = { s = '', f = 'small', h = 10, x = 0 }
       end
@@ -628,7 +635,10 @@ function U.new(E)
         E.wrap(out, '» ' .. (m.label or m.text), S.meta, W - 48, 24)
         out[#out + 1] = { s = '', f = 'small', h = 12, x = 0 }
       else
-        text_lines(out, A.plain(m.text), S, W)
+        local HLM, text = E.hl and E.hl(), A.plain(m.text)
+        if HLM and not m.dk then answers = answers + 1; m.dk = 'ai' .. answers end
+        if HLM then HLM.doc(m.dk, { text = text, title = (E.article() or {}).title or '', kind = 'ai' }) end
+        text_lines(out, text, S, W, HLM and m.dk)
         out[#out + 1] = { s = '', f = 'small', h = 6, x = 0, rule = true }
         out[#out + 1] = { s = '', f = 'small', h = 10, x = 0 }
       end
@@ -655,6 +665,21 @@ function U.new(E)
     end
     chat.page = math.max(1, math.min(chat.page, chat.pages))
   end
+  -- the text lines on the conversation's page shown, where draw_chat puts them (highlights)
+  function M.rows()
+    local _, _, TOP = E.dims()
+    local rows, y = {}, TOP + 4
+    local first = chat.starts[chat.page] or 1
+    local last = chat.starts[chat.page + 1] and (chat.starts[chat.page + 1] - 1) or #chat.lines
+    for i = first, last do
+      local ln = chat.lines[i]
+      if not ln then break end
+      if ln.wo then rows[#rows + 1] = { ln = ln, x = 12 + ln.x, y = y } end
+      y = y + ln.h
+    end
+    return rows
+  end
+  function M.has_next() return chat.page < chat.pages end
   -- the screen turned: the conversation laid out again
   function M.relayout() if #chat.lines > 0 then M.layout(false) end end
 
@@ -1029,12 +1054,16 @@ function U.new(E)
       local ln = chat.lines[i]
       if not ln then break end
       if ln.rule then gg:line(12, y + 2, W - 12, y + 2)
-      elseif ln.s ~= '' then gg:text(12 + ln.x, y, ln.s, { font = E.font and E.font(ln.f) or (f and f[ln.f]) }) end
+      elseif ln.s ~= '' then
+        gg:text(12 + ln.x, y, ln.s, { font = E.font and E.font(ln.f) or (f and f[ln.f]) })
+        if ln.wo and E.mark then E.mark(gg, ln, y) end
+      end
       y = y + ln.h
     end
     if chat.pages > 1 and (E.status() or '') == '' and not E.busy() then
       gg:text(W - 70, H - 26, chat.page .. '/' .. chat.pages, { font = f and f.small })
     end
+    if E.overlay then E.overlay(gg) end
     E.draw_status(gg)
   end
 
@@ -1799,17 +1828,19 @@ __mods['highlights'] = function()
 --                                (the passage with the title, source and link) or 'article' (and the text)
 --   sync                         optional: sending highlights to the service, { name, auto(),
 --                                send(it, done(remote_id) | done(nil, err)), delete(rid, done(err)),
---                                explain(err) -> text }; it.send_text, it.pos (which copy of the
---                                text in the article, from 0) go along
+--                                explain(err) -> text, resend (true: sending a highlight again
+--                                updates its note there, so a changed note is not deleted first) };
+--                                it.send_text, it.pos (which copy of the text, from 0) go along
 --
 -- Documents: HL.doc(dk, { text, title, site, pct = function(offset) -> 0..100, kind = 'article' |
--- 'comment', by = author }). Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
+-- 'comment' | 'ai', by = author }); an 'ai' document is an AI answer: its highlights go to
+-- MyClippings.txt but are kept only while the app runs (temp), never sent to the service. Rows on screen: { { ln = line, x = left, y = top }, ... }; a text
 -- line has s, f, h, dk and wo (the 1-based byte offset in its document's text of each
 -- space-separated word of s). Offsets a..b are 1-based and inclusive.
 --
 -- highlights.txt: one line per highlight, "dk \t a \t b \t epoch \t text \t rid \t pos \t note \t
 -- cend \t stamp" (text and note with \n, \t, \ escaped; rid: the service's id once sent, "p" while
--- it waits for the network, "r<id>" sent but its note changed since; pos: which copy of the text;
+-- it waits for the network, "~<id>" sent but its note changed since (older files: "r<digits>"); pos: which copy of the text;
 -- cend: the size of MyClippings.txt right after this highlight was written there; stamp: its
 -- "Added on" date). hl_delete.txt: service ids to delete, waiting for the network.
 --
@@ -1833,6 +1864,17 @@ function HL.json_str(s)
 end
 
 -- an error from the network, not from the service: worth trying again later
+-- a stored rid: the id of a sent highlight whose note changed since; the id of any sent one
+local function changed_id(rid)
+  rid = tostring(rid or '')
+  return rid:match('^~(.+)$') or rid:match('^r(%d+)$')
+end
+local function sent_id(rid)
+  rid = tostring(rid or '')
+  if rid == '' or rid == 'p' then return nil end
+  return changed_id(rid) or rid
+end
+
 local function net_error(err)
   err = tostring(err or '')
   return not (err:match('^HTTP') or err:match('^token') or err:match('^bad json') or err:match('rejected')
@@ -1869,8 +1911,8 @@ function HL.new(E)
   local function save_index()
     local out = {}
     for _, it in ipairs(load()) do
-      out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
-        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t')
+      if not it.temp then out[#out + 1] = table.concat({ it.dk, it.a, it.b, it.t or 0, esc(it.text), it.rid or '', it.pos or 0,
+        esc(it.note or ''), it.cend or '', ((it.stamp or ''):gsub('\t', ' ')) }, '\t') end
     end
     E.write(IDX, table.concat(out, '\n'))
   end
@@ -1992,6 +2034,9 @@ function HL.new(E)
     if d.kind == 'comment' then
       head = (d.title or '') .. ' (Hacker News comments)'
       where = 'on a comment by ' .. (d.by or 'someone')
+    elseif d.kind == 'ai' then
+      head = (d.title or '') .. ' (AI answer)'
+      where = 'on an AI answer'
     else
       head = (d.title or '') .. ((d.site or '') ~= '' and (' (' .. d.site .. ')') or '')
       where = 'at ' .. math.floor(tonumber(d.pct and d.pct(a)) or 0) .. '%'
@@ -2035,14 +2080,15 @@ function HL.new(E)
       if not at or at >= s then break end
       pos, from = pos + 1, at + 1
     end
-    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '' }
+    local it = { dk = dk, a = s, b = e, t = (E.now() or {}).epoch_sec or 0, text = raw, rid = '', pos = pos, note = '',
+                 temp = D.d.kind == 'ai' or nil }
     table.insert(load(), it)
     local written = clip(it, D.d)
     save_index()
     relocate(it.dk)
     if written then E.note('Highlighted')
     else E.note('Highlighted (MyClippings.txt could not be written)') end
-    if E.sync and E.sync.auto() then M.push(it) end
+    if E.sync and E.sync.auto() and not it.temp then M.push(it) end
     E.refresh()
     return 'saved'
   end
@@ -2053,9 +2099,9 @@ function HL.new(E)
   local remote_delete
   function M.push(it)
     local Y = E.sync
-    if not Y then return end
-    local old = tostring(it.rid or ''):match('^r(%d+)$')
-    if old then remote_delete(old) end           -- its note changed: the old one goes first
+    if not Y or it.temp then return end
+    local old = changed_id(it.rid)
+    if old and not Y.resend then remote_delete(old) end   -- its note changed: the old one goes first
     it.send_text, it.rid = clean(it.text), 'p'
     save_index()
     Y.send(it, function(rid, err)
@@ -2202,7 +2248,7 @@ function HL.new(E)
     for i, x in ipairs(list) do if x == it then table.remove(list, i); break end end
     save_index()
     relocate(it.dk)
-    local rid = tostring(it.rid or ''):match('^r?(%d+)$')
+    local rid = sent_id(it.rid)
     if E.sync and rid then remote_delete(rid) end
   end
 
@@ -2211,15 +2257,15 @@ function HL.new(E)
       remove(it); box = nil; E.note('Highlight removed') end } }
     local noted = (it.note or '') ~= ''
     btns[#btns + 1] = { label = noted and 'Edit note' or 'Add note', fn = function() box = nil; M.edit_note(it) end }
-    local Y = E.sync
+    local Y = not it.temp and E.sync
     if Y then
-      local done = it.rid ~= '' and it.rid ~= 'p' and not tostring(it.rid):match('^r')
+      local done = sent_id(it.rid) ~= nil and not changed_id(it.rid)
       btns[#btns + 1] = { label = (done and 'Sent to ' or 'Send to ') .. Y.name, fn = function()
         box = nil
         if not done then M.push(it) end
       end }
     end
-    if E.ai_on and E.ai_on() and E.ask_ai then
+    if E.ai_on and E.ai_on() and E.ask_ai and not it.temp then
       btns[#btns + 1] = { label = 'Ask AI: passage only', fn = function() box = nil; E.ask_ai(clean(it.text), 'passage') end }
       btns[#btns + 1] = { label = 'Ask AI: with the article', fn = function() box = nil; E.ask_ai(clean(it.text), 'article') end }
     end
@@ -2316,11 +2362,11 @@ function HL.new(E)
     if text ~= '' and D then
       if not clip_note(it, D.d) then E.note('Note kept (MyClippings.txt could not be written)') end
     end
-    if E.sync and tostring(it.rid or ''):match('^%d+$') then it.rid = 'r' .. it.rid end
+    if E.sync and sent_id(it.rid) and not changed_id(it.rid) then it.rid = '~' .. it.rid end
     save_index()
     relocate(it.dk)
     if text ~= '' then E.note('Note saved') else E.note('Note removed') end
-    if E.sync and E.sync.auto() and tostring(it.rid or ''):match('^r') then M.push(it) end
+    if E.sync and E.sync.auto() and not it.temp and changed_id(it.rid) then M.push(it) end
     E.refresh()
   end
 
@@ -2618,7 +2664,7 @@ local function load_cfg()
   if ok and type(s) == 'string' then
     for k, v in s:gmatch('(%w+)=([^\n]*)') do
       if k == 'full' then cfg.full = (v == '1')
-      elseif k == 'images' then cfg.images = (v == '1')
+      elseif k == 'images' then cfg.images, cfg.imgtap = (v == '1' or v == 'tap'), v == 'tap'
       elseif k == 'hlsync' then cfg.hlsync = v:match('^auto') and 'auto' or 'manual'
       elseif k == 'size' then cfg.size = (SIZES[v] or size_px(v)) and v or 'default'
       elseif k == 'screen' then cfg.screen = v:match('^landscape') and 'landscape' or 'portrait'
@@ -2628,7 +2674,7 @@ local function load_cfg()
 end
 
 local function save_cfg()
-  pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and '1' or '0') .. '\nscreen=' .. cfg.screen .. '\nhlsync=' .. cfg.hlsync .. A.cfg_lines(cfg)) end)
+  pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and (cfg.imgtap and 'tap' or '1') or '0') .. '\nscreen=' .. cfg.screen .. '\nhlsync=' .. cfg.hlsync .. A.cfg_lines(cfg)) end)
 end
 
 local function base_url()
@@ -3175,6 +3221,19 @@ end
 -- Articles kept for reading without Wi-Fi (tools/gamekit/offline.lua: the store, the Download
 -- newest N and Delete boxes, Archive / Star waiting for the network); OFF is this app's side.
 local OFF = {}
+-- in the offline articles (and an article or the AI questions opened from them) Wi-Fi is not
+-- kept up: the keep is let go once, unless a request is under way (a request keeps it itself)
+function OFF.offline_mode()
+  return list.kind == 'offline' and (screen == 'list' or screen == 'article' or screen == 'chat'
+    or screen == 'aimenu' or screen == 'aiask')
+end
+function OFF.wifi()
+  if not OFF.offline_mode() then keep_wifi(); return end
+  if wifi_kept_at ~= false and not net_active and #net_queue == 0 then
+    wifi_kept_at = false                             -- the next keep_wifi() calls the host again
+    pcall(function() ctx.net:keep_wifi(1) end)
+  end
+end
 -- highlights (tools/gamekit/highlights.lua): HL the module, HLX this app's side of it
 HL = require('highlights').new({
   read = cache_read, write = cache_write,
@@ -3182,7 +3241,7 @@ HL = require('highlights').new({
   now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
   measure = function(f, s) return measure_fk(font_of(f), s, f) end,
   note = note, refresh = refresh, fit = fit, dims = function() return W, H end,
-  has_next = function() return art.page < art.pages end,
+  has_next = function() if screen == 'chat' then return UI.has_next() end; return art.page < art.pages end,
   ai_on = function() return UI.on() end, ask_ai = function(p, mode) UI.open(p, mode) end,
   sync = {
     name = 'Instapaper',
@@ -3561,7 +3620,7 @@ load_page_images = function()
   if img_busy then return end
   for i = first, last do
     local ln = art.lines[i]
-    if ln and ln.img and not img_mem[ln.img] then
+    if ln and ln.img and not img_mem[ln.img] and FULL.may_load(ln.img) then
       local n, id = ln.img, art.id
       if img_bytes[n] then decode(n, img_bytes[n]); refresh(); return load_page_images() end
       img_busy = true
@@ -3591,7 +3650,8 @@ draw_image_line = function(gg, ln, y)
     gg:text(12, y + 6, '[image]', { font = F and F.small })
   else
     gg:rect(x, y + 6, ln.iw, ln.ih)
-    gg:text(x + 10, y + 16, 'image…', { font = F and F.small })
+    gg:text(x + 10, y + 16, fit(FULL.may_load(ln.img) and 'image…' or 'Tap to load the image', F and F.small, math.max(40, ln.iw - 20)),
+      { font = F and F.small })
   end
 end
 
@@ -3630,6 +3690,23 @@ function FULL.image_at(x, y)
 end
 
 function FULL.is_open() return FULL.view:is_open() end
+
+-- Settings → Images: on tap (and always in the offline articles, so no picture brings Wi-Fi up
+-- unasked) a picture loads only once tapped; automatic: as each page shows
+function FULL.tap_mode() return cfg.images and (cfg.imgtap or OFF.offline_mode()) end
+function FULL.may_load(n)
+  return not FULL.tap_mode() or img_bytes[n] ~= nil or (img_bytes.want or {})[n] == true
+end
+-- a tap on a picture not loaded yet (on tap): it loads; true when the tap was that
+function FULL.tap(x, y)
+  if not FULL.tap_mode() then return false end
+  local ln = FULL.image_at(x, y)
+  if not ln or img_mem[ln.img] or FULL.may_load(ln.img) then return false end
+  img_bytes.want = img_bytes.want or {}
+  img_bytes.want[ln.img] = true
+  load_page_images()
+  return true
+end
 
 function FULL.open(x, y)
   local ln, k, total = FULL.image_at(x, y)
@@ -3990,7 +4067,7 @@ local function draw_settings(gg)
     gg:text(x, y, fit(s[2], F and F.small, w), { font = F and F.small })
     gg:rect(x, y + 24, w, 48)
     local v = s[1] == 'full' and (cfg.full and 'on' or 'off') or cfg[s[1]]
-    if s[1] == 'images' then v = cfg.images and 'on' or 'off' end
+    if s[1] == 'images' then v = not cfg.images and 'off' or cfg.imgtap and 'on tap' or 'automatic' end
     if s[1] == 'hlsync' then v = cfg.hlsync == 'auto' and 'automatic' or 'manual' end
     if s[1] == 'size' then v = (size_px(cfg.size) and (cfg.size .. ' px') or cfg.size) .. '   (tap to change)' end
     if s[1] == 'screen' then v = cfg.screen .. '   (tap to change)' end
@@ -4028,6 +4105,7 @@ UI = require('aiui').new({
   draw_status = draw_status, busy = busy, status = function() return status end,
   dims = function() return W, H, TOP end,
   get_screen = function() return screen end, set_screen = function(v) screen = v end,
+  hl = function() return HL end, mark = function(gg, ln, y) HLX.mark(gg, ln, y) end, overlay = function(gg) HLX.overlay(gg) end,
   article = function()
     if not art.data or #art.lines == 0 then return nil end
     local d = art.data
@@ -4058,7 +4136,10 @@ local function edit_setting(i)
   end
   clear_armed = false
   if s[1] == 'full' then cfg.full = not cfg.full; save_cfg(); return end
-  if s[1] == 'images' then cfg.images = not cfg.images; save_cfg(); return end
+  if s[1] == 'images' then   -- off, on tap, automatic
+    if not cfg.images then cfg.images, cfg.imgtap = true, true elseif cfg.imgtap then cfg.imgtap = false else cfg.images = false end
+    save_cfg(); return
+  end
   if s[1] == 'hlsync' then cfg.hlsync = cfg.hlsync == 'auto' and 'manual' or 'auto'; save_cfg(); return end
   if s[1] == 'screen' then
     cfg.screen = cfg.screen == 'landscape' and 'portrait' or 'landscape'
@@ -4094,6 +4175,7 @@ end
 
 -- the text lines on the page shown, where they are drawn (as draw_article lays them out)
 function HLX.rows()
+  if screen == 'chat' then return UI.rows() end   -- an AI answer
   local rows, y = {}, TOP + 4
   local first = art.starts and art.starts[art.page] or 1
   local last = (art.starts and art.starts[art.page + 1]) and (art.starts[art.page + 1] - 1) or #art.lines
@@ -4133,7 +4215,7 @@ end
 -- a long press on a word starts a highlight (on a highlight: its box), the drag extends it, the
 -- lift ends it or goes on to the next page; while it goes on, a tap or drag there ends it
 function HLX.after(r)
-  if r == 'continue' then page_article(1); HL.next_page(HLX.rows()) end
+  if r == 'continue' then if screen == 'chat' then UI.page(1) else page_article(1) end; HL.next_page(HLX.rows()) end
 end
 function HLX.pointer(ev)
   local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
@@ -4233,6 +4315,7 @@ local function tap(x, y)
         return
       end
     end
+    if FULL.tap(x, y) then return end              -- Images: on tap
     if x < W / 3 then page_article(-1) else page_article(1) end
   end
 end
@@ -4410,12 +4493,12 @@ function on_input(c, ev)
   if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not preview and not OF.active() and not (multi() and acct) then
     return false
   end
-  keep_wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s)
+  OFF.wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s); not in the offline articles
   local ok, e = pcall(function()
     sync_screen()
     if type(ev) ~= 'table' then return end
     if ev.type == 'pointer' then
-      if screen == 'article' and not FULL.is_open() and HLX.pointer(ev) then return end
+      if ((screen == 'article' and not FULL.is_open()) or screen == 'chat') and HLX.pointer(ev) then return end
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
         local px, py = ev.x or 0, ev.y or 0
@@ -4465,15 +4548,15 @@ function on_input(c, ev)
       end
     elseif ev.type == 'key' and key_accepted(ev) then
       local k = ev.key
-      if screen == 'article' and HL.editing() then
+      if (screen == 'article' or screen == 'chat') and HL.editing() then
         if k == 'back' then HL.note_back() end
         return
       end
-      if screen == 'article' and HL.box() then
+      if (screen == 'article' or screen == 'chat') and HL.box() then
         if k == 'back' then HL.box_back() end
         return
       end
-      if screen == 'article' and HL.going() then   -- a key ends it at the end of the page before
+      if (screen == 'article' or screen == 'chat') and HL.going() then   -- a key ends it at the end of the page before
         HL.finish()
         if k == 'back' then return end
       end

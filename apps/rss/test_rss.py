@@ -421,8 +421,10 @@ IMAGES_ROW = 56 + 20 + 4 * 96 + 24 + 10
 key('back')
 tap(100, 100 + 5 * 70 + 10)                            # Settings
 assert 'off' in texts()
+tap(100, IMAGES_ROW)                                   # off -> on tap -> automatic
+assert g.store['config.txt'].endswith('images=tap\nscreen=portrait') and 'on tap' in texts(), g.store['config.txt']
 tap(100, IMAGES_ROW)
-assert g.store['config.txt'].endswith('images=1\nscreen=portrait'), g.store['config.txt']
+assert g.store['config.txt'].endswith('images=1\nscreen=portrait') and 'automatic' in texts(), g.store['config.txt']
 tap(100, 20)
 tap(100, 100 + 10); g.flush()                          # Unread
 n_req = len(requests)

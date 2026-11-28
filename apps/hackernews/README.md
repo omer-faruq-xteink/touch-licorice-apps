@@ -29,7 +29,8 @@ It is **off by default**, and while it is off nothing of it shows anywhere. See
 - **A story** opens with its title, points, author and age, then its text (Ask HN), or the
   linked article as text through your [rss-opds](https://github.com/omer-faruq-xteink/rss-opds)
   Worker, the one the RSS app uses, with its pictures where they are in the text (Settings:
-  Pictures in articles, on by default). Every linked story ends with its address as a QR code,
+  Pictures in articles: **automatic** by default, **on tap** (a tap on a picture's frame loads it)
+  or **off**). Every linked story ends with its address as a QR code,
   to open on a phone.
 - A **long press on a picture** shows it on the whole screen, asked again from the resizer at the
   screen's size so the lettering of a screenshot stays sharp; a wide one comes turned a quarter
@@ -82,6 +83,10 @@ Mark passages while reading; they stay with a story or a comment and are collect
   reading apps (Instapaper, wallabag, Readwise, RSS, Hacker News) in a Kindle's layout, newest
   last; an archive: removing a highlight in the app leaves it there. Read and export it
   (Markdown, CSV, Excel, JSON) with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+- **In AI answers** too: the same long press, drag and lift in an answer marks a passage and
+  writes it to MyClippings.txt ("Article title (AI answer)", "Your Highlight on an AI answer"),
+  with a note if you add one. It stays underlined while the app runs; answers are not kept, so
+  neither is the underline. It is never sent to a service.
 
 ## AI questions (optional)
 

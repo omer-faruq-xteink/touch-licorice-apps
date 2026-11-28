@@ -8,6 +8,8 @@
 --   font(name) (optional: the font of a wrapped line's name, when style() gives pixel sizes),
 --   bar(gg, labels), bar_hit(x, n), cell(i, y0, row_h, h), fit(s, font, w), short(s, n),
 --   draw_status(gg), busy(), status() (the status line's text), dims() (W, H, TOP),
+--   hl() (optional: the highlights module; AI answers can then be highlighted), mark(gg, ln, y),
+--   overlay(gg) (the app's highlight marks, box and note screen),
 --   get_screen(), set_screen(s), article() ({ id, title, feed, date, url, text } of the article
 --   open, or nil while it loads), folder (e.g. 'AppFiles/rss'), what (e.g. 'an article').
 --
@@ -23,6 +25,7 @@ function U.new(E)
   local cfg = E.cfg
   local chat = { id = nil, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }
   local SCREENS = { chat = true, aimenu = true, aiset = true, aiprov = true, aibtns = true, aiask = true }
+  local answers = 0                                -- AI answers so far: each a document of the highlights
   local asking = nil                               -- your question being typed: { title, back, rect, ed }
   local web = false                                -- the web search switch: off for each new article
   local function dec(s) return ctx.json:decode(s) end
@@ -39,14 +42,18 @@ function U.new(E)
   function M.chat() return chat end
 
   -- an answer's text: headings, list items and paragraphs as in an article
-  local function text_lines(out, text, S, W)
-    for raw in (text .. '\n\n'):gmatch('(.-)\n\n') do
+  -- dk (optional): the answer as a document of the highlights; its lines then carry the offset
+  -- of each word in text
+  local function text_lines(out, text, S, W, dk)
+    for at, raw in (text .. '\n\n'):gmatch('()(.-)\n\n') do
+      local lead = #raw:match('^\n*')
       local para = raw:gsub('^\n+', ''):gsub('\n+$', '')
       if para ~= '' then
-        for line in (para .. '\n'):gmatch('([^\n]*)\n') do
-          if line:sub(1, 2) == '# ' then E.wrap(out, line:sub(3), S.head, W - 24, 0)
-          elseif line:sub(1, 4) == '• ' then E.wrap(out, line, S.body, W - 40, 16)
-          elseif line ~= '' then E.wrap(out, line, S.body, W - 24, 0) end
+        for lat, line in (para .. '\n'):gmatch('()([^\n]*)\n') do
+          local b = dk and (at + lead + lat - 1)
+          if line:sub(1, 2) == '# ' then E.wrap(out, line:sub(3), S.head, W - 24, 0, b and b + 2, dk)
+          elseif line:sub(1, 4) == '• ' then E.wrap(out, line, S.body, W - 40, 16, b, dk)
+          elseif line ~= '' then E.wrap(out, line, S.body, W - 24, 0, b, dk) end
         end
         out[#out + 1] = { s = '', f = 'small', h = 10, x = 0 }
       end
@@ -64,7 +71,10 @@ function U.new(E)
         E.wrap(out, '» ' .. (m.label or m.text), S.meta, W - 48, 24)
         out[#out + 1] = { s = '', f = 'small', h = 12, x = 0 }
       else
-        text_lines(out, A.plain(m.text), S, W)
+        local HLM, text = E.hl and E.hl(), A.plain(m.text)
+        if HLM and not m.dk then answers = answers + 1; m.dk = 'ai' .. answers end
+        if HLM then HLM.doc(m.dk, { text = text, title = (E.article() or {}).title or '', kind = 'ai' }) end
+        text_lines(out, text, S, W, HLM and m.dk)
         out[#out + 1] = { s = '', f = 'small', h = 6, x = 0, rule = true }
         out[#out + 1] = { s = '', f = 'small', h = 10, x = 0 }
       end
@@ -91,6 +101,21 @@ function U.new(E)
     end
     chat.page = math.max(1, math.min(chat.page, chat.pages))
   end
+  -- the text lines on the conversation's page shown, where draw_chat puts them (highlights)
+  function M.rows()
+    local _, _, TOP = E.dims()
+    local rows, y = {}, TOP + 4
+    local first = chat.starts[chat.page] or 1
+    local last = chat.starts[chat.page + 1] and (chat.starts[chat.page + 1] - 1) or #chat.lines
+    for i = first, last do
+      local ln = chat.lines[i]
+      if not ln then break end
+      if ln.wo then rows[#rows + 1] = { ln = ln, x = 12 + ln.x, y = y } end
+      y = y + ln.h
+    end
+    return rows
+  end
+  function M.has_next() return chat.page < chat.pages end
   -- the screen turned: the conversation laid out again
   function M.relayout() if #chat.lines > 0 then M.layout(false) end end
 
@@ -465,12 +490,16 @@ function U.new(E)
       local ln = chat.lines[i]
       if not ln then break end
       if ln.rule then gg:line(12, y + 2, W - 12, y + 2)
-      elseif ln.s ~= '' then gg:text(12 + ln.x, y, ln.s, { font = E.font and E.font(ln.f) or (f and f[ln.f]) }) end
+      elseif ln.s ~= '' then
+        gg:text(12 + ln.x, y, ln.s, { font = E.font and E.font(ln.f) or (f and f[ln.f]) })
+        if ln.wo and E.mark then E.mark(gg, ln, y) end
+      end
       y = y + ln.h
     end
     if chat.pages > 1 and (E.status() or '') == '' and not E.busy() then
       gg:text(W - 70, H - 26, chat.page .. '/' .. chat.pages, { font = f and f.small })
     end
+    if E.overlay then E.overlay(gg) end
     E.draw_status(gg)
   end
 
