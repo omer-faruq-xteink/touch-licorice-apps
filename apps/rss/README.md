@@ -116,8 +116,40 @@ or with an older Worker, the app looks exactly as before. Nothing to set in the 
   Reload tries again) rather than showing an empty list.
 - Everything fetched is cached in the app's storage (lists, feed list, article texts), so lists
   and already-opened articles work offline, marked "(offline)". The 100 most recently opened
-  articles stay; older copies are removed. **Articles saved offline** in Settings shows how many
-  there are; tap it twice to delete them all (lists and settings stay).
+  articles stay; older copies are removed. **Recently opened copies** in Settings shows how many
+  there are; tap it twice to delete them all (lists, settings and offline articles stay). To read
+  without Wi-Fi on purpose, see [Offline reading](#offline-reading).
+
+
+## Offline reading
+
+For reading where there is no Wi-Fi: download articles beforehand, from feeds at any level.
+
+- **Offline (N)** among the sources (before Settings) opens the Offline menu:
+  - **Articles (N)**: the downloaded articles, newest kept first, each with its feed and how far
+    you read (`40%`); they open without a connection, at the page you left.
+  - **Choose feeds (k chosen)**: a tree to tick. Each CommaFeed account holds **Unread (whole
+    account)**, **Starred**, and its **Categories**, **Feeds** and **Tags** (asked from the
+    Worker when opened); each collection holds **Whole collection**, its folders and its feeds.
+    The box at the left of a row ticks it; the rest of a folder's row opens it. A ticked folder
+    or collection means every feed in it, also ones added later. The choice is kept.
+  - **Each: 5 / 10 / 20**: how many of the newest articles of each feed (a ticked folder or
+    collection: of each feed in it). A ticked CommaFeed category takes them from each of its feeds
+    too with an updated rss-opds Worker; with an older one, from the category as one list. Unread,
+    Starred and a tag are one list each.
+  - **Only unread: on / off**: on, only articles not read yet (Starred and tags always whole).
+  - **Download now**: the articles not kept yet, one by one, with **Stop**. A dropped connection
+    is tried once more, then that article is skipped; one the Worker cannot give is skipped; a
+    rejected login, too many requests or a full list (200) stops it and says why.
+- **Offline** in an article's long-press preview keeps that one (then **Remove offline**).
+- What is saved: a CommaFeed article as the Worker gives it (full text when Full text is on); an
+  article of a feed on the reader as it would open (the full text through the Worker when Full
+  text is on, else the feed's own text, else its summary). Text only. Downloading marks nothing
+  read; opening does: on the reader at once, in CommaFeed then or, without a connection, at the
+  next start.
+- A long press on **Offline (N)** or **Articles (N)** offers **Delete read** (read to the last
+  page) and **Delete all**, each after a second tap. Kept articles stay until then (or **Remove
+  offline**); up to 200.
 
 ## AI questions (optional)
 

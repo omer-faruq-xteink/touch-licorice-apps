@@ -64,7 +64,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Sokoban** | 385 levels in five classic packs, undo, pack list, position kept per pack; add your own packs |
 | **Merchant** | a turn-based trading game in four settings (caravan, star trader, clipper, antiques); seven languages |
 | **Notes** | freehand drawing, typed text and QR codes on eight pages; one page becomes the lock screen (an ID card with a contact QR), with clock and battery |
-| **RSS** | RSS and Atom feeds as text over Wi-Fi: fetched on the reader with no account, or your CommaFeed articles through the [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker; offline cache; portrait or landscape; optional AI questions about an article (off by default, your own key); needs firmware 2.18 |
+| **RSS** | RSS and Atom feeds as text over Wi-Fi: fetched on the reader with no account, or your CommaFeed articles through the [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker; offline cache and offline articles from the feeds you choose; portrait or landscape; optional AI questions about an article (off by default, your own key); needs firmware 2.18 |
 | **Instapaper** | your Instapaper articles as text, straight from Instapaper with an access token; progress kept in sync, archive and star; offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
 | **wallabag** | your wallabag articles as text, from your own server or a hosted one; archive, star, tags, offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
 | **Readwise** | your Readwise Reader documents and feed as text, straight from Reader; archive, Later and tags straight to Reader; offline articles to read without Wi-Fi; optional AI questions about an article (off by default, your own key); portrait or landscape; needs firmware 2.18 |
@@ -372,7 +372,8 @@ OPML files copied into `AppFiles/rss/` become collections. Or your [CommaFeed](h
 account: **Unread**, **Starred**, **All**, by **Feed** and by **Tag**. Articles open inside the app, laid out with the system fonts (headings, quotes,
 lists), optionally as full text extracted by the Worker; opening one marks it read. The long-press preview
 stars an article, marks it unread and edits its tags. Lists and read
-articles are cached for offline use. CommaFeed, and full text for feeds on the reader, need the free
+articles are cached for offline use, and the **Offline** menu downloads the newest articles of the
+feeds, folders, collections, categories or tags you tick, to read without Wi-Fi. CommaFeed, and full text for feeds on the reader, need the free
 [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Cloudflare Worker: the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/) walks through it and works out what to enter in the
 app's Settings. [More](apps/rss/README.md)
 

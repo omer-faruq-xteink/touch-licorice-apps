@@ -9,6 +9,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 - **Ink Sky 1.1.1: Sky Tonight has a new name.** It was called Sky Tonight, the name of another stargazing app; it is now Ink Sky, an update over the old one as ever, with your place and settings kept. The swordfish (Dorado) is Schwertfisch in German, and the bright star of the Indian (Indus) is Alpha Indi, its old name The Persian in brackets. Suggested by the Xteink team.
 - **Delve 1.0.2: a damaged save no longer opens a broken run.** A run.txt that does not read (cut short, edited by hand) is dropped on Continue, with a note, instead of opening a depth 0 game with no life; New run starts as ever. How to play says that today's dungeon follows the reader's own date, so it changes at midnight local time. Suggested by the Xteink team.
 - **Instapaper 1.5.0, wallabag 1.6.0 and Readwise 1.5.0: offline articles.** **Offline** in an article's long-press preview keeps it on the card, and a long press on a list (Instapaper: Unread, Starred, a folder; wallabag: Unread, Starred, a tag; Readwise: Inbox, Later, Shortlist, Feed, a tag) offers **Download newest 5 / 10 / 20**. **Offline articles (N)** in the menu reads them without Wi-Fi, at the page you left (Instapaper also sends the progress when the reader is online again); a long press there offers **Delete read** and **Delete all**. Archive and Star (Readwise: Archive, Later, Inbox) without a connection are done at once and sent at the next start. A dropped connection is tried once more, then that article is skipped, as is one the service cannot give (Instapaper's "parsed content unavailable"); Readwise waits a minute when Reader says too many requests. Up to 200 articles, text only.
+- **RSS 1.6.0: offline reading from the feeds you choose.** **Offline (N)** among the sources opens an Offline menu: **Choose feeds** is a tree to tick at any level (a CommaFeed account's Unread, Starred, categories, feeds and tags; a collection, its folders and feeds), **Each: 5 / 10 / 20** and **Only unread** set how many, and **Download now** saves the newest articles of each chosen feed, with Stop. **Articles (N)** reads them without Wi-Fi, at the page you left; read marks reach CommaFeed when the reader is online again. **Offline** in the long-press preview keeps one article; a long press on Offline offers **Delete read** and **Delete all**. With an updated rss-opds Worker a ticked category downloads from each of its feeds. Up to 200 articles, text only.
 
 ## Thanks
 
@@ -23,6 +24,7 @@ Idea to select a map pack by [@Dtrieb](https://github.com/Dtrieb).
 | `instapaper.xtapp` | Instapaper 1.5.0 |
 | `offlinemap.xtapp` | Offline Map 1.1.1 |
 | `readwise.xtapp` | Readwise 1.5.0 |
+| `rss.xtapp` | RSS 1.6.0 |
 | `skytonight.xtapp` | Ink Sky 1.1.1 (was Sky Tonight) |
 | `wallabag.xtapp` | wallabag 1.6.0 |
 | all other packages | unchanged since v0.26.0 |

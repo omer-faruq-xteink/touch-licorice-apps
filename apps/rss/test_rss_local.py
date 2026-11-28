@@ -294,7 +294,7 @@ answer_input('https://opml.example/list.opml')
 assert 'Work.opml' in dict(g.files.items()), list(g.files.keys())
 key('back'); key('back')                            # Add -> My feeds -> the sources
 t = texts()
-assert t[2:5] == ['My feeds', 'Work', 'Settings'], t
+assert t[2:6] == ['My feeds', 'Work', 'Offline (0)', 'Settings'], t
 tap_label('Work')
 tap_label('Teams/  (1 feed)')
 assert texts()[3] == 'Work / Teams', texts()
@@ -342,7 +342,7 @@ answer_input('w.example.dev')
 tap(100, 20)                                       # Back
 g.flush()
 t = texts()
-assert t[2:6] == ['CommaFeed', 'My feeds', 'Work', 'Settings'], t
+assert t[2:7] == ['CommaFeed', 'My feeds', 'Work', 'Offline (0)', 'Settings'], t
 tap_label('My feeds')
 tap_prefix('Site News')
 g.flush()

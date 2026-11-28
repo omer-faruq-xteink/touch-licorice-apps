@@ -12,17 +12,18 @@ local F = require('feeds')
 local Lib = require('library')
 local A = require('ai')
 local SITE = 'https://omer-faruq-xteink.github.io/touch-licorice-apps/'
-local GUIDE = SITE .. 'tools/worker/?for=rss-local'
-local CATALOG = SITE .. 'rss/catalog.json'
+-- constants kept in one table (the main chunk is near Lua's 200-locals limit)
+local K = { GUIDE = SITE .. 'tools/worker/?for=rss-local', CATALOG = SITE .. 'rss/catalog.json',
+            QR_PX = 200,                 -- the source QR code at the end of an article, at most this wide
+            LIST_MAX_ITEMS = 240,        -- list rows kept in memory as pages are appended
+            WIFI_KEEP_MS = 5 * 60 * 1000, KEY_GAP_MS = 250 }
 
 -- Portrait (480 x 800) or landscape (800 x 480), chosen in Settings (the manifest asks for API 2.18):
 -- the layout follows ctx.screen's size, a list page holds the rows that fit (12 or 6) and asks
 -- the Worker for that many, the menu and Settings take two columns, and after turning, the
 -- article and the preview are laid out again at the same place.
 local W, H, TOP = 480, 800, 56
-local QR_PX = 200             -- the source QR code at the end of an article, at most this wide
 local LIST_N = 12             -- list rows a page: the rows that fit (sync_screen)
-local LIST_MAX_ITEMS = 240    -- list rows kept in memory as pages are appended
 local TEXT_MAX = 20000
 
 local G, ERR = nil, nil
@@ -38,13 +39,12 @@ end
 -- within 10 s, keep_wifi(300000) kept it up). The app once passed 120 meaning seconds, so with
 -- Wi-Fi off in the settings every request paid ~7 s for Wi-Fi to come up again. Now: kept up for
 -- 5 minutes from the last tap or request while the app is open, released when it is left.
-local WIFI_KEEP_MS = 5 * 60 * 1000
 local wifi_kept_at = nil
 local function keep_wifi(force)
   local t = now_ms()
   if not force and t and wifi_kept_at and t - wifi_kept_at < 30000 then return end
   wifi_kept_at = t
-  pcall(function() ctx.net:keep_wifi(WIFI_KEEP_MS) end)
+  pcall(function() ctx.net:keep_wifi(K.WIFI_KEEP_MS) end)
 end
 
 -- Network queue. The host appears to carry one request at a time: a second one started while
@@ -201,6 +201,7 @@ local tags = { items = {}, top = 1 }
 local function names() return screen == 'tags' and tags or feeds end
 local function on_names() return screen == 'feeds' or screen == 'tags' end
 -- article screen
+local OF, OFR = nil, {}       -- offline articles (tools/gamekit/offline.lua) and the RSS side of them
 local art = { id = nil, title = '', feed = '', date = '', lines = {}, starts = { 1 }, page = 1, pages = 1, cached = false }
 local measure_cache = {}
 
@@ -222,7 +223,6 @@ local function refresh() pcall(function() ctx:invalidate() end) end
 -- A side button arrives as more than one key event on API 2.9 (press and release, or a repeat),
 -- which turned one press into two pages. Ignore release events and the same key again within
 -- KEY_GAP_MS, whatever the host calls its fields.
-local KEY_GAP_MS = 250
 local last_key, last_key_ms = nil, nil
 local function key_accepted(ev)
   local ph = ev.phase or ev.action or ev.state
@@ -232,7 +232,7 @@ local function key_accepted(ev)
     local ok, m = pcall(function() return ctx.clock:millis() end)
     now = ok and tonumber(m) or nil
   end
-  if now and last_key == ev.key and last_key_ms and now - last_key_ms >= 0 and now - last_key_ms < KEY_GAP_MS then return false end
+  if now and last_key == ev.key and last_key_ms and now - last_key_ms >= 0 and now - last_key_ms < K.KEY_GAP_MS then return false end
   last_key, last_key_ms = ev.key, now
   return true
 end
@@ -484,7 +484,7 @@ local function layout_article(data)
     local addr = wrap_address(url:gsub('^https?://', ''):gsub('^www%.', ''), W - 24, 3)
     gap(6)
     out[#out + 1] = { s = '', f = 'small', h = 6, x = 0, rule = true }
-    out[#out + 1] = { s = '', f = 'small', h = 30 + QR_PX + 12 + #addr * 22, x = 0, source = url, addr = addr }
+    out[#out + 1] = { s = '', f = 'small', h = 30 + K.QR_PX + 12 + #addr * 22, x = 0, source = url, addr = addr }
   end
   -- paginate by height
   art.lines = out
@@ -549,7 +549,7 @@ local function apply_page(page, data, append, raw)
     list.items, list.top = items, 1
   end
   -- keep the heap in check on very long sessions: drop the oldest rows, keep the view in place
-  local extra = #list.items - LIST_MAX_ITEMS
+  local extra = #list.items - K.LIST_MAX_ITEMS
   if extra > 0 then
     for _ = 1, extra do table.remove(list.items, 1) end
     list.top = math.max(1, list.top - extra)
@@ -563,7 +563,9 @@ local function fetch_page(page, append, after, retried)
   local path = '/api/list?kind=' .. list.kind .. '&page=' .. page .. '&n=' .. (list.n or LIST_N)
   if list.id then path = path .. '&id=' .. urlenc(list.id) end
   if not append then list.err = nil end
+  local kind, lid = list.kind, list.id
   request(path, function(data, err, raw)
+    if list.kind ~= kind or list.id ~= lid then return end   -- left for another list meanwhile
     local ok = false
     if not data and not retried then          -- a hiccup (Wi-Fi waking up, a slow server): once more
       fetch_page(page, append, after, true)
@@ -634,7 +636,7 @@ local function show_local_rows(keep_top)
   local off = tz()
   local kept = {}
   for i, r in ipairs(rows) do
-    if i > LIST_MAX_ITEMS then break end
+    if i > K.LIST_MAX_ITEMS then break end
     r.date = F.format_date(r.d, off)
     kept[#kept + 1] = r
   end
@@ -680,6 +682,8 @@ end
 local open_local_article      -- feeds on the reader: below
 
 local function open_article(item)
+  art.off = nil
+  if item.off then OFR.open(item); return end
   if item['local'] then open_local_article(item); return end
   art.id, art.title, art.feed, art.date = tostring(item.id), item.title or '', item.feed or '', item.date or ''
   art.lines, art.starts, art.page, art.pages, art.cached = {}, { 1 }, 1, 1, false
@@ -697,7 +701,9 @@ local function open_article(item)
       return
     end
   end
+  local id = art.id
   request('/api/article/' .. art.id .. '?max=' .. TEXT_MAX .. '&mark=1' .. (cfg.images and '&images=1' or ''), function(data, err, raw)
+    if art.id ~= id then return end                 -- another article was opened meanwhile
     if data then
       layout_article(data); note('')
       load_page_images()
@@ -772,6 +778,194 @@ open_local_article = function(item)
   else
     show(summary .. '\n\nOnly a summary is in this feed.' .. (worker and ' Full text in Settings fetches the whole article through your Worker.' or ''))
   end
+end
+
+------------------------------------------------------------------ offline articles
+-- Articles kept on the card to read without Wi-Fi (tools/gamekit/offline.lua holds them, the
+-- boxes and the queue): CommaFeed ones as c<account>_<id>, feeds on the reader as l<hash of feed
+-- and item>. Each keeps where it came from (src, acct, item_id, feed_url) in the module's index.
+OFR.names = {}               -- feed address -> its name in a collection, for downloaded rows
+
+-- a request in account a (the URL is made at once, so the current account is set back at once)
+function OFR.req(a, path, cb, label)
+  local saved = acct
+  if multi() and a then acct = a end
+  request(path, cb, label)
+  acct = saved
+end
+
+function OFR.decode(raw)
+  if not raw then return nil end
+  local ok, d = pcall(function() return ctx.json:decode(raw) end)
+  return (ok and type(d) == 'table') and d or nil
+end
+
+-- a list row as the module keeps it
+function OFR.wrap(it, src, a)
+  if src == 'local' then
+    return { id = 'l' .. F.hash(it.feed_url .. '|' .. it.id), item_id = it.id, src = 'local', feed_url = it.feed_url,
+      title = it.title, feed = it.feed, day = it.date or '', url = it.url, excerpt = it.excerpt,
+      has_text = it.has_text, via_worker = it.via_worker }
+  end
+  return { id = 'c' .. a .. '_' .. tostring(it.id), item_id = tostring(it.id), src = 'cf', acct = a,
+    title = it.title, feed = it.feed, day = it.date or '', url = it.url, excerpt = it.excerpt }
+end
+function OFR.of_row(it)
+  if it.off then return it end
+  if it['local'] then return OFR.wrap(it, 'local') end
+  return OFR.wrap(it, 'cf', acct or '1')
+end
+
+-- the text open_local_article would show, as an article: the full text through the Worker when
+-- that is how the article is read, else the feed's own text, else the summary; done(a) or done(nil, err)
+function OFR.local_text(w, done)
+  local html = w.has_text and not w.via_worker and Lib.content({ feed_url = w.feed_url, id = w.item_id }) or nil
+  local function art_of(text, source) return { title = w.title, feed = w.feed, date = w.day, url = w.url, text = text, source = source } end
+  local summary = ((w.excerpt or '') ~= '' and w.excerpt or '(no summary in the feed)') .. '\n\nOnly a summary is in this feed.'
+  if base_url() and w.url and (cfg.full or w.via_worker) then
+    local path = cfg.full and ('/api/read?max=' .. TEXT_MAX .. '&url=' .. urlenc(w.url))
+      or ('/api/feed?url=' .. urlenc(w.feed_url) .. '&id=' .. urlenc(w.item_id) .. '&max=' .. TEXT_MAX)
+    request(path, function(d, err)
+      if d and type(d.text) == 'string' and d.text ~= '' then done(art_of(d.text, d.source))
+      elseif html then done(art_of(F.html_to_text(html, TEXT_MAX, nil, w.url)))
+      elseif err and OF.net_error(err) then done(nil, err)
+      else done(art_of(summary)) end
+    end, 'saving offline')
+    return
+  end
+  done(art_of(html and F.html_to_text(html, TEXT_MAX, nil, w.url) or summary))
+end
+
+-- the newest n of a feed on the reader, fetched first (when due); a feed that cannot be loaded
+-- still gives what it had
+function OFR.local_list(url, n, unread, done)
+  Lib.refresh({ feeds = { { url = url } } }, false, nil, function()
+    local r = Lib.feed(url)
+    local out, name = {}, OFR.names[url] or r.title or url
+    for _, it in ipairs(r.items) do
+      if #out >= n then break end
+      if not (unread and it.r) then
+        out[#out + 1] = OFR.wrap({ id = it.id, feed_url = url, title = it.t, feed = name, date = F.format_date(it.d, tz()),
+          url = it.l, excerpt = it.x, has_text = it.c, via_worker = it.w }, 'local')
+      end
+    end
+    if #out == 0 and r.error then done(nil, tostring(r.error)) else done(out) end
+  end)
+end
+
+OF = require('offline').new({
+  read = cache_read, write = cache_write, remove = cache_remove, pre = function() return '' end,
+  encode = function(a) local ok, s = pcall(function() return ctx.json:encode(a) end); return ok and s or '' end,
+  decode = OFR.decode,
+  row_meta = function(it)
+    it.read = (it.progress or 0) >= 0.95             -- the list's "*": not read to the end yet
+    local pct = math.floor((it.progress or 0) * 100 + 0.5)
+    return (it.day or '') .. (pct > 0 and ('  ' .. pct .. '%') or '')
+  end,
+  copy = function(w)                                   -- a recently opened copy (text only)
+    if w.src ~= 'cf' then return nil end
+    local a = OFR.decode(cache_read(((w.acct or '1') ~= '1' and ('x' .. w.acct .. '_') or '') .. 'a' .. w.item_id .. '.txt'))
+    if a then a.images, a.accounts = nil, nil end
+    return a
+  end,
+  fetch = function(w, done)
+    if w.src == 'local' then OFR.local_text(w, done); return end
+    OFR.req(w.acct, '/api/article/' .. urlenc(w.item_id) .. '?max=' .. TEXT_MAX, function(d, err)
+      if not d then done(nil, err); return end
+      d.images, d.accounts = nil, nil
+      done(d)
+    end, 'saving offline')
+  end,
+  list = function(kind, id, n, done)                   -- kind: 'local' (id: the feed) or 'cf|<account>|<list kind>'
+    local unread = OFR.prefs().unread
+    if kind == 'local' then OFR.local_list(id, n, unread, done); return end
+    local a, k = kind:match('^cf|([^|]*)|(%w+)$')
+    local p = '/api/list?kind=' .. k .. '&page=1&n=' .. n .. (id and ('&id=' .. urlenc(id)) or '')
+    if not unread and (k == 'category' or k == 'feed') then p = p .. '&read=all' end
+    OFR.req(a, p, function(d, err)
+      if not d then done(nil, err); return end
+      local out = {}
+      for _, it in ipairs(d.items or {}) do out[#out + 1] = OFR.wrap(it, 'cf', a) end
+      done(out)
+    end, 'asking for the list')
+  end,
+  send = function(act, id, done)                       -- 'read' of a CommaFeed article
+    local a, item = tostring(id):match('^c([^_]+)_(.+)$')
+    if act ~= 'read' or not a then done(); return end
+    OFR.req(a, '/api/mark/' .. urlenc(item) .. '?read=1', function(_, err) done(err) end, 'marking read')
+  end,
+  extra_out = function(it)
+    local function esc(v) return (tostring(v or ''):gsub('[|%%]', function(c) return string.format('%%%02X', c:byte()) end)) end
+    return table.concat({ it.src or '', esc(it.acct), esc(it.item_id), it.has_text and '1' or '', it.via_worker and '1' or '', esc(it.feed_url) }, '|')
+  end,
+  extra_in = function(it, s)
+    local f = {}
+    for v in (s .. '|'):gmatch('([^|]*)|') do f[#f + 1] = (v:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)) end
+    it.src, it.acct, it.item_id = f[1] or '', (f[2] or '') ~= '' and f[2] or nil, f[3] or it.id
+    it.has_text, it.via_worker, it.feed_url = f[4] == '1', f[5] == '1', (f[6] or '') ~= '' and f[6] or nil
+    it.off = true
+  end,
+  note = note, refresh = refresh, short = short, wide = wide, fit = fit, dims = function() return W, H end,
+})
+
+-- an offline article: from the card, where it was left; it is marked read where it came from
+-- (CommaFeed: now, or when the network is back)
+function OFR.open(it)
+  local a = OF.article(it.id)
+  if not a then note('the offline copy is missing'); return end
+  art.id, art.title, art.feed, art.date = it.id, it.title or '', it.feed or '', it.day or ''
+  art.lines, art.starts, art.page, art.pages, art.cached = {}, { 1 }, 1, 1, true
+  art.from_preview, art.off = nil, it.id
+  screen = 'article'
+  release_images()
+  layout_article(a)
+  local p = it.progress or 0
+  if p > 0 and p < OF.READ_AT then art.page = math.max(1, math.min(art.pages, math.floor(p * art.pages + 0.5))) end
+  note('offline')
+  if it.src == 'local' and it.feed_url then
+    for _, x in ipairs(Lib.feed(it.feed_url).items) do
+      if x.id == it.item_id then
+        if not x.r then Lib.mark({ feed_url = it.feed_url, id = it.item_id }, 'r', true) end
+        break
+      end
+    end
+  elseif it.src == 'cf' and it.acct then
+    OFR.req(it.acct, '/api/mark/' .. urlenc(it.item_id) .. '?read=1', function(_, err)
+      if err and OF.net_error(err) then OF.queue('read', it.id) end
+    end, 'marking read')
+  end
+end
+
+-- the page reached, kept as the article's progress
+function OFR.leave()
+  if art.off then OF.update(art.off, art.page / math.max(1, art.pages)) end
+end
+
+-- the Offline menu's choice (offsel.txt): articles per list, only unread, the chosen feeds
+function OFR.prefs()
+  if not OFR.sel then
+    local d = OFR.decode(cache_read('offsel.txt')) or {}
+    OFR.sel = { each = d.each == 5 and 5 or d.each == 20 and 20 or 10, unread = d.unread ~= false,
+                sel = type(d.sel) == 'table' and d.sel or {} }
+  end
+  return OFR.sel
+end
+function OFR.save()
+  local ok, s = pcall(function() return ctx.json:encode(OFR.sel) end)
+  if ok and s then cache_write('offsel.txt', s) end
+end
+
+function OFR.show_list()
+  list.items = OF.rows()
+  if list.top > #list.items then list.top = 1 end
+end
+function OFR.open_list()
+  list.kind, list.id, list.title, list.page = 'offline', nil, 'Offline articles', 1
+  list.has_more, list.cached, list.top, list.err = false, false, 1, nil
+  list['local'] = nil
+  preview = nil
+  screen = 'list'
+  OFR.show_list()
 end
 
 local function fetch_feeds(retried)
@@ -891,7 +1085,7 @@ local function open_catalog()
   catalog.cats = BUILTIN_CATALOG
   catalog.loading = true
   keep_wifi()
-  net_submit({ url = CATALOG, method = 'GET', headers = { ['Accept'] = 'application/json' } }, 'loading the list', 30000, function(resp)
+  net_submit({ url = K.CATALOG, method = 'GET', headers = { ['Accept'] = 'application/json' } }, 'loading the list', 30000, function(resp)
     catalog.loading = false
     local body = type(resp) == 'table' and resp.body or nil
     local okj, d = false, nil
@@ -1014,14 +1208,14 @@ draw_source_line = function(gg, ln, y)
   if source_qr.img then
     local ok = pcall(function()
       local w = tonumber(source_qr.img.width) or 0
-      local size = QR_PX
-      if w > 0 then size = w * math.max(1, math.floor(QR_PX / w)) end
+      local size = K.QR_PX
+      if w > 0 then size = w * math.max(1, math.floor(K.QR_PX / w)) end
       gg:image(source_qr.img, math.floor((W - size) / 2), y + 30, { w = size, h = size })
     end)
     drawn = ok
     if not ok then source_qr.failed = true end
   end
-  local ay = drawn and (y + 30 + QR_PX + 8) or (y + 30)
+  local ay = drawn and (y + 30 + K.QR_PX + 8) or (y + 30)
   for _, a in ipairs(ln.addr or {}) do gg:text(12, ay, a, { font = F and F.small }); ay = ay + 22 end
 end
 
@@ -1204,7 +1398,7 @@ local MENU = { { 'Unread', 'unread' }, { 'Starred', 'starred' }, { 'All', 'all' 
 -- { key, label, shorter label for the three columns of landscape }
 local SETTINGS = { { 'host', 'Host (e.g. rss.example.workers.dev)', 'Host (your Worker)' }, { 'token', 'Path token (after /k/), or empty', 'Token (after /k/)' },
                    { 'auth', 'user:password for Basic auth, or empty', 'Login (user:password)' }, { 'full', 'Full text' }, { 'size', 'Text size' }, { 'images', 'Images in articles' },
-                   { 'ai', 'AI' }, { 'cache', 'Articles saved offline (the latest ' .. CACHE_KEEP .. ' stay)', 'Offline copies (' .. CACHE_KEEP .. ')' } }
+                   { 'ai', 'AI' }, { 'cache', 'Recently opened copies (the latest ' .. CACHE_KEEP .. ' stay)', 'Recently opened (' .. CACHE_KEEP .. ')' } }
 
 -- the menu's and Settings' cells: one column in portrait, two in landscape
 local function cols() return W > H and 2 or 1 end
@@ -1301,6 +1495,11 @@ local function draw_status(gg)
   if ERR then gg:text(8, H - 48, short('ERR ' .. ERR, wide(52)), { font = F and F.small }) end
 end
 
+-- nothing set up yet: no Worker and an empty My feeds alone
+local function first_run()
+  return cfg.host == '' and #coll_list == 1 and #Lib.collection(Lib.MY).feeds == 0
+end
+
 -- the menu's rows: the sources (CommaFeed accounts and collections), the chosen one's menu, or
 -- with a single source its menu at once; with none, a way to start
 -- The sources: CommaFeed (a folder per account), My feeds (always, so feeds are added inside the
@@ -1317,13 +1516,9 @@ local function menu_items()
   end
   local items = {}
   for _, src in ipairs(sources()) do items[#items + 1] = { src.label, 'src', src } end
+  if not first_run() then items[#items + 1] = { 'Offline (' .. OF.count() .. ')', 'offline' } end
   items[#items + 1] = settings
   return items
-end
-
--- nothing set up yet: no Worker and an empty My feeds alone
-local function first_run()
-  return cfg.host == '' and #coll_list == 1 and #Lib.collection(Lib.MY).feeds == 0
 end
 
 -- a QR code of url, its modules scaled up by whole steps (kept until the screen changes)
@@ -1378,7 +1573,7 @@ local function draw_preview(gg)
     y = y + ln.h
   end
   local btns = {}
-  for _, k in ipairs({ 'star', 'read', 'tags', 'prev', 'open', 'close', 'next' }) do
+  for _, k in ipairs({ 'off', 'star', 'read', 'tags', 'prev', 'open', 'close', 'next' }) do
     if preview[k] then btns[#btns + 1] = preview[k] end
   end
   for _, btn in ipairs(btns) do
@@ -1609,7 +1804,7 @@ local function draw_needworker(gg)
   for _, l in ipairs({ 'Many feeds carry only a summary. The whole', 'article comes through a small server of your', 'own (free, about 10 minutes). Scan to set it', 'up, then enter it in Settings:' }) do
     gg:text(16, y, l, { font = F and F.small }); y = y + 22
   end
-  if W > H then draw_qr(gg, GUIDE, W - 16 - 220, TOP + 16, 220) else draw_qr(gg, GUIDE, (W - 220) // 2, y + 16, 220) end
+  if W > H then draw_qr(gg, K.GUIDE, W - 16 - 220, TOP + 16, 220) else draw_qr(gg, K.GUIDE, (W - 220) // 2, y + 16, 220) end
   local bx, by, bw, bh = needworker_btn()
   gg:rect(bx, by, bw, bh); gg:text(bx + 20, by + 16, 'Enter the Worker in Settings', { font = F and F.medium })
   draw_status(gg)
@@ -1618,7 +1813,10 @@ end
 local function draw_impl(gg)
   sync_screen()
   gg:clear(0)
+  if OF.active() then OF.draw(gg); draw_status(gg); return end   -- the box alone, like the preview
   if screen == 'menu' then draw_menu(gg)
+  elseif screen == 'offline' then OFR.draw_menu(gg)
+  elseif screen == 'offtree' then OFR.draw_tree(gg)
   elseif screen == 'list' then draw_list(gg)
   elseif on_names() then draw_feeds(gg)
   elseif screen == 'article' then if FULL.is_open() then FULL.draw(gg) else draw_article(gg) end
@@ -1645,9 +1843,9 @@ local function edit_setting(i)
   local s = settings_list()[i]
   if not s then return end
   if s[1] == 'cache' then
-    if #copies() == 0 then clear_armed = false; note('nothing saved offline'); return end
+    if #copies() == 0 then clear_armed = false; note('no recently opened copies'); return end
     if not clear_armed then clear_armed = true; return end
-    cache_clear(); clear_armed = false; note('offline copies deleted')
+    cache_clear(); clear_armed = false; note('recently opened copies deleted')
     return
   end
   clear_armed = false
@@ -1688,6 +1886,7 @@ end
 
 -- Back from a feed's or a tag's articles: to the feeds or tags they were picked from
 local function list_back()
+  if list.kind == 'offline' then screen = 'offline'; return end
   if list['local'] and list.kind == 'feed' then open_local_feeds(true); return end
   if list.kind == 'feed' and #feeds.items > 0 then screen = 'feeds'
   elseif list.kind == 'tag' and #tags.items > 0 then screen = 'tags'
@@ -1706,7 +1905,9 @@ local function page_feeds(delta)
 end
 
 local function tap(x, y)
-  if screen == 'menu' then
+  if screen == 'offline' then OFR.tap_menu(x, y)
+  elseif screen == 'offtree' then OFR.tap_tree(x, y)
+  elseif screen == 'menu' then
     for i, m in ipairs(menu_items()) do
       local mx, my, mw, mh = menu_rect(i)
       if x >= mx and x < mx + mw and y >= my and y < my + mh then
@@ -1714,6 +1915,7 @@ local function tap(x, y)
           if m[3].kind == 'cf' then where, acct, coll = 'cf', m[3].id, nil
           else where, acct, coll = 'local', nil, Lib.collection(m[3].file); open_local_feeds() end
         elseif m[2] == 'sources' then where, acct, coll = nil, nil, nil
+        elseif m[2] == 'offline' then screen = 'offline'
         elseif m[2] == 'settings' then screen = 'settings'
         elseif m[2] == 'add' then open_add()
         elseif m[2] == 'feeds' then fetch_feeds()
@@ -1732,7 +1934,7 @@ local function tap(x, y)
     if y < 46 then
       local b = bar_hit(x, 4)
       if b == 1 then list_back() elseif b == 2 then page_list(-1) elseif b == 3 then page_list(1)
-      elseif b == 4 then net_unstick(); if list['local'] then refresh_local(true) else fetch_list() end end
+      elseif b == 4 then net_unstick(); if list.kind == 'offline' then OFR.show_list() elseif list['local'] then refresh_local(true) else fetch_list() end end
       return
     end
     local r = math.floor((y - (TOP + 26)) / 58) + 1
@@ -1854,7 +2056,8 @@ local function open_preview(item)
   -- one size for every article: as tall as the screen allows, with room below it to tap outside
   local h = PREVIEW_BOTTOM - y
   -- feeds on the reader have no row above (opening an article marks it read; no starred list)
-  local max_content = h - pad - pad - btn_h - pad - (item['local'] and 0 or (btn_h + pad))
+  local top_row = not item['local'] and not item.off
+  local max_content = h - pad - pad - btn_h - pad - (top_row and (btn_h + pad) or 0) - (btn_h + pad)
   local kept, used = {}, 0
   for _, ln in ipairs(lines) do
     if used + ln.h > max_content then
@@ -1874,9 +2077,12 @@ local function open_preview(item)
   preview = {
     item = item, lines = kept, box = { x = x, y = y, w = w, h = h },
     prev = btn(1, 'Prev'), open = btn(2, 'Open'), close = btn(3, 'Close'), next = btn(4, 'Next'),
-    star = (not item['local']) and btn3(1, item.starred and 'Unstar' or 'Star') or nil,
-    read = (not item['local']) and btn3(2, item.read and 'Mark unread' or 'Mark read') or nil,
-    tags = (not item['local']) and btn3(3, 'Tags') or nil,
+    star = top_row and btn3(1, item.starred and 'Unstar' or 'Star') or nil,
+    read = top_row and btn3(2, item.read and 'Mark unread' or 'Mark read') or nil,
+    tags = top_row and btn3(3, 'Tags') or nil,
+    -- the row above them: keep it for reading without Wi-Fi, or let it go
+    off = { x = x + pad, y = by - pad - btn_h - (top_row and (btn_h + pad) or 0), w = w - 2 * pad, h = btn_h, small = true,
+            label = OF.has(OFR.of_row(item).id) and 'Remove offline' or 'Offline' },
   }
 end
 
@@ -1923,9 +2129,14 @@ end
 -- an article opened from the preview goes back to that preview (now marked read); one opened
 -- straight from the list goes back to the list
 article_back = function()
+  OFR.leave()
   screen = 'list'
   local it = art.from_preview
   art.from_preview = nil
+  if list.kind == 'offline' then          -- the rows again, with the progress just kept
+    OFR.show_list()
+    for _, r in ipairs(list.items) do if it and r.id == it.id then it = r end end
+  end
   if it and index_of(it) then open_preview(it) end
 end
 
@@ -1971,7 +2182,8 @@ local function edit_tags(item)
 end
 
 local function preview_tap(x, y)
-  if preview.star and inside(preview.star, x, y) then toggle_star(preview.item)
+  if preview.off and inside(preview.off, x, y) then OFR.toggle(preview.item)
+  elseif preview.star and inside(preview.star, x, y) then toggle_star(preview.item)
   elseif preview.read and inside(preview.read, x, y) then toggle_read(preview.item)
   elseif preview.tags and inside(preview.tags, x, y) then edit_tags(preview.item)
   elseif inside(preview.prev, x, y) then preview_step(-1)
@@ -1984,6 +2196,252 @@ local function preview_tap(x, y)
   elseif inside(preview.close, x, y) or not inside(preview.box, x, y) then
     close_preview()
   end
+end
+
+------------------------------------------------------------------ the Offline menu
+
+-- the preview's Offline / Remove offline
+function OFR.toggle(item)
+  local w = OFR.of_row(item)
+  if OF.has(w.id) then
+    OF.remove(w.id)
+    note('no longer offline')
+    if item.off then preview = nil; OFR.show_list(); return end
+    open_preview(item)
+    return
+  end
+  note('saving offline...')
+  OF.keep(w, function(ok, err)
+    note(ok and 'kept offline' or short(err, 44))
+    if preview and preview.item == item then open_preview(item) end
+    refresh()
+  end)
+end
+
+function OFR.rows_menu()
+  local p = OFR.prefs()
+  return { { 'Articles (' .. OF.count() .. ')', 'list' }, { 'Choose feeds (' .. #p.sel .. ' chosen)', 'tree' },
+    { 'Each: ' .. p.each, 'each' }, { 'Only unread: ' .. (p.unread and 'on' or 'off'), 'unread' }, { 'Download now', 'go' } }
+end
+function OFR.rect(i) return cell(i, TOP + 60, 70, 58) end
+function OFR.row_at(x, y)
+  for i, r in ipairs(OFR.rows_menu()) do
+    local rx, ry, rw, rh = OFR.rect(i)
+    if x >= rx and x < rx + rw and y >= ry and y < ry + rh then return r end
+  end
+  return nil
+end
+
+function OFR.draw_menu(gg)
+  local F = ctx.fonts
+  bar(gg, { 'Back' })
+  gg:text(16, TOP + 10, 'Offline', { font = F and F.large })
+  for i, r in ipairs(OFR.rows_menu()) do
+    local x, y, w, h = OFR.rect(i)
+    gg:rect(x, y, w, h)
+    gg:text(x + 20, y + 16, fit(r[1], F and F.medium, w - 40), { font = F and F.medium })
+  end
+  draw_status(gg)
+end
+
+function OFR.tap_menu(x, y)
+  if y < 46 then screen = 'menu'; return end
+  local r = OFR.row_at(x, y)
+  if not r then return end
+  local p = OFR.prefs()
+  if r[2] == 'list' then OFR.open_list()
+  elseif r[2] == 'tree' then OFR.open_tree()
+  elseif r[2] == 'each' then p.each = p.each == 5 and 10 or p.each == 10 and 20 or 5; OFR.save()
+  elseif r[2] == 'unread' then p.unread = not p.unread; OFR.save()
+  elseif r[2] == 'go' then OFR.download() end
+end
+
+-- Choose feeds: a tree of the sources to tick. A CommaFeed account holds its whole Unread,
+-- Starred, and its categories, feeds and tags (asked from the Worker when opened); a collection
+-- holds itself whole, its folders (tick or open) and feeds. A row is { label, sel = what ticking
+-- it chooses, open = the level it opens }.
+OFR.stack, OFR.top, OFR.lists = {}, 1, {}
+
+function OFR.key(x)
+  return table.concat({ x.src or '', x.acct or '', x.kind or '', x.id or '', x.file or '',
+    table.concat(x.path or {}, '/'), x.url or '' }, '\1')
+end
+function OFR.chosen(x)
+  local k = OFR.key(x)
+  for i, y in ipairs(OFR.prefs().sel) do if OFR.key(y) == k then return i end end
+  return nil
+end
+function OFR.tick(x)
+  local sel = OFR.prefs().sel
+  local i = OFR.chosen(x)
+  if i then table.remove(sel, i) else sel[#sel + 1] = x end
+  OFR.save()
+end
+
+-- a newer Worker names the feeds of each category: chosen categories keep that list
+function OFR.update_ids(a, items)
+  for _, c in ipairs(items) do
+    for _, x in ipairs(OFR.prefs().sel) do
+      if x.src == 'cf' and (x.acct or '1') == a and x.kind == 'category' and x.id == tostring(c.id) then x.feed_ids = c.feed_ids end
+    end
+  end
+  OFR.save()
+end
+
+function OFR.tree_rows()
+  local node = OFR.stack[#OFR.stack]
+  local rows = {}
+  if not node then
+    for _, src in ipairs(sources()) do
+      if src.kind == 'cf' then rows[#rows + 1] = { label = src.label, open = { kind = 'acct', acct = src.id or '1', label = src.label } }
+      else rows[#rows + 1] = { label = src.label, open = { kind = 'coll', file = src.file, path = {}, label = src.label } } end
+    end
+  elseif node.kind == 'acct' then
+    local a = node.acct
+    rows[1] = { label = 'Unread (whole account)', sel = { src = 'cf', acct = a, kind = 'unread', title = node.label .. ': Unread' } }
+    rows[2] = { label = 'Starred', sel = { src = 'cf', acct = a, kind = 'starred', title = node.label .. ': Starred' } }
+    for _, w in ipairs({ { 'Categories', 'categories' }, { 'Feeds', 'feeds' }, { 'Tags', 'tags' } }) do
+      rows[#rows + 1] = { label = w[1], open = { kind = 'section', acct = a, what = w[2], label = w[1] } }
+    end
+  elseif node.kind == 'section' then
+    local got = OFR.lists[node.acct .. node.what]
+    for _, it in ipairs(got and got.items or {}) do
+      if node.what == 'categories' then
+        rows[#rows + 1] = { label = string.rep('   ', tonumber(it.depth) or 0) .. tostring(it.name or '?'),
+          sel = { src = 'cf', acct = node.acct, kind = 'category', id = tostring(it.id), title = it.name, feed_ids = it.feed_ids } }
+      elseif node.what == 'feeds' then
+        rows[#rows + 1] = { label = tostring(it.name or '?'), sel = { src = 'cf', acct = node.acct, kind = 'feed', id = tostring(it.id), title = it.name } }
+      else
+        rows[#rows + 1] = { label = tostring(it.name or '?'), sel = { src = 'cf', acct = node.acct, kind = 'tag', id = tostring(it.name), title = it.name } }
+      end
+    end
+  else
+    local c = Lib.collection(node.file)
+    if #node.path == 0 then rows[1] = { label = 'Whole collection', sel = { src = 'local', file = node.file, path = {}, title = node.label } } end
+    local seen, feeds_here = {}, {}
+    for _, f in ipairs(c and c.feeds or {}) do
+      if under(f, node.path) then
+        local fp = f.path or {}
+        if #fp == #node.path then feeds_here[#feeds_here + 1] = f
+        elseif not seen[fp[#node.path + 1]] then
+          local name = fp[#node.path + 1]
+          seen[name] = true
+          local sub = {}
+          for i, v in ipairs(node.path) do sub[i] = v end
+          sub[#sub + 1] = name
+          rows[#rows + 1] = { label = name .. '/', sel = { src = 'local', file = node.file, path = sub, title = name },
+            open = { kind = 'coll', file = node.file, path = sub, label = name } }
+        end
+      end
+    end
+    for _, f in ipairs(feeds_here) do
+      local name = (f.title and f.title ~= '' and f.title ~= f.url) and f.title or f.url
+      rows[#rows + 1] = { label = name, sel = { src = 'local', file = node.file, url = f.url, title = name } }
+    end
+  end
+  return rows
+end
+
+function OFR.label(r)
+  return (r.sel and (OFR.chosen(r.sel) and '[x] ' or '[ ] ') or '') .. r.label .. (r.open and '  >' or '')
+end
+
+function OFR.load_section(node)
+  local key = node.acct .. node.what
+  local path = node.what == 'categories' and '/api/categories' or node.what == 'feeds' and '/api/feeds' or '/api/tags'
+  OFR.lists[key] = OFR.lists[key] or {}
+  OFR.req(node.acct, path, function(d, err)
+    if d then
+      OFR.lists[key] = { items = d.items or {} }
+      if node.what == 'categories' then OFR.update_ids(node.acct, d.items or {}) end
+    else
+      OFR.lists[key].err = err
+      note(short(err, 44))
+    end
+    refresh()
+  end, 'loading ' .. node.what)
+end
+
+function OFR.open_tree() OFR.stack, OFR.top = {}, 1; screen = 'offtree' end
+function OFR.push(node)
+  OFR.stack[#OFR.stack + 1] = node
+  OFR.top = 1
+  if node.kind == 'section' then OFR.load_section(node) end
+end
+function OFR.tree_back()
+  if #OFR.stack == 0 then screen = 'offline'; return end
+  table.remove(OFR.stack)
+  OFR.top = 1
+end
+function OFR.page(delta)
+  local t = OFR.top + delta * LIST_N
+  if t >= 1 and t <= #OFR.tree_rows() then OFR.top = t end
+end
+
+function OFR.draw_tree(gg)
+  local F = ctx.fonts
+  bar(gg, { 'Back', 'Prev', 'Next' })
+  local names = { 'Choose feeds' }
+  for _, n in ipairs(OFR.stack) do names[#names + 1] = n.label end
+  gg:text(8, TOP + 2, fit(table.concat(names, ' / ') .. '  (tick to choose)', F and F.small, W - 16), { font = F and F.small })
+  local rows = OFR.tree_rows()
+  draw_rows(gg, rows, OFR.top, OFR.label)
+  local node = OFR.stack[#OFR.stack]
+  local got = node and node.kind == 'section' and OFR.lists[node.acct .. node.what]
+  if #rows == 0 and not busy() then draw_empty(gg, TOP + 26, got and got.err, 'nothing here') end
+  draw_status(gg)
+end
+
+-- the tick box (left) ticks; the rest of a row that opens opens it
+function OFR.tap_tree(x, y)
+  if y < 46 then
+    local b = bar_hit(x, 3)
+    if b == 1 then OFR.tree_back() elseif b == 2 then OFR.page(-1) elseif b == 3 then OFR.page(1) end
+    return
+  end
+  local rows = OFR.tree_rows()
+  local k = math.floor((y - (TOP + 26)) / 58) + 1
+  local r = y >= TOP + 26 and k <= LIST_N and rows[OFR.top + k - 1]
+  if not r then return end
+  if r.sel and (not r.open or x < 90) then OFR.tick(r.sel) elseif r.open then OFR.push(r.open) end
+end
+
+-- the lists to download from: a CommaFeed choice is one list (a category from a newer Worker:
+-- each of its feeds), a collection or folder each of its feeds now; gone ones are skipped
+function OFR.jobs()
+  local jobs, seen, no_worker = {}, {}, 0
+  local function add(kind, id)
+    local k = kind .. '\1' .. (id or '')
+    if not seen[k] then seen[k] = true; jobs[#jobs + 1] = { kind = kind, id = id } end
+  end
+  for _, x in ipairs(OFR.prefs().sel) do
+    if x.src == 'cf' then
+      local pre = 'cf|' .. (x.acct or '1') .. '|'
+      if not base_url() then no_worker = no_worker + 1
+      elseif x.kind == 'category' and type(x.feed_ids) == 'table' and #x.feed_ids > 0 then
+        for _, fid in ipairs(x.feed_ids) do add(pre .. 'feed', tostring(fid)) end
+      else add(pre .. x.kind, x.id) end
+    else
+      local c = x.file and Lib.collection(x.file)
+      for _, f in ipairs(c and c.feeds or {}) do
+        if (x.url and f.url == x.url) or (not x.url and under(f, x.path or {})) then
+          if f.title and f.title ~= '' and f.title ~= f.url then OFR.names[f.url] = f.title end
+          add('local', f.url)
+        end
+      end
+    end
+  end
+  return jobs, no_worker
+end
+
+function OFR.download()
+  local jobs, no_worker = OFR.jobs()
+  if #jobs == 0 then
+    note(#OFR.prefs().sel == 0 and 'choose feeds first' or no_worker > 0 and 'set the Worker host in Settings' or 'nothing to download')
+    return
+  end
+  keep_wifi(true)
+  OF.download_many('chosen feeds', jobs, OFR.prefs().each)
 end
 
 -- the screen's size, read at every callback: after the app turns (Settings), the lists show the
@@ -2013,9 +2471,20 @@ end
 
 function on_input(c, ev)
   ERR = nil   -- a new interaction clears the last error; a new one sets it again
-  -- Back on the first menu: not handled, so the host asks whether to leave the app
-  if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' and screen == 'menu' and not where and not preview then
-    return false
+  -- Back on the first menu: not handled, so the host asks whether to leave the app. Only the
+  -- answer to the up event counts, and the down event has already acted (a box closed, a screen
+  -- left), so the up event answers for the screen the press began on.
+  if type(ev) == 'table' and ev.type == 'key' and ev.key == 'back' then
+    local ph = ev.phase or ev.action or ev.state
+    local outer = screen == 'menu' and not where and not preview and not OF.active()
+    if ph == 'up' or ph == 'release' or ph == 'released' or ev.pressed == false or ev.down == false then
+      local began = OFR.back_outer
+      OFR.back_outer = nil
+      if began == nil then began = outer end
+      return not began
+    end
+    OFR.back_outer = outer
+    if outer then return false end
   end
   keep_wifi()   -- still in use: Wi-Fi stays up (at most one call per 30 s)
   local ok, e = pcall(function()
@@ -2024,7 +2493,16 @@ function on_input(c, ev)
     if ev.type == 'pointer' then
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
-        if screen == 'list' and not preview then
+        if OF.active() then
+        elseif screen == 'menu' and not suppress_up then
+          for i, m in ipairs(menu_items()) do
+            local mx, my, mw, mh = menu_rect(i)
+            if m[2] == 'offline' and (ev.x or 0) >= mx and (ev.x or 0) < mx + mw and (ev.y or 0) >= my and (ev.y or 0) < my + mh then OF.delete_choice() end
+          end
+        elseif screen == 'offline' and not suppress_up then
+          local r = OFR.row_at(ev.x or 0, ev.y or 0)
+          if r and r[2] == 'list' then OF.delete_choice() end
+        elseif screen == 'list' and not preview then
           local it = row_item(ev.y or 0)
           if it then open_preview(it) end
         elseif screen == 'feeds' and feeds['local'] and (ev.y or 0) >= TOP + 26 and not suppress_up then
@@ -2038,6 +2516,10 @@ function on_input(c, ev)
       end
       if ev.phase ~= 'up' then return end
       if suppress_up then suppress_up = false; return end
+      if OF.active() then
+        if not tostring(ev.gesture or ''):match('^swipe') then OF.tap(ev.x or 0, ev.y or 0) end
+        return
+      end
       if FULL.is_open() then FULL.view:pointer(ev); return end   -- a picture on the whole screen: zoom, move
       if preview then
         local pg = ev.gesture
@@ -2048,14 +2530,18 @@ function on_input(c, ev)
       end
       local g = ev.gesture
       if g == 'swipe_left' or g == 'swipe_up' then
-        if screen == 'article' then page_article(1) elseif screen == 'chat' then UI.page(1) elseif screen == 'list' then page_list(1) elseif on_names() then page_feeds(1) end
+        if screen == 'article' then page_article(1) elseif screen == 'chat' then UI.page(1) elseif screen == 'list' then page_list(1) elseif on_names() then page_feeds(1) elseif screen == 'offtree' then OFR.page(1) end
       elseif g == 'swipe_right' or g == 'swipe_down' then
-        if screen == 'article' then page_article(-1) elseif screen == 'chat' then UI.page(-1) elseif screen == 'list' then page_list(-1) elseif on_names() then page_feeds(-1) end
+        if screen == 'article' then page_article(-1) elseif screen == 'chat' then UI.page(-1) elseif screen == 'list' then page_list(-1) elseif on_names() then page_feeds(-1) elseif screen == 'offtree' then OFR.page(-1) end
       else
         tap(ev.x or 0, ev.y or 0)
       end
     elseif ev.type == 'key' and key_accepted(ev) then
       local k = ev.key
+      if OF.active() then
+        if k == 'back' then OF.back() end
+        return
+      end
       if FULL.is_open() then
         -- Back: from a zoomed part to the whole picture, from there to the article
         if not FULL.view:key(k) and k == 'back' then FULL.close() end
@@ -2076,14 +2562,16 @@ function on_input(c, ev)
         elseif screen == 'feeds' and feeds['local'] then local_feeds_back()
         elseif screen == 'needworker' then screen = 'settings'
         elseif screen == 'textsize' then screen = 'settings'
+        elseif screen == 'offline' then screen = 'menu'
+        elseif screen == 'offtree' then OFR.tree_back()
         elseif UI.handles(screen) then UI.back()
         elseif screen == 'add' then add_back()
         elseif screen ~= 'menu' then screen = 'menu'
         elseif where then where, acct, coll = nil, nil, nil end
       elseif k == 'right' or k == 'down' then
-        if screen == 'article' then page_article(1) elseif screen == 'chat' then UI.page(1) elseif screen == 'list' then page_list(1) elseif on_names() then page_feeds(1) end
+        if screen == 'article' then page_article(1) elseif screen == 'chat' then UI.page(1) elseif screen == 'list' then page_list(1) elseif on_names() then page_feeds(1) elseif screen == 'offtree' then OFR.page(1) end
       elseif k == 'left' or k == 'up' then
-        if screen == 'article' then page_article(-1) elseif screen == 'chat' then UI.page(-1) elseif screen == 'list' then page_list(-1) elseif on_names() then page_feeds(-1) end
+        if screen == 'article' then page_article(-1) elseif screen == 'chat' then UI.page(-1) elseif screen == 'list' then page_list(-1) elseif on_names() then page_feeds(-1) elseif screen == 'offtree' then OFR.page(-1) end
       end
     end
   end)
@@ -2103,11 +2591,12 @@ function on_load(c)
   reload_colls()
   keep_wifi(true)
   -- ask the account list right away: it also brings Wi-Fi up for whatever is opened next
-  if cfg.host ~= '' then load_accounts('connecting Wi-Fi...') end
+  if cfg.host ~= '' then load_accounts('connecting Wi-Fi...'); OF.send_queued() end
   keep_wifi(true)
 end
 
 function on_leave()
+  if screen == 'article' then OFR.leave() end
   -- release: a very short keep lets Wi-Fi go down soon after the app is left
   pcall(function() ctx.net:keep_wifi(1) end)
   if qr_img and qr_img.img then pcall(function() qr_img.img:release() end) end

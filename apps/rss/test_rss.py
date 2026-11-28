@@ -789,7 +789,7 @@ assert any(x.startswith('%d ' % n) for x in texts()), texts()
 tap(100, CACHE_ROW)
 assert 'Tap again to delete %d' % n in texts() and g.store['a103.txt'] is not None
 tap(100, CACHE_ROW)
-assert any(x.startswith('0 ') for x in texts()) and 'offline copies deleted' in texts(), texts()
+assert any(x.startswith('0 ') for x in texts()) and 'recently opened copies deleted' in texts(), texts()
 assert g.store['a103.txt'] is None and g.store['x2_a900.txt'] is None and str(g.store['cache_idx.txt']) == ''
 assert g.store['l_unread_0_1.txt'] is not None and g.store['config.txt'] is not None
 
@@ -818,7 +818,7 @@ assert 'screen=landscape' in str(g.store['config.txt']) and int(g.ctx.screen.wid
 two_thirds = True
 assert 'landscape' in texts() and not overflow(), overflow()
 assert max(int(r.y) for r in draw().values()) <= 480 - 48, [(str(r.s), int(r.y)) for r in draw().values()]   # landscape: three rows fit
-assert 'Offline copies (100)' in texts() and not any(s.endswith('~') for s in texts() if s[0].isupper()), texts()
+assert 'Recently opened (100)' in texts() and not any(s.endswith('~') for s in texts() if s[0].isupper()), texts()
 two_thirds = False
 key('back')
 cells = [(str(r.s), int(r.x), int(r.y)) for r in draw().values() if 100 <= int(r.y) < 200]

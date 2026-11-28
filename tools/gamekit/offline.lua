@@ -225,13 +225,17 @@ function O.new(E)
         lines[#lines + 1] = dl.failed .. ' could not be saved' .. (dl.fail_err and '; the last one:' or ' (no connection).')
         if dl.fail_err then lines[#lines + 1] = E.short(dl.fail_err, E.wide(44)) end
       end
+      if (dl.lists_failed or 0) > 0 and dl.list_err then
+        lines[#lines + 1] = dl.lists_failed .. ' of the lists could not be loaded; the last one:'
+        lines[#lines + 1] = E.short(dl.list_err, E.wide(44))
+      end
       if dl.err then lines[#lines + 1] = E.short(dl.err, E.wide(44)) end
       choice = { title = dl.title, lines = lines, btns = { { label = 'Close', fn = M.close } } }
       return
     end
     local line = dl.stop and 'Stopping after this one...'
       or dl.waiting and ('Waiting ' .. dl.waiting .. ' s (the service asks to slow down)...')
-      or (dl.items and ('Downloading ' .. math.max(1, dl.i) .. ' / ' .. dl.total) or 'Asking for the list...')
+      or (dl.items and ('Downloading ' .. math.max(1, dl.i) .. ' / ' .. dl.total) or (dl.jobs and dl.jobs > 1 and ('Asking for the lists: ' .. dl.j .. ' / ' .. dl.jobs) or 'Asking for the list...'))
     choice = { title = dl.title, lines = { line }, btns = { { label = 'Stop', fn = function() dl.stop = true; dl_view() end } } }
   end
 
@@ -269,29 +273,54 @@ function O.new(E)
     dl_one(it)
   end
 
-  -- the newest n of a list (kind, id as the app names them), those not kept yet, one by one
-  function M.download(kind, id, title, n)
-    dl = { title = 'Offline: ' .. title, items = nil, i = 0, total = 0, saved = 0, had = 0, failed = 0, waits = 0 }
+  -- the newest n of each list in jobs ({ {kind=, id=} ... }, as the app names them), those not
+  -- kept yet, one by one. A list that cannot be loaded is counted and the next goes on, unless its
+  -- error is one every list would get (M.repeats).
+  function M.download_many(title, jobs, n)
+    dl = { title = 'Offline: ' .. title, items = nil, i = 0, total = 0, saved = 0, had = 0, failed = 0, waits = 0, lists_failed = 0 }
     dl_view()
-    local function ask()
-      E.list(kind, id, n, function(items, err)
+    local got, seen, j = {}, {}, 0
+    local ask
+    local function step()
+      if not dl then return end
+      j = j + 1
+      if dl.stop or j > #jobs then
+        dl.items, dl.total = got, #got
+
+        dl_next()
+        return
+      end
+      dl.j, dl.jobs = j, #jobs
+      ask(jobs[j])
+    end
+    ask = function(job)
+      E.list(job.kind, job.id, n, function(items, err)
         if not dl then return end
         local wait = not items and not dl.stop and E.wait and E.wait(err)
         if wait and dl.waits < 5 then              -- a rate limit: wait, then ask again
           dl.waits, dl.waiting = dl.waits + 1, wait
           dl_view(); E.refresh()
-          later(wait * 1000, function() if dl then dl.waiting = nil; dl_view(); ask() end end)
+          later(wait * 1000, function() if dl then dl.waiting = nil; dl_view(); ask(job) end end)
           return
         end
-        if not items then dl.err = err; dl.done = true; dl_view(); return end
-        dl.items = {}
-        for i = 1, math.min(n, #items) do dl.items[i] = items[i] end
-        dl.total = #dl.items
-        dl_next()
+        if not items then
+          if wait or M.repeats(err) or #jobs == 1 then dl.err = err; dl.stop = true
+          else dl.list_err, dl.lists_failed = err, dl.lists_failed + 1 end
+          later(1, step)
+          return
+        end
+        for i = 1, math.min(n, #items) do
+          local id = tostring(items[i].id)
+          if not seen[id] then seen[id] = true; got[#got + 1] = items[i] end
+        end
+        if #jobs > 1 then dl_view(); E.refresh() end
+        later(1, step)
       end)
     end
-    ask()
+    step()
   end
+
+  function M.download(kind, id, title, n) M.download_many(title, { { kind = kind, id = id } }, n) end
 
   function M.download_choice(kind, id, title)
     local function go(n) return function() M.download(kind, id, title, n) end end
