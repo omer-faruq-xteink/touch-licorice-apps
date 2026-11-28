@@ -120,6 +120,18 @@ def answer_all(limit=100):
 
 
 def typed(s): L.eval('inputs[#inputs]')(ctx, s)
+L.execute("hnedits = {}; ctx.input.keyboard_h = 300; ctx.input.edit = function(self, opts) hnedits[#hnedits + 1] = opts; return { close = function() end } end")
+
+
+def ask_typed(s):
+    """your own question: the docked keyboard (ctx.input:edit) on a page of its own"""
+    o = L.eval('hnedits[#hnedits]')
+    assert o is not None, 'the question opens the docked keyboard'
+    r = o.rect
+    assert o.multiline and o.max_chars == 512 and r.w > 0 and r.y + r.h <= int(L.eval('(ctx.screen and ctx.screen.height) or 800')) - 300, 'rect named, above the keyboard'
+    assert screen() == 'aiask' and any(x.startswith(('Your question', 'Ask more')) for x in g.texts()), (screen(), g.texts())
+    L.execute('hnedits[#hnedits] = nil')
+    o.on_end(ctx, s, 'enter')
 def screen(): return str(A().screen())
 def page_text(): return ' '.join(g.texts())
 def last_ai(): return [x for x in sent if x[1] == 'POST'][-1]
@@ -199,7 +211,7 @@ assert '» The discussion' in t and 'Gist: Lisp.' in t and '• one' in t and 'M
 # a follow-up: no second fetch of the comments, the whole conversation goes along
 ai_answers.append(json.dumps({'choices': [{'message': {'content': 'Because.'}}]}))
 n0 = len(sent)
-g.tap_label('More'); g.tap_label('Your question'); typed('  Why?  '); answer_all()
+g.tap_label('More'); g.tap_label('Your question'); ask_typed('  Why?  '); answer_all()
 assert len(sent) == n0 + 1, sent[n0:]
 b = json.loads(last_ai()[3])
 assert [m['role'] for m in b['messages']] == ['system', 'user', 'assistant', 'user'] and b['messages'][3]['content'] == 'Why?', b['messages']
@@ -208,7 +220,7 @@ assert '» Why?' in g.texts() and 'Because.' in g.texts()
 # a failed answer: the question goes, the reason shows
 ai_answers.append(json.dumps({'error': {'message': 'Insufficient Balance'}}))
 L.execute('x = 1')
-g.tap_label('More'); g.tap_label('Your question'); typed('And?')
+g.tap_label('More'); g.tap_label('Your question'); ask_typed('And?')
 answer_one()
 # the service's 402 comes as a body with an error; here with status 200 it is "an empty answer" or its message
 t = g.texts()
@@ -251,7 +263,7 @@ g.tap_label('More'); g.tap_label('Web search: off')
 assert 'Web search: on' in g.texts()
 ai_answers.append(json.dumps({'choices': [{'message': {'content': 'Searched.'}}]}))
 n0 = len(sent)
-g.tap_label('Your question'); typed('What happened today?'); answer_all()
+g.tap_label('Your question'); ask_typed('What happened today?'); answer_all()
 assert [x[0].rsplit('/', 1)[-1] for x in sent[n0:]] == ['completions', 'search', 'completions'], sent[n0:]
 qm, am = json.loads(sent[n0][3])['messages'], json.loads(sent[n0 + 2][3])['messages']
 assert qm[0] == am[0] and 'bob: Lisp forever.' in qm[0]['content'], qm[0]['content'][:300]     # the article and comments: the same system text
@@ -263,7 +275,7 @@ assert '» What happened today? (web search)' in g.texts() and 'Searched.' in g.
 g.tap_label('More'); g.tap_label('Web search: on')
 ai_answers.append(json.dumps({'choices': [{'message': {'content': 'Plain.'}}]}))
 n0 = len(sent)
-g.tap_label('Your question'); typed('And now?'); answer_all()
+g.tap_label('Your question'); ask_typed('And now?'); answer_all()
 assert [x[0] for x in sent[n0:]] == ['https://api.deepseek.com/v1/chat/completions'], sent[n0:]
 
 # your own buttons: ai_buttons.txt, after the ready questions

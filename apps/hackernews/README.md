@@ -107,7 +107,7 @@ With AI on, a story and its comments get an **AI** button. It opens the ready qu
   instead of its text, cheaper; the model sees only the address).
 - **Summarize**, **Key points**, **Explain simply**, **Background**, **What is missing?** (not with
   Comments alone), **The discussion** and **Disagreements** (when comments go), **Translate** (when
-  an answer language is set), **Your question**, and **Start over**.
+  an answer language is set), **Your question** (typed on a page of its own: a tap moves the cursor, several lines, up to 512 characters), and **Start over**.
 
 The answer is laid out and paged like a story; **More** returns to the ready questions (with **Your question** for a follow-up; the whole
 conversation goes along), Back returns to the story or comments. The

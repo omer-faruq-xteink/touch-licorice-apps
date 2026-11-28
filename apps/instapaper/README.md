@@ -157,7 +157,7 @@ RSS app; each app keeps its own settings, and none needs another installed.
   **deletes the file**.
 - With AI on, an open article has one more button in its bar, **AI**: the ready questions
   (**Summarize**, **Key points**, **Explain simply**, **Background**, **What is missing?**,
-  **Translate** when an answer language is set) and **Your question**. The answer is laid
+  **Translate** when an answer language is set) and **Your question** (typed on a page of its own: a tap moves the cursor, several lines, up to 512 characters). The answer is laid
   out and paged like the article; **More** returns to the ready questions (with **Your question** for
   a follow-up; the whole conversation goes along) (and **Start over**), Back returns to the article.
   The article's title, link and text as shown (the first 24 KB) go to the service you chose, nowhere else.

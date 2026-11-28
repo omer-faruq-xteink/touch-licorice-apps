@@ -95,6 +95,11 @@ ctx = {
 ctx.json.null = NULL
 function flush() for _ = 1, 50 do local p = pending; pending = {}; if #p == 0 then return end; for _, f in ipairs(p) do f() end end end
 function typed(s) local i = table.remove(inputs, 1); assert(i, 'no keyboard open'); i.fn(ctx, s) end
+-- your own question: the docked keyboard
+edits = {}
+ctx.input.keyboard_h = 300
+ctx.input.edit = function(self, opts) edits[#edits + 1] = opts; return { close = function() end } end
+function asked(s) local o = table.remove(edits); assert(o, 'no docked keyboard'); o.on_end(ctx, s, 'enter') end
 fake_ms = 1000
 ctx.clock = M({ millis = function() return fake_ms end, now = function() return { offset_minutes = 0 } end })
 ''')
@@ -375,8 +380,9 @@ assert 'More' in t and 'Ask' not in t, t
 
 # a follow-up question: the whole conversation goes along
 answers['/v1/messages'] = (200, {'content': [{'type': 'text', 'text': 'Because of the second paragraph.'}], 'stop_reason': 'end_turn'})
-tap_label('More'); tap_label('Your question')       # your own question: under More
-g.typed('  Why?  ')
+tap_label('More'); tap_label('Your question')       # your own question: under More, the docked keyboard
+assert any(x.startswith('Ask more') for x in texts()), texts()
+g.asked('  Why?  ')
 g.flush()
 b = json.loads(sent[-1][3])
 assert [m['role'] for m in b['messages']] == ['user', 'assistant', 'user'] and b['messages'][2]['content'] == 'Why?', b['messages']
@@ -385,7 +391,7 @@ assert '» Why?' in t and 'Because of the second paragraph.' in t, t
 
 # a failed answer: the question goes, the reason shows, the conversation stays
 answers['/v1/messages'] = (529, {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'Overloaded'}})
-tap_label('More'); tap_label('Your question'); g.typed('And then?'); g.flush()
+tap_label('More'); tap_label('Your question'); g.asked('And then?'); g.flush()
 t = texts()
 assert 'AI: HTTP 529: Overloaded' in t and '» And then?' not in t and '» Why?' in t, t
 

@@ -586,7 +586,8 @@ function U.new(E)
   local M = {}
   local cfg = E.cfg
   local chat = { id = nil, msgs = {}, lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }
-  local SCREENS = { chat = true, aimenu = true, aiset = true, aiprov = true, aibtns = true }
+  local SCREENS = { chat = true, aimenu = true, aiset = true, aiprov = true, aibtns = true, aiask = true }
+  local asking = nil                               -- your question being typed: { title, back, rect, ed }
   local web = false                                -- the web search switch: off for each new article
   local function dec(s) return ctx.json:decode(s) end
   local function enc(v) return ctx.json:encode(v) end
@@ -738,15 +739,43 @@ function U.new(E)
   end
 
   -- your own question
+  -- your own question: a page of its own with the docked keyboard (ctx.input:edit), so a tap in
+  -- the text moves the cursor there; several lines, up to 512 characters
   function M.ask_own()
-    local ok, e = pcall(function()
-      local title = (#chat.msgs > 0 and 'Ask more' or 'Ask about this article') .. ((web and A.web_ok(cfg)) and ' (with a web search)' or '')
-      ctx.input:text({ title = title, text = '', max_bytes = 256 }, function(c, v)
-        if type(v) == 'string' and v:match('%S') then M.ask((v:gsub('^%s+', ''):gsub('%s+$', ''))) end
-        E.refresh()
-      end)
+    local W, H, TOP = E.dims()
+    local kh = 0
+    pcall(function() kh = tonumber(ctx.input.keyboard_h) or 0 end)
+    local y = TOP + 84
+    asking = { title = (#chat.msgs > 0 and 'Ask more' or 'Your question') .. ((web and A.web_ok(cfg)) and ' (with a web search)' or ''),
+               back = E.get_screen(), rect = { x = 16, y = y, w = W - 32, h = math.max(48, H - kh - y - 12) } }
+    E.set_screen('aiask')
+    local r = asking.rect
+    local ok, ed, err = pcall(function()
+      return ctx.input:edit({ rect = { x = r.x + 4, y = r.y + 4, w = r.w - 8, h = r.h - 8 }, text = '', multiline = true,
+        max_chars = 512, enter = 'done', placeholder = 'Type your question',
+        on_end = function(_, v, how)
+          local back = asking and asking.back or 'aimenu'
+          asking = nil
+          E.set_screen(back)
+          if how == 'enter' and type(v) == 'string' and v:match('%S') then M.ask((v:gsub('^%s+', ''):gsub('%s+$', ''))) end
+          E.refresh()
+        end })
     end)
-    if not ok then E.note('edit ! ' .. E.short(e, 30)) end
+    if not ok or not ed then
+      E.set_screen(asking.back); asking = nil
+      E.note('the keyboard could not be opened (' .. tostring(ok and err or ed) .. ')')
+      return
+    end
+    asking.ed = ed
+  end
+  -- leave the question page without asking
+  local function ask_close()
+    local a = asking
+    asking = nil
+    if a then
+      if a.ed then pcall(function() a.ed:close() end) end
+      E.set_screen(a.back)
+    end
   end
 
   local function items() return A.items(cfg, #chat.msgs > 0, nil, nil, web) end
@@ -971,6 +1000,20 @@ function U.new(E)
     E.draw_status(gg)
   end
 
+  local function draw_ask(gg)
+    if not asking then return end
+    local W, _, TOP = E.dims()
+    local f = F()
+    local a = E.article()
+    E.bar(gg, { 'Back' })
+    gg:text(16, TOP + 6, E.fit(asking.title, f and f.large, W - 32), { font = f and f.large })
+    local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (a and a.title or '')
+    gg:text(16, TOP + 46, E.fit(sub, f and f.small, W - 32), { font = f and f.small })
+    local r = asking.rect
+    gg:rect(r.x, r.y, r.w, r.h)
+    E.draw_status(gg)
+  end
+
   local function draw_chat(gg)
     local W, H, TOP = E.dims()
     local f = F()
@@ -997,7 +1040,8 @@ function U.new(E)
     elseif s == 'aiprov' then draw_prov(gg)
     elseif s == 'aimenu' then draw_menu(gg)
     elseif s == 'aibtns' then draw_btns(gg)
-    elseif s == 'chat' then draw_chat(gg) end
+    elseif s == 'chat' then draw_chat(gg)
+    elseif s == 'aiask' then draw_ask(gg) end
   end
 
   ---------------------------------------------------------------- input
@@ -1011,7 +1055,8 @@ function U.new(E)
   -- conversation when there is one), the AI page to Settings, the Service list to the AI page
   function M.back()
     local s = E.get_screen()
-    if s == 'chat' then E.set_screen('article')
+    if s == 'aiask' then ask_close()
+    elseif s == 'chat' then E.set_screen('article')
     elseif s == 'aimenu' then E.set_screen(#chat.msgs > 0 and 'chat' or 'article')
     elseif s == 'aiset' then E.set_screen('settings')
     elseif s == 'aiprov' or s == 'aibtns' then E.set_screen('aiset') end
@@ -1020,7 +1065,9 @@ function U.new(E)
   function M.tap(x, y)
     local W = E.dims()
     local s = E.get_screen()
-    if s == 'chat' then
+    if s == 'aiask' then
+      if y < 46 then ask_close() end                 -- Back; a tap elsewhere is the keyboard's
+    elseif s == 'chat' then
       if y < 46 then
         local bar = A.chat_bar(cfg)
         local b = bar[E.bar_hit(x, #bar) or 0]

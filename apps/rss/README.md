@@ -208,7 +208,7 @@ To use it, open **Settings → AI**:
 
 With AI on, an open article has one more button in its bar, **AI**. It opens the ready questions
 (**Summarize**, **Key points**, **Explain simply**, **Background**, **What is missing?**, and
-**Translate** when an answer language is set) and **Your question**. The answer is laid
+**Translate** when an answer language is set) and **Your question** (typed on a page of its own: a tap moves the cursor, several lines, up to 512 characters). The answer is laid
 out like an article and paged the same way; **More** returns to the ready questions (with **Your question** for a follow-up; the whole
 conversation goes along) (and **Start over**), Back returns to the article.
 The conversation stays while that article is open.

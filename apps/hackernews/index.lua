@@ -2735,16 +2735,54 @@ function AI.ask(prompt, label)
 end
 
 -- your own question
+-- your own question: a page of its own with the docked keyboard (ctx.input:edit), so a tap in the
+-- text moves the cursor there; several lines, up to 512 characters. Back ends it without asking.
 function AI.ask_own()
   local web = chat.web and A.web_ok(cfg)
-  local title = (#chat.msgs > 0 and 'Ask more' or 'Ask about this story') .. (web and ' (with a web search)' or '')
-  ctx.input:text({ title = title, text = '', max_bytes = 256 }, function(c, v)
-    if type(v) == 'string' and v:match('%S') then
-      local ok, e = pcall(AI.ask, (v:gsub('^%s+', ''):gsub('%s+$', '')))
-      if not ok then ERR = tostring(e) end
-    end
-    kit.refresh()
+  local kh = 0
+  pcall(function() kh = tonumber(ctx.input.keyboard_h) or 0 end)
+  local y = 96
+  AI.asking = { title = (#chat.msgs > 0 and 'Ask more' or 'Your question') .. (web and ' (with a web search)' or ''),
+                back = screen, rect = { x = 16, y = y, w = W - 32, h = math.max(48, H - kh - y - 12) } }
+  screen = 'aiask'
+  local r = AI.asking.rect
+  local ok, ed, err = pcall(function()
+    return ctx.input:edit({ rect = { x = r.x + 4, y = r.y + 4, w = r.w - 8, h = r.h - 8 }, text = '', multiline = true,
+      max_chars = 512, enter = 'done', placeholder = 'Type your question',
+      on_end = function(_, v, how)
+        local back = AI.asking and AI.asking.back or 'aimenu'
+        AI.asking = nil
+        screen = back
+        if how == 'enter' and type(v) == 'string' and v:match('%S') then
+          local okq, e = pcall(AI.ask, (v:gsub('^%s+', ''):gsub('%s+$', '')))
+          if not okq then ERR = tostring(e) end
+        end
+        kit.refresh()
+      end })
   end)
+  if not ok or not ed then
+    screen = AI.asking.back
+    AI.asking = nil
+    status = 'The keyboard could not be opened (' .. tostring(ok and err or ed) .. ')'
+    return
+  end
+  AI.asking.ed = ed
+end
+function AI.ask_close()
+  local a = AI.asking
+  AI.asking = nil
+  if a then
+    if a.ed then pcall(function() a.ed:close() end) end
+    screen = a.back
+  end
+end
+function AI.draw_ask(gg)
+  local a = AI.asking
+  if not a then return end
+  gg:text(16, 12, fit(a.title, 'large', W - 32), { font = kit.font('large') })
+  local sub = chat.passage and ('About: "' .. chat.passage .. '"') or (S and S.row.title or '')
+  gg:text(16, 52, fit(sub, 'small', W - 32), { font = kit.font('small') })
+  gg:rect(a.rect.x, a.rect.y, a.rect.w, a.rect.h)
 end
 
 -- the ready questions: Send first, then the questions (the article's unless only comments go,
@@ -3247,6 +3285,7 @@ local function buttons()
     return A.chat_bar(cfg)
   end
   if screen == 'fyset' then return { 'Back', 'Prev', 'Next' } end
+  if screen == 'aiask' then return {} end           -- the keyboard has the bottom; Back ends it
   return { 'Back' }
 end
 local function button_rects()
@@ -3384,6 +3423,7 @@ function on_draw(c, gg)
     elseif screen == 'thread' then draw_doc(gg, level())
     elseif screen == 'chat' then draw_doc(gg, chat)
     elseif screen == 'aimenu' then AI.draw_menu(gg)
+    elseif screen == 'aiask' then AI.draw_ask(gg)
     elseif screen == 'aiset' then AI.draw_set(gg)
     elseif screen == 'aiprov' then AI.draw_prov(gg)
     elseif screen == 'aibtns' then AI.draw_btns(gg)
@@ -3411,6 +3451,7 @@ end
 
 local function back()
   HL.cancel()
+  if screen == 'aiask' then AI.ask_close(); return end
   if screen == 'chat' then screen = ai_from
   elseif screen == 'aimenu' then screen = #chat.msgs > 0 and 'chat' or ai_from
   elseif screen == 'aiset' or screen == 'fyset' or screen == 'textsize' then screen = 'settings'

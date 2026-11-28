@@ -52,6 +52,17 @@ def run(ns, menu_label, app):
               "write = function(self, n, d) aifiles[n] = d; return true end, remove = function(self, n) aifiles[n] = nil; return true end } "
               "else aifiles = nil end")
     typed = L.eval("function(s) local i = inputs[#inputs]; inputs[#inputs] = nil; if type(i) == 'table' then i = i.fn end; i(ctx, s) end")
+    # a question of your own: the docked keyboard (ctx.input:edit), the cursor where you tap
+    L.execute("aiedits = {}; ctx.input.keyboard_h = 300; ctx.input.edit = function(self, opts) aiedits[#aiedits + 1] = opts; return { close = function() aiedit_closed = true end } end")
+    asked = L.eval("function(s) local o = aiedits[#aiedits]; aiedits[#aiedits] = nil; assert(o, 'no docked editor'); o.on_end(ctx, s, 'enter') end")
+
+    def check_edit():
+        o = L.eval('aiedits[#aiedits]')
+        assert o is not None, 'the question opens the docked keyboard'
+        r = o.rect
+        assert o.multiline and o.max_chars == 512 and r.x is not None and r.w > 0 and r.h > 0 and r.y + r.h <= 800 - 300, 'rect named, above the keyboard'
+        t = texts()
+        assert any(x.startswith(('Your question', 'Ask more')) for x in t), t
     L.execute("if ctx.screen and ctx.screen.set_orientation then ctx.screen:set_orientation('portrait') end")
     base = str(ns['g'].store['config.txt']).replace('screen=landscape', 'screen=portrait')
     assert 'aion' not in base, base
@@ -134,7 +145,7 @@ def run(ns, menu_label, app):
     tap_label('Web search: off')
     assert 'Web search: on' in texts()
     n0 = len(sent)
-    tap_label('Your question'); typed('What is new about it?'); ns['g'].flush()
+    tap_label('Your question'); check_edit(); asked('What is new about it?'); ns['g'].flush()
     assert [x[1] for x in sent[n0:]] == ['https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/v1/tools/search',
                                          'https://api.deepseek.com/v1/chat/completions'], sent[n0:]
     qm, am = json.loads(sent[n0][2])['messages'], json.loads(sent[n0 + 2][2])['messages']
@@ -153,7 +164,7 @@ def run(ns, menu_label, app):
     assert '» Background (web search)' in texts(), texts()
     tap_label('More'); tap_label('Web search: on')          # off: the next one only asks
     n0 = len(sent)
-    tap_label('Your question'); typed('And without?'); ns['g'].flush()
+    tap_label('Your question'); check_edit(); asked('And without?'); ns['g'].flush()
     assert [x[1] for x in sent[n0:]] == ['https://api.deepseek.com/v1/chat/completions'], sent[n0:]
     key('back')
 
