@@ -67,7 +67,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `portwren` | Port Wren | `portwren` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `b4065093-1a41-46a9-a686-083806b27f9c` |
 | `queens` | Queens | `queens` | 1.0.0 | published | 1.0.0 | 2026-11-03 | `bf6810f5-1e65-4774-8cf2-4428f90b18d5` |
 | `riverstead` | Riverstead | `riverstead` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `298e583e-2292-44f7-837f-dc4a34d6440f` |
-| `rss` | RSS | `rss` | 1.5.0 | published | 1.5.0 | 2026-11-17 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
 | `slidepuzzle` | Slide Puzzle | `slidepuzzle` | 1.3.2 | published | 1.3.2 | 2026-11-15 | `115c852b-a613-4070-adab-d4ec60954c63` |
 | `sokoban` | Sokoban | `sokoban` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `be00b928-97d8-49c6-b97c-7852606ef8d8` |
 | `sudoku` | Sudoku | `sudoku` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `9fdc3d51-738a-4331-a16f-e6509c7d2aeb` |
@@ -89,6 +88,7 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `instapaper` | Instapaper | `instapaper` | 1.5.0 | in review | 1.4.0 | 2026-11-27 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
 | `offlinemap` | Offline Map | `offlinemap` | 1.1.1 | in review | 1.1.0 | 2026-11-18 | `7f57203c-f82e-4665-88e8-549f97c8cca2` |
 | `readwise` | Readwise | `readwise` | 1.5.0 | in review | 1.4.0 | 2026-11-27 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
+| `rss` | RSS | `rss` | 1.6.0 | in review | 1.5.0 | 2026-11-28 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
 | `wallabag` | wallabag | `wallabag` | 1.6.0 | in review | 1.5.0 | 2026-11-27 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
 
-50 published, 7 in review or draft, 57 in all.
+49 published, 8 in review or draft, 57 in all.
