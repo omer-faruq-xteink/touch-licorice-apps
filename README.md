@@ -449,7 +449,7 @@ Search or open a random article; it comes as plain text in the language you choo
 Türkçe, Deutsch, ... or any Wikipedia's code) and is paged like an RSS article. The last 30
 articles stay on the reader for reading without Wi-Fi. Offline: the release's pack of English
 Wikipedia's 10 000 vital articles (opening sections), or one made with `wiki2pack.py`; the app then
-opens on a list of sources. [More](apps/wikipedia/README.md)
+opens on a list of sources. **Highlights**: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Needs firmware with API 2.33. [More](apps/wikipedia/README.md)
 
 ### Notebook
 

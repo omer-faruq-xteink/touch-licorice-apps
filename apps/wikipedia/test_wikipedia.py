@@ -108,6 +108,80 @@ assert '1/' + str(art.pages) in t
 bar(3); assert int(A().art().page) == 2
 g.tap(400, 400); assert int(A().art().page) == 3          # tap the right part: next page
 g.tap(40, 400); assert int(A().art().page) == 2           # the left third: back
+
+# highlights (tools/gamekit/highlights.lua): long press, drag, lift; the clipping; the underline;
+# a note from the box (no Ask AI: the app has none); Back closes the box, not the article
+man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
+assert man['api'] == '2.33' and 'folders' in man['permissions'] and man['version'] == '1.1.0', man
+L.execute(r"""
+hpublic = {}
+ctx.files = ctx.files or {}
+ctx.files.folder = function(self, name) if name == 'Public' then return {
+  append = function(self, n, d) hpublic[n] = (hpublic[n] or '') .. d; return true end,
+  size = function(self, n) if hpublic[n] then return #hpublic[n] end return nil, 'not_found' end,
+  write = function() error('MyClippings.txt must never be rewritten') end } end return nil end
+ctx.clock.now = function(self) return { year = 2026, month = 11, day = 29, hour = 9, minute = 5, second = 7, weekday = 0, epoch_sec = 1795942000, valid = true } end
+ctx.input = ctx.input or {}
+ctx.input.keyboard_h = 300
+ctx.input.edit = function(self, opts) hedit = opts; return { close = function() end } end
+function hptr(phase, x, y, gesture) on_input(ctx, { type = 'pointer', phase = phase, x = x, y = y, gesture = gesture }) end
+""")
+
+
+def clips():
+    v = L.globals().hpublic['MyClippings.txt']
+    return str(v) if v is not None else ''
+
+
+def word_at(text_line, k):
+    r = {str(d.s): (int(d.x), int(d.y)) for d in g.draw()}
+    x, y = r[text_line]
+    ws = text_line.split(' ')
+    i = len(' '.join(ws[:k])) + (1 if k else 0)
+    return x + i * 10 + len(ws[k]) * 5, y + 5
+
+
+def long_press(x, y, x2=None):
+    for ph, px in (('down', x), ('hold', x)) + ((('move', x2),) if x2 is not None else ()):
+        L.globals().hptr(ph, px, y)
+    L.globals().hptr('up', x2 if x2 is not None else x, y, 'long')
+
+
+line = next(t for t in g.texts() if t.startswith('Paragraph') and len(t.split()) >= 5)
+x1, y1 = word_at(line, 1)
+x2, _ = word_at(line, 3)
+want = ' '.join(line.split()[1:4])
+long_press(x1, y1, x2)
+assert '\twen:Istanbul\t' in '\t' + str(g.store['highlights.txt']) and want in str(g.store['highlights.txt']), g.store['highlights.txt']
+c = clips()
+assert c.startswith('Istanbul (Wikipedia en)\n- Your Highlight at ') and '| Added on Sunday, 29 November 2026 09:05:07\n\n' + want + '\n==========\n' in c, c
+assert any(int(r.h) == 2 and r.fill for r in g.rects()), 'underlined'
+assert int(A().art().page) == 2 and str(A().screen()) == 'article'
+long_press(x1, y1)
+t = g.texts()
+assert 'Add note' in t and 'Remove highlight' in t and not any(s.startswith('Ask AI') for s in t), t
+g.tap_label('Add note')
+L.globals().hedit.on_end(None, 'Founded 1453?', 'enter')
+assert clips().endswith('\n\nFounded 1453?\n==========\n') and '- Your Note at ' in clips(), clips()[-160:]
+long_press(x1, y1)
+assert 'Edit note' in g.texts()
+g.key('back')
+assert 'Edit note' not in g.texts() and str(A().screen()) == 'article' and int(A().art().page) == 2
+# over the page: lift on its last word, the next page shows with the banner, a tap there ends it
+body = sorted([(int(d.y), str(d.s)) for d in g.draw() if int(d.x) == 12 and 64 < int(d.y) < 800 - 40 and str(d.s).strip()])
+last = body[-1][1]
+lx, ly = word_at(last, len(last.split()) - 1)
+n_clips = clips().count('==========')
+long_press(lx, ly)
+assert int(A().art().page) == 3 and any('The highlight goes on' in s for s in g.texts()), (A().art().page, g.texts()[:3])
+first = sorted([(int(d.y), str(d.s)) for d in g.draw() if int(d.x) == 12 and 64 < int(d.y) < 760 and len(str(d.s).split()) >= 2])[0][1]
+fx, fy = word_at(first, 1)
+g.tap(fx, fy)
+entry = clips().split('==========\n')[-2]
+assert clips().count('==========') == n_clips + 1 and entry.rstrip('\n').endswith(' '.join(first.split()[:2])), entry[-120:]
+assert not any('The highlight goes on' in s for s in g.texts()) and int(A().art().page) == 3
+g.no_err()
+print('wikipedia: highlights OK')
 bar(1); assert str(A().screen()) == 'results'
 bar(1); assert str(A().screen()) == 'home'
 

@@ -1,4 +1,4 @@
-# Wikipedia — XTOS Licorice mini app (API 2.9)
+# Wikipedia — XTOS Licorice mini app (API 2.33)
 
 Read Wikipedia on the reader over Wi-Fi.
 
@@ -16,6 +16,26 @@ Read Wikipedia on the reader over Wi-Fi.
   fonts may not carry scripts other than Latin.
 - **Read before**: the last 30 articles are kept on the reader and open without Wi-Fi.
 - Wi-Fi is kept up while the app is in use (as in the RSS app) and let go when you leave it.
+
+## Highlights
+
+Mark passages while reading, online, in an article read before or from a pack.
+
+- **Long press** a word: it is framed, the highlight has started. **Drag**: the words up to your
+  finger are framed. **Lift** the finger: the highlight is saved ("Highlighted") and underlined
+  whenever the article is opened again, also after the text size changes.
+- **Over the page**: lift on the page's last word (or below the last line) and the page turns,
+  with "The highlight goes on: tap or drag to where it ends" at the top; a tap or drag there ends
+  it. A long article's highlight stays within its part (about 20 000 characters).
+- A **long press on highlighted text** opens its box: the passage, its note, **Remove highlight**
+  (tap twice), **Add note** / **Edit note** and **Close**. A note is written on a page with the
+  passage and the keyboard (up to 512 characters, several lines); a noted highlight has a small
+  square after its last word.
+- **`Public/MyClippings.txt`** on the SD card collects every highlight and note, with those of the
+  other reading apps, in a Kindle's layout ("Istanbul (Wikipedia en)", or the pack's name; a long
+  article's later parts as "Title, part 2"), newest last; removing a highlight in the app leaves
+  it there. Read and export it with the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/).
+- Needs firmware **26112401** or later (API 2.33, the card's shared `Public` folder).
 
 ## Offline packs
 

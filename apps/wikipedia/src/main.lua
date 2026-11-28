@@ -1,4 +1,6 @@
--- Wikipedia reader for XTOS Licorice, API 2.9 (uses tools/gamekit). Needs Wi-Fi.
+-- Wikipedia reader for XTOS Licorice, API 2.33 (uses tools/gamekit). Needs Wi-Fi.
+-- Highlights and notes (tools/gamekit/highlights.lua): a long press on a word starts one;
+-- every highlight and note also goes to Public/MyClippings.txt.
 --
 -- Search, a random article, or one read before (kept for offline reading). Articles come as
 -- plain text from the MediaWiki API of the chosen language's Wikipedia (the TextExtracts
@@ -40,6 +42,7 @@ local packs = {}                       -- offline packs: { key, name, articles, 
 local source = nil                     -- the pack in use; nil: online
 local results, results_q, results_top = {}, '', 1
 local art = { title = '', lines = {}, starts = { 1 }, page = 1, pages = 1 }
+local HL, HLX = nil, {}                -- highlights: the module and this app's side (defined below)
 local history = {}                     -- { { title, lang, file } ... } newest first
 local status, loading = nil, nil
 local ERR = nil
@@ -47,6 +50,7 @@ local RESULT_ROWS = 8
 
 local function short(s, n) return kit.short(tostring(s or ''), n) end
 local function refresh() kit.refresh() end
+local function HL_fit(v) return kit.short(v, 46) end
 
 ------------------------------------------------------------------ settings and storage
 
@@ -303,47 +307,65 @@ local function measure(font, s)
   return w
 end
 
-local function wrap_para(out, para, fname, width)
+-- base (optional): the byte offset of para in the article's text; each line then carries the
+-- offset of each of its words (wo) and the document (dk), for highlights
+local function wrap_para(out, para, fname, width, base, dk)
   local font = kit.font(fname)
   local lh = kit.line_h(fname)
-  local function push(s) out[#out + 1] = { s = s, f = fname, h = lh + 2 } end
-  local line, lw = '', 0
+  local function push(s, wo) out[#out + 1] = { s = s, f = fname, h = lh + 2, wo = wo, dk = wo and dk or nil } end
+  local line, lw, wo = '', 0, base and {} or nil
   local space_w = measure(font, ' ')
-  for word in para:gmatch('[^ \t]+') do
+  for at, word in para:gmatch('()([^ \t]+)') do
+    local off = base and (base + at - 1)
     local ww = measure(font, word)
     if ww > width then
-      if line ~= '' then push(line); line, lw = '', 0 end
-      local piece = ''
+      if line ~= '' then push(line, wo); line, lw = '', 0 end
+      local piece, pstart = '', off
       for ch in word:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
-        if measure(font, piece .. ch) > width then push(piece); piece = ch else piece = piece .. ch end
+        if measure(font, piece .. ch) > width then
+          push(piece, base and { pstart } or nil)
+          pstart = pstart and (pstart + #piece)
+          piece = ch
+        else piece = piece .. ch end
       end
-      line, lw = piece, measure(font, piece)
-    elseif line == '' then line, lw = word, ww
-    elseif lw + space_w + ww <= width then line, lw = line .. ' ' .. word, lw + space_w + ww
-    else push(line); line, lw = word, ww end
+      line, lw, wo = piece, measure(font, piece), base and { pstart } or nil
+    elseif line == '' then line, lw, wo = word, ww, base and { off } or nil
+    elseif lw + space_w + ww <= width then
+      line, lw = line .. ' ' .. word, lw + space_w + ww
+      if wo then wo[#wo + 1] = off end
+    else push(line, wo); line, lw, wo = word, ww, base and { off } or nil end
   end
-  if line ~= '' then push(line) end
+  if line ~= '' then push(line, wo) end
 end
 
-local function layout(title, text)
+-- part: which part of a long article this is (highlights are kept per part)
+local function layout(title, text, part)
   measure_cache, measure_n = {}, 0
   local S = SIZES[cfg.size]
   local out = {}
+  local where = source and source.key or art.lang or cfg.lang
+  local dk = 'w' .. where .. ':' .. title .. ((part or 1) > 1 and ('#' .. part) or '')
   local function gap(h) out[#out + 1] = { s = '', f = 'small', h = h } end
   wrap_para(out, title, 'large', W - 24)
   out[#out + 1] = { s = '', f = 'small', h = 10, rule = true }
   gap(6)
-  for para in (text .. '\n'):gmatch('([^\n]*)\n') do
+  for at, para in (text .. '\n'):gmatch('()([^\n]*)\n') do
     local level, head = para:match('^(=+)%s*(.-)%s*=+$')
     if level then
       gap(8)
-      wrap_para(out, head, #level <= 2 and S.head or S.body, W - 24)
+      wrap_para(out, head, #level <= 2 and S.head or S.body, W - 24, at + (para:find(head, 1, true) or 1) - 1, dk)
       if #level > 2 then out[#out].bold = true end
       gap(4)
     elseif para:match('%S') then
-      wrap_para(out, para, S.body, W - 24)
+      wrap_para(out, para, S.body, W - 24, at, dk)
       gap(8)
     end
+  end
+  if HL then
+    local pk = pack_by_key(where)
+    HL.doc(dk, { text = text, title = title .. ((part or 1) > 1 and (', part ' .. part) or ''), kind = 'article',
+      site = pk and pk.name or ('Wikipedia ' .. where),
+      pct = function(o) return #text > 0 and math.floor((o - 1) * 100 / #text) or 0 end })
   end
   art.title, art.lines, art.starts = title, out, { 1 }
   local avail, used = H - TOP - 60, 0
@@ -355,7 +377,7 @@ local function layout(title, text)
 end
 
 local function show_article(title, text)
-  layout(title, text)
+  layout(title, text, 1)
   art.part, art.more, art.offs = 1, false, { 0 }
   screen, status = 'article', nil
 end
@@ -443,7 +465,7 @@ local function show_part(title, text, k, more)
   local note
   if more then note = '\n\n(Part ' .. k .. '. Next: part ' .. (k + 1) .. '.)'
   elseif k > 1 then note = '\n\n(End of the article, part ' .. k .. '.)' end
-  layout(title, tidy(text) .. (note or ''))
+  layout(title, tidy(text) .. (note or ''), k)
   art.part, art.more = k, more
   art.offs[k + 1] = more and (art.offs[k] + #text) or nil
   screen, status = 'article', nil
@@ -460,6 +482,7 @@ end
 
 local function open_title(title, file)
   if source then
+    art.lang = source.key
     local text = file and pack_article(file, title)
     if not text then status = 'Not found in the pack.'; return end
     remember_offline(source, title, file)
@@ -485,6 +508,7 @@ end
 
 local function open_random()
   if source then
+    art.lang = source.key
     local sh = source.shards[math.random(#source.shards)]
     local n, want = 0, math.random(sh.count)
     for t, text in (shard_text(sh.file) or ''):gmatch('([^\t\n]+)\t([^\n]*)\n') do
@@ -532,6 +556,7 @@ local function ask_search()
 end
 
 local function open_history(h)
+  art.lang = h.lang                      -- the language or the pack: the highlights' document
   local pack = pack_by_key(h.lang)
   if pack and h.file:sub(1, 2) ~= 'a_' then
     local text = pack_article(h.file, h.title)
@@ -640,6 +665,7 @@ local function draw_article(gg)
     elseif ln.s ~= '' then
       gg:text(12, y, ln.s, { font = kit.font(ln.f) })
       if ln.bold then gg:text(13, y, ln.s, { font = kit.font(ln.f) }) end
+      if ln.wo then HLX.mark(gg, ln, y) end
     end
     y = y + ln.h
   end
@@ -663,6 +689,85 @@ local function draw_home(gg)
   end
 end
 
+------------------------------------------------------------------ highlights (highlights.lua)
+
+HL = require('highlights').new({
+  read = function(n) return kit.read(n) end, write = function(n, v) kit.write(n, v) end,
+  public = function() local ok, f = pcall(function() return ctx.files:folder('Public') end); return ok and f or nil end,
+  now = function() local ok, t = pcall(function() return ctx.clock:now() end); return ok and type(t) == 'table' and t or {} end,
+  measure = function(f, v) return measure(kit.font(f), v) end,
+  note = function(v) status = v end, refresh = function() refresh() end,
+  fit = function(v, font, w)
+    if kit.width(font, v) <= w then return v end
+    while #v > 1 and kit.width(font, v .. '…') > w do v = v:sub(1, -2):gsub('[\192-\255][\128-\191]*$', '') end
+    return v .. '…'
+  end,
+  dims = function() return W, H end,
+  has_next = function() return art.page < art.pages end,
+})
+
+-- the text lines on the page shown, where draw_article puts them
+function HLX.rows()
+  local rows, y = {}, TOP + 6
+  local first = art.starts[art.page] or 1
+  local last = (art.starts[art.page + 1] or (#art.lines + 1)) - 1
+  for i = first, last do
+    local ln = art.lines[i]
+    if ln.wo then rows[#rows + 1] = { ln = ln, x = 12, y = y } end
+    y = y + ln.h
+  end
+  return rows
+end
+
+-- a line's marks: the words being selected framed, highlighted ones underlined
+function HLX.mark(gg, ln, y)
+  for _, m in ipairs(HL.marks({ ln = ln, x = 12, y = y })) do
+    if m.sel then gg:rect(m.x1 - 3, y - 2, m.x2 - m.x1 + 6, ln.h + 2, { line_width = 2 })
+    else gg:rect(m.x1, y + ln.h - 4, m.x2 - m.x1, 2, { fill = true }) end
+    if m.note then gg:rect(m.x2 + 3, y + 4, 6, 6, { fill = true }) end   -- it has a note
+  end
+end
+
+-- over the bar while a highlight goes on to the next page; its box; the note screen
+function HLX.overlay(gg)
+  local b = HL.banner()
+  if b then
+    local cut = b:find('%. ') or #b
+    gg:rect(0, 0, W, TOP - 4, { fill = true, color = 0 })
+    gg:text(8, 8, HL_fit(b:sub(1, cut)), { font = kit.font('small') })
+    gg:text(8, 32, HL_fit(b:sub(cut + 2)), { font = kit.font('small') })
+    gg:line(0, TOP - 4, W, TOP - 4)
+  end
+  if HL.box() then HL.box_draw(gg) end
+  HL.note_draw(gg)
+end
+
+-- a long press on a word starts a highlight (on a highlight: its box), the drag extends it, the
+-- lift ends it or goes on to the next page; while it goes on, a tap or drag there ends it
+function HLX.after(r)
+  if r == 'continue' then art.page = math.min(art.pages, art.page + 1); HL.next_page(HLX.rows()) end
+end
+function HLX.pointer(ev)
+  local x, y, ph = ev.x or 0, ev.y or 0, ev.phase
+  if HL.editing() then return true end             -- the keyboard's text area has the screen
+  if HL.box() then
+    if HLX.skip_up then if ph == 'up' then HLX.skip_up = nil end; return true end
+    if ph == 'up' and not tostring(ev.gesture or ''):match('^swipe') then HL.box_tap(x, y) end
+    return true
+  end
+  if HL.selecting() then
+    if ph == 'move' then HL.move(x, y, HLX.rows())
+    elseif ph == 'up' then HLX.after(HL.up(x, y, HLX.rows())) end
+    return true
+  end
+  if ph == 'hold' and y >= TOP then
+    local r = HL.hold(x, y, HLX.rows())
+    if r == 'box' then HLX.skip_up = true end
+    if r then return true end
+  end
+  return false
+end
+
 function on_draw(c, gg)
   if not gg then return end
   local ok, e = pcall(function()
@@ -682,6 +787,7 @@ function on_draw(c, gg)
       gg:rect(0, H - 40, W, 40, { line_width = 1 })
       gg:text(12, H - 32, short(line, 48), { font = kit.font('small') })
     end
+    if screen == 'article' then HLX.overlay(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, short('draw ERR ' .. tostring(e), 46)) end) end
 end
@@ -760,6 +866,7 @@ function on_input(c, ev)
   local ok, e = pcall(function()
     if type(ev) ~= 'table' then return end
     keep_wifi()
+    if ev.type == 'pointer' and screen == 'article' and not kit.modal() and HLX.pointer(ev) then return end
     if ev.type == 'pointer' and ev.phase == 'up' then
       if ev.gesture == 'swipe_left' or ev.gesture == 'swipe_up' then page(1)
       elseif ev.gesture == 'swipe_right' or ev.gesture == 'swipe_down' then page(-1)
@@ -767,6 +874,9 @@ function on_input(c, ev)
     elseif ev.type == 'key' and ev.key == 'back' then
       -- Back acts on its release (the host reads only the up event's answer)
       if ev.phase ~= 'up' and ev.phase ~= nil then return end
+      if HL.editing() then HL.note_back(); return end   -- the note screen, a highlight's box, one going on
+      if HL.box() then HL.box_back(); return end
+      if HL.going() then HL.finish(); return end
       -- it closes a box, goes home, from home to the sources (with packs); the outermost of those
       -- (the sources, or home without packs) leaves it to the host, which offers to exit
       if kit.modal() then
@@ -775,7 +885,8 @@ function on_input(c, ev)
       elseif screen ~= 'home' then screen = 'home'
       else screen = 'sources' end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
-      if kit.modal() then return end
+      if kit.modal() or HL.editing() or HL.box() then return end
+      if HL.going() then HL.finish() end            -- a page key ends it at the end of the page before
       if ev.key == 'down' or ev.key == 'right' then page(1)
       elseif ev.key == 'up' or ev.key == 'left' then page(-1) end
     end
