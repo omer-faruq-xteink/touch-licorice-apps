@@ -15,6 +15,7 @@ local SITE = 'https://omer-faruq-xteink.github.io/touch-licorice-apps/'
 -- constants kept in one table (the main chunk is near Lua's 200-locals limit)
 local K = { GUIDE = SITE .. 'tools/worker/?for=rss-local', CATALOG = SITE .. 'rss/catalog.json',
             QR_PX = 200,                 -- the source QR code at the end of an article, at most this wide
+            LINK_DEPTH = 5,              -- pages opened from links that Back returns through
             LIST_MAX_ITEMS = 240,        -- list rows kept in memory as pages are appended
             WIFI_KEEP_MS = 5 * 60 * 1000, KEY_GAP_MS = 250 }
 
@@ -207,6 +208,7 @@ local feeds = { items = {}, top = 1, path = {} }   -- path: the folder open in a
 local tags = { items = {}, top = 1 }
 local function names() return screen == 'tags' and tags or feeds end
 local function on_names() return screen == 'feeds' or screen == 'tags' end
+local LX = { stack = {} }     -- links in articles (tools/gamekit/links.lua): mod, box, stack (Back), open
 -- article screen
 local OF, OFR = nil, {}       -- offline articles (tools/gamekit/offline.lua) and the RSS side of them
 local HL, HLX, UI = nil, {}, nil   -- highlights (the module, this app's side) and the AI screens, made below
@@ -306,12 +308,12 @@ local function fetch_image(url, on_done, accept)
   end, true)
 end
 
-local function request(path, on_done, label)
+local function request(path, on_done, label, user)
   local url, headers = request_target(path)
   if not url then note('set the host in Settings'); on_done(nil, 'no host'); return end
   keep_wifi()
   -- articles may wait for the Worker's full-text services; lists answer quickly
-  local timeout = path:find('/api/article/', 1, true) and 60000 or 30000
+  local timeout = (path:find('/api/article/', 1, true) or path:find('/api/read?', 1, true)) and 60000 or 30000
   net_submit({ url = url, method = 'GET', headers = headers }, label or ('loading ' .. short(path, 30)), timeout, function(resp, err)
     if err then on_done(nil, err); return end
     if type(resp) ~= 'table' then on_done(nil, 'no response'); return end
@@ -325,7 +327,7 @@ local function request(path, on_done, label)
     if data.error then on_done(nil, tostring(data.error)); return end
     note_accounts(data, body, path)
     on_done(data, nil, body)
-  end)
+  end, user)
   refresh()
 end
 
@@ -418,11 +420,16 @@ end
 
 -- base (optional): the byte offset of para in the article's text; each line then carries the
 -- offset of each of its words (wo) and the document (dk), for highlights (highlights.lua)
-local function wrap_para(out, para, fname, width, indent, base, dk)
+local function wrap_para(out, para, fname, width, indent, base, dk, lat)
   local font = font_of(fname)
   local okl, lh = pcall(function() return font.line_height end)
   lh = (okl and tonumber(lh)) or (type(fname) == 'number' and fname * 5 // 4) or (fname == 'large' and 30 or fname == 'small' and 20 or 24)
-  local function push(s, wo) out[#out + 1] = { s = s, f = fname, h = lh, x = indent, wo = wo, dk = wo and dk or nil } end
+  local lk = nil                -- the line's link marks: { {a = byte in its text, link} }
+  local function push(s, wo) out[#out + 1] = { s = s, f = fname, h = lh, x = indent, wo = wo, dk = wo and dk or nil, lk = lk }; lk = nil end
+  local function mark(word, off, a)
+    local l = word:sub(1, 5) == '[URL]' and LX.mod.word(lat, off)
+    if l then lk = lk or {}; lk[#lk + 1] = { a = a, link = l } end
+  end
   if not font then push(para); return end
   local line, lw, wo = '', 0, base and {} or nil
   local function measure(f, t) return measure_fk(f, t, fname) end
@@ -442,11 +449,12 @@ local function wrap_para(out, para, fname, width, indent, base, dk)
         else piece = piece .. ch end
       end
       line, lw, wo = piece, measure(font, piece), base and { pstart } or nil
-    elseif line == '' then line, lw, wo = word, ww, base and { off } or nil
+    elseif line == '' then line, lw, wo = word, ww, base and { off } or nil; mark(word, off, 1)
     elseif lw + space_w + ww <= width then
+      mark(word, off, #line + 2)
       line, lw = line .. ' ' .. word, lw + space_w + ww
       if wo then wo[#wo + 1] = off end
-    else push(line, wo); line, lw, wo = word, ww, base and { off } or nil end
+    else push(line, wo); line, lw, wo = word, ww, base and { off } or nil; mark(word, off, 1) end
   end
   if line ~= '' then push(line, wo) end
 end
@@ -465,7 +473,7 @@ local function layout_article(data)
   -- when the title is no bigger than the text, a rule under it keeps it apart
   if S.rule then gap(8); out[#out + 1] = { s = '', f = 'small', h = 6, x = 0, rule = true } end
   gap(14)
-  local text = data.text or ''
+  local text, hltext, lmarks = LX.mod.prepare(data.text or '', data.links)
   local dk = 's' .. (art.off or (tostring(art.id):match('^l') and art.id) or ('c' .. (acct or '1') .. '_' .. tostring(art.id)))
   local info = {}
   for _, im in ipairs(type(data.images) == 'table' and data.images or {}) do
@@ -489,10 +497,10 @@ local function layout_article(data)
     elseif para ~= '' then
       for lat, line in (para .. '\n'):gmatch('()([^\n]*)\n') do
         local b = pbase + lat - 1
-        if line:sub(1, 2) == '# ' then wrap_para(out, line:sub(3), S.head, W - 24, 0, b + 2, dk)
-        elseif line:sub(1, 2) == '> ' then wrap_para(out, line:sub(3), S.body, W - 48, 24, b + 2, dk)
-        elseif line:sub(1, 4) == '• ' then wrap_para(out, line, S.body, W - 40, 16, b, dk)  -- the bullet is 3 UTF-8 bytes
-        elseif line ~= '' then wrap_para(out, line, S.body, W - 24, 0, b, dk) end
+        if line:sub(1, 2) == '# ' then wrap_para(out, line:sub(3), S.head, W - 24, 0, b + 2, dk, lmarks)
+        elseif line:sub(1, 2) == '> ' then wrap_para(out, line:sub(3), S.body, W - 48, 24, b + 2, dk, lmarks)
+        elseif line:sub(1, 4) == '• ' then wrap_para(out, line, S.body, W - 40, 16, b, dk, lmarks)  -- the bullet is 3 UTF-8 bytes
+        elseif line ~= '' then wrap_para(out, line, S.body, W - 24, 0, b, dk, lmarks) end
       end
       gap(10)
     end
@@ -518,7 +526,7 @@ local function layout_article(data)
   art.page = 1
   art.title = data.title or ''
   if HL then
-    HL.doc(dk, { text = text, title = data.title or art.title, kind = 'article',
+    HL.doc(dk, { text = hltext, title = data.title or art.title, kind = 'article',
       site = data.feed or art.feed,
       pct = function(o) return #text > 0 and math.floor((o - 1) * 100 / #text) or 0 end })
   end
@@ -707,6 +715,7 @@ end
 local open_local_article      -- feeds on the reader: below
 
 local function open_article(item)
+  LX.stack, LX.want = {}, nil
   art.off = nil
   if item.off then OFR.open(item); return end
   if item['local'] then open_local_article(item); return end
@@ -727,7 +736,7 @@ local function open_article(item)
     end
   end
   local id = art.id
-  request('/api/article/' .. art.id .. '?max=' .. TEXT_MAX .. '&mark=1' .. (cfg.images and '&images=1' or ''), function(data, err, raw)
+  request('/api/article/' .. art.id .. '?max=' .. TEXT_MAX .. '&mark=1' .. (cfg.images and '&images=1' or '') .. '&links=1', function(data, err, raw)
     if art.id ~= id then return end                 -- another article was opened meanwhile
     if data then
       layout_article(data); note('')
@@ -743,6 +752,7 @@ end
 -- An article of a feed on the reader: its own text when the feed carries it, else the full text
 -- through the Worker (when Full text is on), else the summary, saying how to get more.
 open_local_article = function(item)
+  LX.stack, LX.want = {}, nil
   art.id = 'l' .. F.hash(item.feed_url .. '|' .. item.id)
   art.title, art.feed, art.date = item.title or '', item.feed or '', item.date or ''
   art.lines, art.starts, art.page, art.pages, art.cached = {}, { 1 }, 1, 1, false
@@ -750,15 +760,16 @@ open_local_article = function(item)
   screen = 'article'
   release_images()
   if not item.read then Lib.mark(item, 'r', true) end
-  local function show(text, imgs, source)
-    layout_article({ title = item.title, feed = item.feed, date = item.date, url = item.url, text = text, images = imgs, source = source })
+  local function show(text, imgs, source, links)
+    layout_article({ title = item.title, feed = item.feed, date = item.date, url = item.url, text = text, images = imgs, source = source, links = links })
     load_page_images()
   end
   local summary = (item.excerpt and item.excerpt ~= '') and item.excerpt or '(no summary in the feed)'
   local html = item.has_text and not item.via_worker and Lib.content(item) or nil
   if html and not cfg.full then
     local imgs = cfg.images and {} or nil
-    show(F.html_to_text(html, TEXT_MAX, imgs, item.url), imgs)
+    local lk = {}
+    show(F.html_to_text(html, TEXT_MAX, imgs, item.url, lk), imgs, nil, lk)
     return
   end
   local worker = base_url() ~= nil
@@ -766,7 +777,8 @@ open_local_article = function(item)
     local path = cfg.full and ('/api/read?max=' .. TEXT_MAX .. '&url=' .. urlenc(item.url))
       or ('/api/feed?url=' .. urlenc(item.feed_url) .. '&id=' .. urlenc(item.id) .. '&max=' .. TEXT_MAX)
     if cfg.images then path = path .. '&images=1' end
-    local cname = 'b' .. F.hash(path) .. (cfg.images and 'i' or '') .. '.txt'
+    local cname = 'b' .. F.hash(path) .. (cfg.images and 'i' or '') .. '.txt'   -- as before links: old copies stay found
+    path = path .. '&links=1'
     local cached = cache_read(cname)
     local okj, data = false, nil
     if cached then okj, data = pcall(function() return ctx.json:decode(cached) end) end
@@ -785,7 +797,8 @@ open_local_article = function(item)
         if raw then cache_write(cname, raw); cache_touch(cname) end
       elseif html then                                -- the feed's own text, when the service fails
         local imgs = cfg.images and {} or nil
-        show(F.html_to_text(html, TEXT_MAX, imgs, item.url), imgs)
+        local lk = {}
+    show(F.html_to_text(html, TEXT_MAX, imgs, item.url, lk), imgs, nil, lk)
         note('full text: ' .. short(err or 'nothing found', 30))
       else
         show(summary .. '\n\n(The full text could not be loaded: ' .. short(err or 'nothing found', 40) .. '.)')
@@ -795,7 +808,8 @@ open_local_article = function(item)
   end
   if html then
     local imgs = cfg.images and {} or nil
-    show(F.html_to_text(html, TEXT_MAX, imgs, item.url), imgs)
+    local lk = {}
+    show(F.html_to_text(html, TEXT_MAX, imgs, item.url, lk), imgs, nil, lk)
     return
   end
   if cfg.full then
@@ -863,15 +877,19 @@ function OFR.local_text(w, done)
   end
   local function from_html()                         -- the feed's own text (Images on: with its pictures' places)
     local imgs = cfg.images and {} or nil
-    return art_of(F.html_to_text(html, TEXT_MAX, imgs, w.url), nil, imgs)
+    local lk = {}
+    local a = art_of(F.html_to_text(html, TEXT_MAX, imgs, w.url, lk), nil, imgs)
+    a.links = lk
+    return a
   end
   local summary = ((w.excerpt or '') ~= '' and w.excerpt or '(no summary in the feed)') .. '\n\nOnly a summary is in this feed.'
   if base_url() and w.url and (cfg.full or w.via_worker) then
     local path = cfg.full and ('/api/read?max=' .. TEXT_MAX .. '&url=' .. urlenc(w.url))
       or ('/api/feed?url=' .. urlenc(w.feed_url) .. '&id=' .. urlenc(w.item_id) .. '&max=' .. TEXT_MAX)
     if cfg.images then path = path .. '&images=1' end
+    path = path .. '&links=1'
     request(path, function(d, err)
-      if d and type(d.text) == 'string' and d.text ~= '' then done(art_of(d.text, d.source, cfg.images and d.images or nil))
+      if d and type(d.text) == 'string' and d.text ~= '' then local a = art_of(d.text, d.source, cfg.images and d.images or nil); a.links = d.links; done(a)
       elseif html then done(from_html())
       elseif err and OF.net_error(err) then done(nil, err)
       else done(art_of(summary)) end
@@ -909,6 +927,17 @@ HL = require('highlights').new({
   ai_on = function() return UI.on() end, ask_ai = function(p, mode) UI.open(p, mode) end,
 })
 
+-- links in articles (tools/gamekit/links.lua): "[URL]" marks, the box, its QR code
+LX.mod = require('links')
+LX.box = LX.mod.new({
+  font = font_of, small = 'small',
+  measure = function(k, s) return measure_fk(font_of(k), s, k) end,
+  line_h = function(k) local f = font_of(k); local ok, h = pcall(function() return f.line_height end); return ok and tonumber(h) or 24 end,
+  dims = function() return W, H end,
+  qr = function(u) return ctx.qr:encode(u) end,
+  refresh = refresh,
+})
+
 OF = require('offline').new({
   read = cache_read, write = cache_write, remove = cache_remove, pre = function() return '' end,
   encode = function(a) local ok, s = pcall(function() return ctx.json:encode(a) end); return ok and s or '' end,
@@ -929,7 +958,7 @@ OF = require('offline').new({
   end,
   fetch = function(w, done)
     if w.src == 'local' then OFR.local_text(w, done); return end
-    OFR.req(w.acct, '/api/article/' .. urlenc(w.item_id) .. '?max=' .. TEXT_MAX .. (cfg.images and '&images=1' or ''), function(d, err)
+    OFR.req(w.acct, '/api/article/' .. urlenc(w.item_id) .. '?max=' .. TEXT_MAX .. (cfg.images and '&images=1' or '') .. '&links=1', function(d, err)
       if not d then done(nil, err); return end
       d.accounts = nil
       if not cfg.images then d.images = nil end
@@ -1722,7 +1751,7 @@ local function draw_article(gg)
     elseif ln.img then draw_image_line(gg, ln, y)
     elseif ln.source then pcall(draw_source_line, gg, ln, y)
     elseif ln.s ~= '' then
-      gg:text(12 + ln.x, y, ln.s, { font = font_of(ln.f) })
+      LX.box.draw_line(gg, ln, 12 + ln.x, y)
       if ln.wo then HLX.mark(gg, ln, y) end
     end
     y = y + ln.h
@@ -1765,7 +1794,8 @@ UI = require('aiui').new({
   article = function()
     if not art.data or #art.lines == 0 then return nil end
     local d = art.data
-    return { id = art.id, title = d.title or art.title, feed = d.feed, date = d.date, url = d.url, text = d.text }
+    return { id = art.id, title = d.title or art.title, feed = d.feed, date = d.date, url = d.url,
+             text = (d.text or ''):gsub('%[%[url:%d+%]%]', '') }      -- the AI gets no link markers
   end,
   reset = function() measure_cache = {} end, folder = 'AppFiles/rss', what = 'an article',
 })
@@ -1903,7 +1933,9 @@ local function draw_impl(gg)
   elseif screen == 'offtree' then OFR.draw_tree(gg)
   elseif screen == 'list' then draw_list(gg)
   elseif on_names() then draw_feeds(gg)
-  elseif screen == 'article' then if FULL.is_open() then FULL.draw(gg) else draw_article(gg) end
+  elseif screen == 'article' then
+    if FULL.is_open() then FULL.draw(gg) else draw_article(gg) end
+    if LX.box.is_open() then LX.box.draw(gg) end
   elseif screen == 'settings' then draw_settings(gg)
   elseif screen == 'add' then draw_add(gg)
   elseif screen == 'catalog' then draw_catalog(gg)
@@ -2119,6 +2151,8 @@ local function tap(x, y)
       elseif b == 4 and UI.on() then UI.open() end
       return
     end
+    local link = LX.box.hit(HLX.rows(), x, y)
+    if link then LX.box.open(link); return end
     if FULL.tap(x, y) then return end              -- Images: on tap
     if x < W / 3 then page_article(-1) else page_article(1) end
   elseif UI.handles(screen) then UI.tap(x, y)
@@ -2280,10 +2314,44 @@ local function preview_step(delta)
   end)
 end
 
+-- a link of the article (the box's Open): the page through the Worker's full-text chain, shown
+-- in the article screen with its own marks; the article is kept for Back (at most LINK_DEPTH)
+LX.open = function(l)
+  if not base_url() then note('Set a Worker in Settings to open links'); return end
+  local from = art.id
+  local u = l.u
+  LX.want = u                 -- the Open that counts: a later one, or leaving, drops an earlier answer
+  request('/api/read?max=' .. TEXT_MAX .. '&url=' .. urlenc(u) .. (cfg.images and '&images=1' or '') .. '&links=1', function(d, err)
+    if LX.want ~= u or art.id ~= from or screen ~= 'article' then return end   -- left or replaced meanwhile
+    LX.want = nil
+    if not (d and type(d.text) == 'string' and d.text ~= '') then note(short('link: ' .. tostring(err or 'no text found'), 44)); return end
+    LX.stack[#LX.stack + 1] = { data = art.data, page = art.page, id = art.id, off = art.off, feed = art.feed, date = art.date, cached = art.cached }
+    if #LX.stack > K.LINK_DEPTH then table.remove(LX.stack, 1) end
+    HL.cancel()
+    release_images()
+    art.id, art.off, art.cached = 'lu' .. F.hash(u), nil, false
+    art.feed, art.date = (u:match('^%a+://([^/?#]+)') or ''):gsub('^www%.', ''), ''
+    d.title = (l.t and l.t ~= '') and l.t or u
+    d.feed, d.date, d.url = art.feed, '', u
+    layout_article(d); note('')
+    load_page_images()
+  end, 'opening the link', true)
+end
+
 -- an article opened from the preview goes back to that preview (now marked read); one opened
 -- straight from the list goes back to the list
 article_back = function()
   HL.cancel()
+  LX.want = nil
+  if #LX.stack > 0 then                    -- back to the article (or page) a link was opened from
+    local b = table.remove(LX.stack)
+    art.id, art.off, art.feed, art.date, art.cached = b.id, b.off, b.feed, b.date, b.cached
+    release_images()
+    layout_article(b.data)
+    art.page = math.min(b.page, art.pages)
+    load_page_images()
+    return
+  end
   OFR.leave()
   screen = 'list'
   local it = art.from_preview
@@ -2646,6 +2714,12 @@ function on_input(c, ev)
     sync_screen()
     if type(ev) ~= 'table' then return end
     if ev.type == 'pointer' then
+      if screen == 'article' and LX.box.is_open() then        -- the link box takes every touch
+        if ev.phase == 'up' and LX.box.tap(ev.x or 0, ev.y or 0) == 'open' then
+          local l = LX.box.link(); LX.box.close(); LX.open(l)
+        end
+        return
+      end
       if ((screen == 'article' and not FULL.is_open()) or screen == 'chat') and HLX.pointer(ev) then return end
       -- a long press (the host reports a "hold" phase and / or a "long" gesture) opens the preview
       if ev.gesture == 'long' or ev.phase == 'hold' then
@@ -2694,6 +2768,7 @@ function on_input(c, ev)
       end
     elseif ev.type == 'key' and key_accepted(ev) then
       local k = ev.key
+      if screen == 'article' and LX.box.is_open() then LX.box.key(k); return end
       if (screen == 'article' or screen == 'chat') and HL.editing() then
         if k == 'back' then HL.note_back() end
         return

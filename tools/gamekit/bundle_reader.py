@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SHARED = ('ai', 'aiui', 'imgview')
 OFFLINE = SHARED + ('offline',)       # Instapaper, wallabag, Readwise: offline articles too
 HIGHLIGHTS = ('highlights',)           # the reading apps: highlights and Public/MyClippings.txt
+LINKS = ('links',)                     # RSS, Hacker News: "[URL]" marks of links in articles
 
 LOADER = """
 local __mods, __loaded = {}, {}

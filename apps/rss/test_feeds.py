@@ -86,6 +86,27 @@ assert text.startswith('# Head\n\nBody text with bold and an image') and '[[img:
 assert imgs[1]['n'] == 1 and imgs[1]['w'] == 456 and imgs[1]['h'] == 304, (imgs[1]['w'], imgs[1]['h'])
 assert 'url=https%3A%2F%2Fexample.com%2Fpic.jpg' in imgs[1]['src'], imgs[1]['src']
 
+# links (a feed read on the reader): "[[url:N]]" after each http(s) link's text, links[] = {t, u}
+lk = L.table()
+html = ('<p>A new <a href="/x">report</a> is out. <a href="mailto:a@b.c">mail</a> <a href="#top">top</a> '
+        '<a href="javascript:x()">js</a> <a href="/y"><img src="/logo.png"></a> '
+        '<a href=\'https://o.example/z?q=1&amp;r=2\'>other <b>s&amp;ite</b></a>.</p>'
+        + ' '.join(f'<a href="/m{i}">m{i}</a>' for i in range(120)))
+text = F.html_to_text(html, 20000, None, 'https://news.example/a/b', lk)
+assert 'A new report[[url:1]] is out.' in text, text[:200]
+assert lk[1]['u'] == 'https://news.example/x' and lk[1]['t'] == 'report', dict(lk[1])
+assert lk[2]['u'] == 'https://o.example/z?q=1&r=2' and lk[2]['t'] == 'other s&ite' and 'other s&ite[[url:2]].' in text, (dict(lk[2]), text[:300])
+assert 'mail top js' in text and 'mail[[' not in text and 'top[[' not in text and 'js[[' not in text
+assert len(lk) == 100 and '[[url:100]]' in text and '[[url:101]]' not in text, len(lk)
+assert '[[url' not in F.html_to_text(html, 20000, None, 'https://news.example/a/b'), 'no list: no markers'
+lk = L.table()
+html = ('<p>Real <a data-href="/track" href="/real">one</a>.</p><a href="/card"><h2>Card title</h2><p>Card text</p></a><p>After.</p>'
+        '<script>var a = "<a href=\\"/js\\">x</a>";</script>')
+text = F.html_to_text(html, 20000, None, 'https://news.example/a/b', lk)
+assert lk[1]['u'] == 'https://news.example/real' and 'Real one[[url:1]].' in text, (dict(lk[1]), text)
+assert 'Card text[[url:2]]' in text and '\n[[url' not in text, repr(text)
+assert lk[2]['t'] == 'Card title Card text' and len(lk) == 2, (dict(lk[2]), len(lk))
+
 a = F.parse_feed(ATOM)
 ai = items(a)
 assert a['title'] == 'Atom Site' and a['link'] == 'https://atom.example/'

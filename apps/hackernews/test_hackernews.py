@@ -210,7 +210,7 @@ assert screen() == 'thread' and requests[-1].endswith('/item/201.json')
 answer_all()
 assert requests[-3:] == [f'https://hacker-news.firebaseio.com/v0/item/{i}.json' for i in (201, 202, 203)], requests[-3:]
 t = page_text()
-for s in ['An essay about Lisp', '5 comments', 'alice · 1 h ago', "It's good.", 'See https://e.example/a > here', '> quoted text',
+for s in ['An essay about Lisp', '5 comments', 'alice · 1 h ago', "It's good.", 'See https://e.example/a  [URL]  > here', '> quoted text',
           'code line 1', 'code line 2', '2 replies >', 'bob · 2 min ago']:
     assert s in t, (s, t)
 lines = [str(x) for x in g.texts()]
@@ -315,7 +315,7 @@ assert screen() == 'settings' and 'medium' in g.texts(), g.texts()
 g.tap_label('Back')
 g.tap(100, row(1))
 answer_all()
-assert any(r.startswith('https://w.example/k/tok/api/read?max=20000&images=1&url=https%3A%2F%2Fwww.example.com%2Flisp%3Fx%3D1') for r in requests), requests[-3:]
+assert any(r.startswith('https://w.example/k/tok/api/read?max=20000&images=1&links=1&url=https%3A%2F%2Fwww.example.com%2Flisp%3Fx%3D1') for r in requests), requests[-3:]
 # the picture on the first page loaded and decoded; the one further on not yet
 assert requests[-1] == 'https://img.example/r?u=1' and L.globals().decoded == 1, requests[-3:]
 assert A().pics()['https://img.example/r?u=1'].img and 'picture...' not in g.texts()

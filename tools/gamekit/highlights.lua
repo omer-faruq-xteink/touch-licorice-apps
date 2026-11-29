@@ -111,6 +111,12 @@ function HL.new(E)
     if text:sub(it.a, it.b) == it.text then return it.a, it.b end
     local s = text:find(it.text, 1, true)
     if s then return s, s + #it.text - 1 end
+    -- the same words with other blanks between them (a link's mark blanked in, or a copy without it)
+    if it.text:find('%s') then
+      local pat = it.text:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0'):gsub('%s+', '%%s+')
+      local a, b = text:find(pat)
+      if a then return a, b end
+    end
     return nil
   end
   local function relocate(dk)
@@ -129,6 +135,7 @@ function HL.new(E)
     docs[dk] = { d = d, spans = {} }
     relocate(dk)
   end
+  function M.doc_data(dk) local D = docs[dk]; return D and D.d end   -- what M.doc was given (tests)
   function M.forget() docs, sel, box = {}, nil, nil end
 
   ---------------------------------------------------------------- words on screen
@@ -262,6 +269,8 @@ function HL.new(E)
     if not D then return nil end
     local full = D.d.text or ''
     local raw = full:sub(s, e)
+    -- nothing but blanks and punctuation (a link's "[URL]" mark is blank in the text): no highlight
+    if not clean(raw):gsub('%p', ''):match('%S') then E.refresh(); return nil end
     local pos, from = 0, 1                        -- which copy of the text this is
     while true do
       local at = full:find(raw, from, true)

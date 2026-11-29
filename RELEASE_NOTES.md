@@ -10,6 +10,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 - **Instapaper, wallabag, Readwise and RSS: Wi-Fi is not kept up in the offline articles.** In Offline articles (RSS: the Offline menu), and in an article or the AI questions opened from there, the app lets Wi-Fi go and nothing done there brings it up: Archive, Star, read marks, reading progress and highlights to send wait and go once the network answers again (or at the next start). Only what you ask for yourself (an AI question, a tapped picture, a download) uses the network there.
 - **Instapaper, wallabag, Readwise, RSS and Hacker News: pictures on tap.** Settings → Images (Hacker News: Pictures) has three values: **off**, **on tap** (a frame marks each picture; a tap on it loads it, a tap beside it turns the page) and **automatic** (as before). In the offline articles pictures load only on a tap even when automatic, so none brings Wi-Fi up unasked.
 - **Instapaper, wallabag, Readwise and RSS: no Wi-Fi at start.** The apps no longer bring Wi-Fi up when they open: the first tap on a menu row other than Offline and Settings does (in RSS also Choose feeds or Download now in Offline; Back from Settings after typing a token or server). Reading only the offline articles needs no Wi-Fi at all; what waited is sent once the network answers.
+- **RSS 1.8.0 and Hacker News 1.7.0: links in articles.** A link shows as a small **[URL]** right after its text (in Hacker News also in comments). A tap on it opens a box with the link's text and address: **Open** reads that page through the Worker and shows it in the app, with its own links (Back returns to the article, on the page you were on); **QR code** shows the address as a QR code to open on the phone. A tap elsewhere still turns the page. Marks come from the rss-opds Worker (updated: it adds them when an app asks with `links=1`; older apps see the same text as before) and, in RSS, from feeds read on the reader. With an older Worker the articles show as before, without marks.
 - **RSS 1.7.1: picture frames in offline copies.** With Images on, a downloaded or kept article remembers where its pictures are (it was text only); in the offline articles each shows as a frame that loads on a tap. Copies saved before stay text only.
 - **Wikipedia 1.1.0: highlights and notes.** A long press on a word starts a highlight, dragging extends it, lifting the finger saves it; it stays underlined, goes on over the next page when lifted on the last word, and a long press on it offers Remove highlight and Add note / Edit note. Online, in articles read before and in offline packs; every highlight and note also goes to `Public/MyClippings.txt`. Wikipedia now needs firmware with **API 2.33**.
 - **New tool: Highlights and notes** ([tools site](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/)): opens `MyClippings.txt` (or a Kindle's `My Clippings.txt`), shows the highlights with their notes by article, with search and a filter, and exports the chosen ones to Markdown, CSV, Excel, JSON or text. Everything in the browser.
@@ -18,11 +19,11 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 | file | content |
 |---|---|
-| `hackernews.xtapp` | Hacker News 1.6.1 |
+| `hackernews.xtapp` | Hacker News 1.7.0 |
 | `hlreview.xtapp` | Highlight Review 1.0.0 (new) |
 | `instapaper.xtapp` | Instapaper 1.6.1 |
 | `readwise.xtapp` | Readwise 1.6.1 |
-| `rss.xtapp` | RSS 1.7.1 |
+| `rss.xtapp` | RSS 1.8.0 |
 | `wallabag.xtapp` | wallabag 1.7.1 |
 | `wikipedia.xtapp` | Wikipedia 1.1.0 |
 | all other packages | unchanged since v0.27.0 |

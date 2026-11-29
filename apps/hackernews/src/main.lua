@@ -39,6 +39,7 @@ local L = nil                   -- the list: { tab, query, rows, top, ids, next,
 local S = nil                   -- the open story: { row, item, article, article_err, lines, pages, page }
 local HL, HLX = nil, {}         -- highlights (tools/gamekit/highlights.lua) and this app's side of them
 local levels = {}               -- comment levels, deepest last: { parent, kids, got, next, page, lines, pages }
+local LX = { stack = {} }       -- links (tools/gamekit/links.lua): mod, box, stack (pages for Back), open, read
 local thread_from = 'list'
 local chat = { msgs = {}, lines = {}, pages = { 1 }, page = 1 }   -- the AI conversation of the open story
 local status, ERR = nil, nil
@@ -298,18 +299,24 @@ local function big_font(plus) local n = size_px(cfg.size); return n and (n + plu
 -- are indented (an article's lose the marker, a comment's keep the ">" its writer typed)
 -- lines of one paragraph with the 1-based byte offset of each word (as N.wrap cuts them); base:
 -- the offset of s in its document, nil for no offsets
-function HLX.wrap(s, fname, w, base)
+function HLX.wrap(s, fname, w, base, lmarks)
   local f, out = kit.font(fname), {}
-  local line, wo = '', base and {} or nil
+  local line, wo, lk = '', base and {} or nil, nil
+  local function mark(word, off, a)       -- a link's "[URL]": the line's lk = { {a = byte in it, link} }
+    local l = lmarks and off and word:sub(1, 5) == '[URL]' and LX.mod.word(lmarks, off)
+    if l then lk = lk or {}; lk[#lk + 1] = { a = a, link = l } end
+  end
   for at, word in s:gmatch('()([^ \t]+)') do
     local off = base and (base + at - 1)
     local cand = line == '' and word or (line .. ' ' .. word)
     if kit.width(f, cand) <= w then
+      mark(word, off, line == '' and 1 or #line + 2)
       line = cand
       if wo then wo[#wo + 1] = off end
     else
-      if line ~= '' then out[#out + 1] = { line, wo } end
+      if line ~= '' then out[#out + 1] = { line, wo, lk }; lk = nil end
       line, wo = word, base and { off } or nil
+      if kit.width(f, word) <= w then mark(word, off, 1) end   -- a word cut into pieces keeps no mark
       while kit.width(f, line) > w do
         local n = 0                                      -- the bytes of whole characters that fit
         for at in line:gmatch('()[%z\1-\127\194-\244][\128-\191]*') do
@@ -323,13 +330,15 @@ function HLX.wrap(s, fname, w, base)
       end
     end
   end
-  out[#out + 1] = { line, (line ~= '' and wo) or nil }
+  out[#out + 1] = { line, (line ~= '' and wo) or nil, lk }
   return out
 end
 
-local function add_text(out, text, cidx, article, images, dk)
+-- links (optional): the text's [[url:N]] marks; returns the text for the highlights (marks blanked)
+local function add_text(out, text, cidx, article, images, dk, links)
   local f = body_font()
-  for pstart, para in (tostring(text) .. '\n'):gmatch('()([^\n]*)\n') do
+  local shown, hl, lmarks = LX.mod.prepare(tostring(text), links)
+  for pstart, para in (shown .. '\n'):gmatch('()([^\n]*)\n') do
     local imgn = tonumber(para:match('^%[%[img:(%d+)%]%]$') or '')
     if imgn then
       -- an article picture (Settings: Images): a box of its size, drawn once loaded
@@ -345,12 +354,13 @@ local function add_text(out, text, cidx, article, images, dk)
       if para:sub(1, 2) == '# ' then font, s = big_font(4), para:sub(3)
       elseif para:sub(1, 1) == '>' then x = 40; if article then s = para:gsub('^>%s*', '') end end
       local base = dk and (pstart + #para - #s) or nil
-      for _k, l in ipairs(HLX.wrap(s, font, W - 16 - x, base)) do
-        out[#out + 1] = { s = l[1], f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx, wo = l[2], dk = l[2] and dk or nil }
+      for _k, l in ipairs(HLX.wrap(s, font, W - 16 - x, base, lmarks)) do
+        out[#out + 1] = { s = l[1], f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx, wo = l[2], dk = l[2] and dk or nil, lk = l[3] }
       end
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 8, cidx = cidx }
     end
   end
+  return hl
 end
 local function add_lines(out, s, font, x, cidx, extra)
   for _k, l in ipairs(N.wrap(s, font, W - 16 - (x or 16))) do
@@ -492,19 +502,18 @@ local function build_story()
   pcall(function() ctx.budget:extend() end)   -- a long article takes more than a callback's 1000 ms
   local r, out = S.row, {}
   add_lines(out, r.title, big_font(8), 16)
-  add_lines(out, meta(r), 'small', 16)
+  if not r.page then add_lines(out, meta(r), 'small', 16) end    -- r.page: a page opened from a link
   if r.url then add_lines(out, N.domain(r.url) or r.url, 'small', 16) end
-  out[#out + 1] = { s = '', f = 'small', x = 0, h = 62, likes = true }    -- More like this / Less like this
+  if not r.page then out[#out + 1] = { s = '', f = 'small', x = 0, h = 62, likes = true } end   -- More like this / Less like this
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
   if S.item and S.item.text then
-    local t = N.text(S.item.text)
-    add_text(out, t, nil, nil, nil, 'hp' .. tostring(r.id))
-    HLX.doc('hp' .. tostring(r.id), t, r)
+    local lk = {}
+    local t = N.text(S.item.text, lk)
+    HLX.doc('hp' .. tostring(r.id), add_text(out, t, nil, nil, nil, 'hp' .. tostring(r.id), lk), r)
   end
   if r.url then
     if S.article then
-      add_text(out, S.article, nil, true, S.images, 'h' .. tostring(r.id))
-      HLX.doc('h' .. tostring(r.id), S.article, r)
+      HLX.doc('h' .. tostring(r.id), add_text(out, S.article, nil, true, S.images, 'h' .. tostring(r.id), S.links), r)
     elseif S.article_err then add_lines(out, 'No article text: ' .. S.article_err .. '.', 'small', 16)
     elseif S.reading then add_lines(out, 'Getting the article...', 'small', 16)
     elseif not worker_url('') then
@@ -534,7 +543,13 @@ local function open_story(row)
     if d.descendants then row.comments = tonumber(d.descendants) or row.comments end
     build_story()
   end)
-  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images ~= 'off' and '&images=1' or '') .. '&url=' .. N.enc(row.url))
+  LX.read(story)
+end
+
+-- the article of a story (or of a page opened from a link) as text through the Worker
+LX.read = function(story)
+  local row = story.row
+  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images ~= 'off' and '&images=1' or '') .. '&links=1&url=' .. N.enc(row.url))
   if url then
     story.reading = true
     local headers = { ['Accept'] = 'application/json' }
@@ -547,6 +562,7 @@ local function open_story(row)
       story.reading = false
       if d and type(d.text) == 'string' and d.text:match('%S') then
         story.article, story.images = d.text, {}
+        story.links = type(d.links) == 'table' and d.links or nil
         for _k, im in ipairs(type(d.images) == 'table' and d.images or {}) do
           local n, w, h = tonumber(im.n), tonumber(im.w), tonumber(im.h)
           if n and w and h and type(im.src) == 'string' then story.images[n] = { n = n, w = w, h = h, src = im.src } end
@@ -574,7 +590,7 @@ local function build_thread(lv)
     add_lines(out, (tonumber(p.descendants) or 0) .. ' comments', 'small', 16)
   else
     add_lines(out, 'Replies to ' .. tostring(p.by or '?'), 'medium', 16)
-    local first = N.wrap(N.text(p.text), 'small', W - 48)
+    local first = N.wrap((N.text(p.text):gsub('%[%[url:%d+%]%]', '')), 'small', W - 48)
     for k = 1, math.min(3, #first) do
       out[#out + 1] = { s = (k == 3 and #first > 3) and kit.short(first[k], 40) or first[k], f = 'small', x = 32, h = 22 }
     end
@@ -586,14 +602,14 @@ local function build_thread(lv)
       local b = {}
       local ago = N.ago(cm.time, now)
       add_lines(b, cm.by .. (ago ~= '' and (' · ' .. ago) or ''), 'small', 16, k, { head = true })
-      add_text(b, cm.text, k, nil, nil, cm.id and ('c' .. cm.id))
+      cm.hl = add_text(b, cm.text, k, nil, nil, cm.id and ('c' .. cm.id), cm.links)
       if #cm.kids > 0 then
         add_lines(b, #cm.kids .. (#cm.kids == 1 and ' reply' or ' replies') .. ' >', 'medium', 260, k, { link = true })
       end
       b[#b + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
       cm.block, cm.block_size = b, cfg.size .. W
     end
-    if cm.id then HLX.doc('c' .. cm.id, cm.text, S and S.row, cm.by) end
+    if cm.id then HLX.doc('c' .. cm.id, cm.hl or cm.text, S and S.row, cm.by) end
     for _j, ln in ipairs(cm.block) do out[#out + 1] = ln end
   end
   if lv.next <= #lv.kids then add_lines(out, 'Loading comments...', 'small', 16)
@@ -616,8 +632,9 @@ local function thread_pump()
     lv.next = lv.next + 1                                  -- a comment that failed is left out
     if not d then status = 'A comment failed: ' .. err end
     if type(d) == 'table' and not d.deleted and not d.dead and d.text then
+      local lk = {}
       lv.got[#lv.got + 1] = { by = tostring(d.by or '?'), time = tonumber(d.time) or 0,
-                              text = N.text(d.text), kids = N.kids(body), id = cid }
+                              text = N.text(d.text, lk), links = lk, kids = N.kids(body), id = cid }
     end
     build_thread(lv)
     thread_pump()
@@ -741,7 +758,10 @@ function AI.content(mode)
   if chat.only then
     return { title = r.title, url = r.url, what = 'a passage of a Hacker News story or its comments', text = chat.passage }
   end
-  local text = S.article or (S.item and S.item.text and N.text(S.item.text)) or ''
+  if r.page then                                           -- a page opened from a link: no comments
+    return { title = r.title, url = r.url, what = 'a web page', text = (S.article or ''):gsub('%[%[url:%d+%]%]', '') }
+  end
+  local text = (S.article or (S.item and S.item.text and N.text(S.item.text)) or ''):gsub('%[%[url:%d+%]%]', '')
   local art = { title = r.title, what = mode == 'article' and 'a Hacker News story' or 'a Hacker News story and its comments' }
   if mode == 'both' or mode == 'article' then art.text, art.url = text, r.url end
   if mode == 'link' then art.url = r.url; if not r.url then art.text = text end end   -- Ask HN: the post is its text
@@ -896,6 +916,11 @@ end
 -- the ready questions: Send first, then the questions (the article's unless only comments go,
 -- the discussion's when comments go), your own question and Start over
 function AI.items()
+  if S and S.row.page then                               -- a page opened from a link: its text only
+    local t = {}
+    for _k, it in ipairs(A.items(cfg, #chat.msgs > 0, nil, false, chat.web)) do t[#t + 1] = it end
+    return t
+  end
   local t = { { 'Send: ' .. AI.send_label(), 'send' } }
   local more = cfg.aisend ~= 'article' and A.DISCUSSION or nil
   for _k, it in ipairs(A.items(cfg, #chat.msgs > 0, more, cfg.aisend == 'comments', chat.web)) do t[#t + 1] = it end
@@ -1036,7 +1061,7 @@ local function draw_doc(gg, doc)
     elseif ln.qr then draw_qr(gg, ln.qr, y)
     elseif ln.img then draw_pic(gg, ln.img, y)
     elseif ln.s ~= '' then
-      gg:text(ln.x, y, ln.s, { font = kit.font(ln.f) })
+      LX.box.draw_line(gg, ln, ln.x, y)
       if ln.wo then HLX.mark(gg, ln, y) end
     end
     y = y + ln.h
@@ -1376,6 +1401,10 @@ end
 
 local function buttons()
   if screen == 'list' then return { 'Prev', 'Next', 'Reload', 'Settings' } end
+  if screen == 'story' and S.row.page then                -- a page opened from a link
+    if AI.on() then return { 'Back', 'Prev', 'Next', 'AI' } end
+    return { 'Back', 'Prev', 'Next' }
+  end
   if screen == 'story' then
     if AI.on() then
       -- "AI" is narrow, so Back / Prev / Next keep room for their words (Back was cut at 66 px)
@@ -1444,6 +1473,30 @@ HL = require('highlights').new({
   has_next = function() local d = HLX.doc_shown(); return d ~= nil and d.page < #d.pages end,
   ai_on = function() return AI.on() end, ask_ai = function(p, mode) AI.open(p, mode) end,
 })
+
+-- links in the article and the comments (tools/gamekit/links.lua): "[URL]" marks, the box, QR
+LX.mod = require('links')
+LX.box = LX.mod.new({
+  font = kit.font, small = 'small',
+  measure = function(k, s) return kit.width(kit.font(k), s) end,
+  line_h = function(k) return kit.line_h(k) end,
+  dims = function() return W, H end,
+  qr = function(u) return ctx.qr:encode(u) end,
+  refresh = kit.refresh,
+})
+
+-- the box's Open: the link's page as text through the Worker, on the story screen; Back returns
+-- to where it was opened (at most 5 pages deep)
+LX.open = function(l)
+  if not worker_url('') then status = 'Set a Worker in Settings to open links'; return end
+  if S then S.lines, S.pages = nil, nil end         -- laid out again on Back: the heap stays small
+  LX.stack[#LX.stack + 1] = { screen = screen, S = S }
+  if #LX.stack > 5 then table.remove(LX.stack, 1) end
+  screen, status = 'story', nil
+  S = { row = { page = true, id = 'u' .. LX.mod.hash(l.u), title = (l.t and l.t ~= '') and l.t or l.u, url = l.u, comments = 0 }, page = 1 }
+  build_story()
+  LX.read(S)
+end
 
 -- a story's text or a comment, as a document of the highlights
 function HLX.doc(dk, text, row, by)
@@ -1544,6 +1597,7 @@ function on_draw(c, gg)
     if line then gg:text(12, BTN_Y + BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
     for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
     if screen == 'story' or screen == 'thread' or screen == 'chat' then HLX.overlay(gg) end
+    if LX.box.is_open() then LX.box.draw(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
@@ -1560,6 +1614,24 @@ end
 
 local function back()
   HL.cancel()
+  if screen == 'story' and S and S.row.page and #LX.stack > 0 then     -- a page opened from a link
+    local b = table.remove(LX.stack)
+    screen, S, status = b.screen, b.S, nil
+    local lv = screen == 'thread' and level() or nil
+    if not S.row.page and (S.reading or not S.item) then
+      -- its answers came while the page showed (and were left): ask again, on the same page
+      local pg = S.page
+      open_story(S.row)
+      S.page, screen = math.min(pg or 1, #S.pages), b.screen
+      if lv then lv.loading = false end
+    elseif S.row.page and S.reading then
+      build_story(); LX.read(S)
+    elseif not S.lines then
+      build_story()                              -- the stack keeps no laid-out lines (memory)
+    end
+    if lv then build_thread(lv); thread_pump() else load_pics() end   -- comments read meanwhile: under the story
+    return
+  end
   if screen == 'aiask' then AI.ask_close(); return end
   if screen == 'chat' then screen = ai_from
   elseif screen == 'aimenu' then screen = #chat.msgs > 0 and 'chat' or ai_from
@@ -1577,6 +1649,7 @@ local function back()
       open_tab('foryou')                           -- topics or mutes changed: asked again
     elseif L.more and (#L.rows == 0 or L.stale) then load_more() end
   end
+  if screen == 'list' then LX.stack = {} end
   status = nil
 end
 
@@ -1696,6 +1769,8 @@ local function tap(x, y, long)
       if long then open_thread(r) else open_story(r) end
     end
   elseif screen == 'story' then
+    local link = y < DOC_BOTTOM and LX.box.hit(HLX.rows(), x, y)
+    if link then LX.box.open(link); return end
     local ln = y < DOC_BOTTOM and doc_line_at(S, y)
     if ln and ln.likes then like_menu(x < W // 2)
     elseif ln and ln.img and cfg.images == 'tap' and not pics[ln.img.src] and not (S.want or {})[ln.img.src] then
@@ -1709,6 +1784,8 @@ local function tap(x, y, long)
     TSZ.tap(x, y)
   elseif screen == 'thread' then
     if y >= DOC_BOTTOM then return end
+    local link = LX.box.hit(HLX.rows(), x, y)
+    if link then LX.box.open(link); return end
     local lv = level()
     local ln = doc_line_at(lv, y)
     local cm = ln and ln.link and lv.got[ln.cidx]
@@ -1785,6 +1862,10 @@ function on_input(c, ev)
     pump()
     if ev.type == 'pointer' then
       local x, y = ev.x or 0, ev.y or 0
+      if LX.box.is_open() then                     -- the link box takes every touch
+        if ev.phase == 'up' and LX.box.tap(x, y) == 'open' then local l = LX.box.link(); LX.box.close(); LX.open(l) end
+        return
+      end
       if (screen == 'story' or screen == 'thread' or screen == 'chat') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
       if ev.phase == 'down' then long_done = false end
       if (ev.gesture == 'long' or ev.phase == 'hold') and not kit.modal() then
@@ -1809,6 +1890,7 @@ function on_input(c, ev)
     elseif ev.type == 'key' and ev.key == 'back' then
       -- Back acts on its release (the host reads only the up event's answer)
       if ev.phase ~= 'up' and ev.phase ~= nil then return end
+      if LX.box.is_open() then LX.box.key('back'); return end
       if HL.editing() then HL.note_back(); return end
       if HL.box() then HL.box_back(); return end
       if HL.going() then HL.finish(); return end
@@ -1820,7 +1902,7 @@ function on_input(c, ev)
         if not FULL.view:key('back') then FULL.close() end
       else back() end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
-      if HL.editing() or HL.box() then return end
+      if LX.box.is_open() or HL.editing() or HL.box() then return end
       if HL.going() then HL.finish() end            -- a page key ends it at the end of the page before
       if FULL.is_open() then FULL.view:key(ev.key)
       elseif not kit.modal() then
@@ -1856,5 +1938,6 @@ if rawget(_G, '__TEST') then
   __TEST.api = { N = N, L = function() return L end, S = function() return S end, screen = function() return screen end,
                  levels = function() return levels end, level = level, cfg = cfg, status = function() return status end,
                  queue = function() return #queue + (inflight and 1 or 0) end, pics = function() return pics end,
-                 chat = function() return chat end, A = A }
+                 chat = function() return chat end, A = A, stack = function() return LX.stack end,
+                 hldoc = function(dk) return HL.doc_data(dk) end, AI_content = function(m) return AI.content(m) end }
 end

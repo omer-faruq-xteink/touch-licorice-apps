@@ -173,7 +173,7 @@ key('back')
 assert 'Article 0' in texts()
 long_ev(100, row_y(2), 'up', 'long')
 tap_label('Open'); g.flush()
-assert requests[-1].endswith('/api/article/102?max=20000&mark=1'), requests[-1]
+assert requests[-1].endswith('/api/article/102?max=20000&mark=1&links=1'), requests[-1]
 tap(50, 20)                                                                           # Back: to the same preview
 t = texts()
 assert 'Close' in t and 'more words' in t and 'Article 0' not in t, t
@@ -276,7 +276,7 @@ assert header() == 'Unread  1-12 / 12+'
 # open article 3 -> text wrapped and paged, mark=1 sent
 tap(100, 56 + 26 + 3 * 58 + 5)
 g.flush()
-assert requests[-1].endswith('/api/article/103?max=20000&mark=1'), requests[-1]
+assert requests[-1].endswith('/api/article/103?max=20000&mark=1&links=1'), requests[-1]
 t = texts()
 assert t[0] == 'Back' and 'Article 3' in t and any(x.startswith('1/') for x in t), t
 pages = int([x for x in t if '/' in x and x[0].isdigit()][0].split('/')[1])
@@ -429,7 +429,7 @@ tap(100, 20)
 tap(100, 100 + 10); g.flush()                          # Unread
 n_req = len(requests)
 tap(100, 56 + 26 + 4 * 58 + 5)                         # Article 4
-assert requests[-1].endswith('/api/article/104?max=20000&mark=1&images=1'), requests[-1]
+assert requests[-1].endswith('/api/article/104?max=20000&mark=1&images=1&links=1'), requests[-1]
 g.step()                                               # article text; the first image is requested
 assert requests[-1] == 'https://images.weserv.nl/?url=AAA&w=456&h=300', requests[-1]
 assert 'Authorization' not in dict(g.last_headers), dict(g.last_headers)   # no Worker credentials to the resizer
@@ -619,7 +619,7 @@ tap_label('Prev')
 # open it (marked read), mark it unread, open again from the offline copy: marked read again
 responses['/api/article/700'] = {'id': '700', 'title': 'Tagged story', 'feed': 'Feed A', 'date': '', 'text': 'Tagged text.'}
 tap_label('Open'); g.flush()
-assert requests[-1].endswith('/api/article/700?max=20000&mark=1&full=1') or requests[-1].endswith('/api/article/700?max=20000&mark=1'), requests[-1]
+assert requests[-1].endswith('/api/article/700?max=20000&mark=1&links=1&full=1') or requests[-1].endswith('/api/article/700?max=20000&mark=1&links=1'), requests[-1]
 key('back')
 tap_label('Mark unread'); g.flush()
 tap_label('Open'); g.flush()

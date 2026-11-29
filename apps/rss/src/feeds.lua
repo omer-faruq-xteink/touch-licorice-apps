@@ -6,7 +6,8 @@
 --   F.parse_opml(text)          -> { title, feeds = { {title, url, site, path} } }  path: folder names, outermost first
 --   F.write_opml(title, feeds)  -> the OPML text
 --   F.date(s)                   -> seconds since 1970 (UTC), or nil
---   F.html_to_text(html, max, imgs, base), F.excerpt(html, n), F.absolute(src, base)
+--   F.html_to_text(html, max, imgs, base, links), F.excerpt(html, n), F.absolute(src, base)
+--                               links (a list): "[[url:N]]" after each http(s) link's text, links[N] = {t, u}
 --   F.hash(s)                   -> 8 hex digits, for file names
 
 local F = {}
@@ -64,6 +65,7 @@ end
 -- width and height in the HTML the picture keeps that shape, fitted to the screen; without them it
 -- fits a 456 x 342 box. Icons and tracking pixels are left out. (As in the wallabag app.)
 local IMG_W, IMG_H, TINY_IMG, MAX_IMAGES = 456, 640, 80, 12
+local MAX_LINKS = 100            -- links kept per article (links.lua shows them)
 
 local function attr(tag, name)
   local v = tag:match('[%s]' .. name .. '%s*=%s*"([^"]*)"') or tag:match('[%s]' .. name .. "%s*=%s*'([^']*)'")
@@ -104,10 +106,24 @@ local BLOCK_END = { p = true, div = true, li = true, blockquote = true, pre = tr
   figcaption = true, dd = true, dt = true, section = true, article = true, header = true, footer = true,
   table = true, ul = true, ol = true, h1 = true, h2 = true, h3 = true, h4 = true, h5 = true, h6 = true }
 
-function F.html_to_text(html, max, imgs, base)
+-- an <a> tag's address when it is an http(s) link (in-page anchors, mailto: and the like are not)
+local function link_of(tag, base)
+  local href = tag:match('%s[Hh][Rr][Ee][Ff]%s*=%s*"([^"]*)"') or tag:match("%s[Hh][Rr][Ee][Ff]%s*=%s*'([^']*)'")
+    or tag:match('%s[Hh][Rr][Ee][Ff]%s*=%s*([^%s>]+)')        -- not data-href
+  if not href then return nil end
+  href = F.decode_entities(href):gsub('^%s+', ''):gsub('%s+$', '')
+  if href == '' or href:sub(1, 1) == '#' then return nil end
+  local scheme = href:match('^([%a][%w+.-]*):')
+  if scheme and scheme:lower() ~= 'http' and scheme:lower() ~= 'https' then return nil end
+  local u = F.absolute(href, base)
+  return u and u:match('^https?://') and u or nil
+end
+
+function F.html_to_text(html, max, imgs, base, links)
   pcall(function() ctx.budget:extend() end)   -- a long article takes more than a callback's 1000 ms
   local src = tostring(html or ''):gsub('<!%-%-.-%-%->', ' ')
   local out, i, n, skip = {}, 1, #src, nil
+  local anchor = nil            -- the open <a>: { u, at = its first piece in out }
   while i <= n do
     local a = src:find('<', i, true)
     if not a then
@@ -124,6 +140,23 @@ function F.html_to_text(html, max, imgs, base)
       if close == '/' and name == skip then skip = nil end
     elseif name then
       if close == '' and DROP[name] and not tag:match('/%s*$') then skip = name
+      elseif links and name == 'a' then
+        if close == '' then
+          local u = #links < MAX_LINKS and link_of(tag, base) or nil
+          anchor = u and { u = u, at = #out + 1 } or nil
+        elseif anchor then
+          local t = F.decode_entities(table.concat(out, '', anchor.at)):gsub('%[%[img:%d+%]%]', ' ')
+          t = t:gsub('\n[#>] ', '\n'):gsub('^[#>] ', ''):gsub('\n\226\128\162 ', '\n'):gsub('%s+', ' ')
+          t = t:gsub('^ ', ''):gsub(' $', '')
+          if t ~= '' then
+            links[#links + 1] = { t = t, u = anchor.u }
+            -- after the link's last text: a link around blocks (a card) ends in their breaks
+            local at = #out + 1
+            while at > anchor.at and not out[at - 1]:match('%S') do at = at - 1 end
+            table.insert(out, at, '[[url:' .. #links .. ']]')
+          end
+          anchor = nil
+        end
       elseif name == 'br' then out[#out + 1] = '\n'
       elseif close == '' and name:match('^h[1-6]$') then out[#out + 1] = '\n\n# '
       elseif close == '' and name == 'blockquote' then out[#out + 1] = '\n\n> '

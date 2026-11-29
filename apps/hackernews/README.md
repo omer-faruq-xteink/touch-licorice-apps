@@ -88,6 +88,20 @@ Mark passages while reading; they stay with a story or a comment and are collect
   with a note if you add one. It stays underlined while the app runs; answers are not kept, so
   neither is the underline. It is never sent to a service.
 
+## Links
+
+A link in an article (through the Worker) or in a comment shows as a small **[URL]** right after
+its text.
+
+- A **tap on [URL]** opens a box with the link's text and address: **Open**, **QR code**, **Close**.
+  A tap anywhere else turns the page as always.
+- **Open** reads the page through the Worker and shows it like a story (title, site, text, its own
+  [URL] marks; Back / Prev / Next, and AI when it is on: the page's text, no comments); **Back** returns to the story or the comments where you were
+  (up to 5 pages deep). Without a Worker it says to set one.
+- **QR code** shows the address as a large QR code to open it on your phone; a tap returns.
+- Article marks need the Worker updated (links=1); with an older one the article shows as before.
+  [URL] never goes into highlights, MyClippings.txt or an AI question.
+
 ## AI questions (optional)
 
 Nothing here is needed to read Hacker News. **AI is off by default**; while it is off (or not set

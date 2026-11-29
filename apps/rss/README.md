@@ -187,6 +187,21 @@ Mark passages while reading; they stay with an article and are collected on the 
   with a note if you add one. It stays underlined while the app runs; answers are not kept, so
   neither is the underline. It is never sent to a service.
 
+## Links
+
+A link in an article shows as a small **[URL]** right after its text: `...a new report [URL] is out`.
+
+- A **tap on [URL]** opens a box with the link's text and its address: **Open**, **QR code**,
+  **Close**. A tap anywhere else turns the page as always.
+- **Open** reads the page through the Worker's full-text services (like Full text) and shows it in
+  the article screen, with its own [URL] marks; **Back** returns to the article on the page you
+  were on (up to 5 pages deep). Without a Worker it says to set one.
+- **QR code** shows the address as a large QR code to open it on your phone; a tap returns.
+- Marks come from the Worker with **links=1** (update the Worker for CommaFeed articles and full
+  text) and from feeds read on the reader. An older Worker gives the text without marks, as before;
+  articles kept or cached before this version have none. [URL] never goes into highlights,
+  MyClippings.txt, a send or an AI question.
+
 ## AI questions (optional)
 
 Nothing here is needed to read feeds. **AI is off by default**; while it is off (or has no key) the

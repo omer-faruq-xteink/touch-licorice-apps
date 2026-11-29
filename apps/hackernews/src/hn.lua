@@ -186,9 +186,25 @@ local function entity(e)
   if n then return (n > 0 and n < 0x110000) and utf8.char(n) or '' end
   return ENT[e] or ('&' .. e .. ';')
 end
-function N.text(html)
+-- links (a list, optional): each http(s) link's text is followed by "[[url:N]]", links[N] = {t, u}
+-- (tools/gamekit/links.lua shows them as "[URL]" marks); at most 100
+function N.text(html, links)
   local s = tostring(html or '')
   s = s:gsub('\r', ''):gsub('<pre><code>(.-)</code></pre>', function(code) return '\n\n' .. code:gsub('\n+$', '') .. '\n\n' end)
+  if links then
+    s = s:gsub('<[aA]%s([^>]*)>(.-)</[aA]>', function(attrs, inner)
+      if #links >= 100 then return nil end
+      local href = attrs:match('%f[%w%-][Hh][Rr][Ee][Ff]%s*=%s*"([^"]*)"')     -- not data-href
+        or attrs:match("%f[%w%-][Hh][Rr][Ee][Ff]%s*=%s*'([^']*)'")
+      href = href and href:gsub('&(#?%w+);', entity)
+      if href and href:match('^item%?id=%d+') then href = 'https://news.ycombinator.com/' .. href end
+      if not (href and href:match('^[Hh][Tt][Tt][Pp][Ss]?://[^/%s]')) then return nil end
+      local t = inner:gsub('<[^>]*>', ''):gsub('&(#?%w+);', entity):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')
+      if t == '' then return nil end
+      links[#links + 1] = { t = t, u = href }
+      return '<a ' .. attrs .. '>' .. inner .. '</a>[[url:' .. #links .. ']]'
+    end)
+  end
   s = s:gsub('<[pP]>', '\n\n'):gsub('<br%s*/?>', '\n'):gsub('<[^>]*>', '')
   s = s:gsub('&(#?%w+);', entity)
   s = s:gsub('\n\n\n+', '\n\n'):gsub('^%s+', ''):gsub('%s+$', '')

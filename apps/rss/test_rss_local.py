@@ -351,6 +351,11 @@ g.flush()
 t = ' '.join(texts())
 assert 'The whole middle story, from the Worker.' in t, t
 assert any('/api/read?' in u and 'url=https%3A%2F%2Fsite.example%2F2' in u for u, h in requests), requests[-3:]
+# the copy keeps the name it had before links (links=1 is not part of it): copies made before stay found
+_F = L.execute(open(os.path.join(HERE, 'src', 'feeds.lua'), encoding='utf-8').read())
+_u = [u for u, h in requests if '/api/read?' in u and 'site.example%2F2' in u][-1]
+_path = ('/api/read?' + _u.split('/api/read?', 1)[1]).replace('&links=1', '').replace('&full=1', '')
+assert 'links=1' in _u and L.globals().store['b' + _F.hash(_path) + '.txt'], (_u, list(L.globals().store.keys()))
 key('back'); key('back'); key('back')
 
 # a feed too large for the reader: with a Worker it comes through /api/feed ...

@@ -1095,6 +1095,12 @@ function HL.new(E)
     if text:sub(it.a, it.b) == it.text then return it.a, it.b end
     local s = text:find(it.text, 1, true)
     if s then return s, s + #it.text - 1 end
+    -- the same words with other blanks between them (a link's mark blanked in, or a copy without it)
+    if it.text:find('%s') then
+      local pat = it.text:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0'):gsub('%s+', '%%s+')
+      local a, b = text:find(pat)
+      if a then return a, b end
+    end
     return nil
   end
   local function relocate(dk)
@@ -1113,6 +1119,7 @@ function HL.new(E)
     docs[dk] = { d = d, spans = {} }
     relocate(dk)
   end
+  function M.doc_data(dk) local D = docs[dk]; return D and D.d end   -- what M.doc was given (tests)
   function M.forget() docs, sel, box = {}, nil, nil end
 
   ---------------------------------------------------------------- words on screen
@@ -1246,6 +1253,8 @@ function HL.new(E)
     if not D then return nil end
     local full = D.d.text or ''
     local raw = full:sub(s, e)
+    -- nothing but blanks and punctuation (a link's "[URL]" mark is blank in the text): no highlight
+    if not clean(raw):gsub('%p', ''):match('%S') then E.refresh(); return nil end
     local pos, from = 0, 1                        -- which copy of the text this is
     while true do
       local at = full:find(raw, from, true)
@@ -1624,6 +1633,247 @@ end
 return HL
 end
 
+__mods['links'] = function()
+-- Links in articles (RSS, Hacker News): the text carries "[[url:N]]" right after a link's text
+-- (the rss-opds Worker with links=1, or the apps' own HTML conversion) and links = { {t, u} }.
+-- prepare() shows each marker as a word "[URL]" and gives the highlights a copy of the text with
+-- those words blanked (same byte offsets, so a highlight never contains them). A wrapper tags the
+-- line holding such a word (ln.lk = { {a = byte in ln.s, link} }); draw_line draws it in a smaller
+-- font inside the slot the line's font gives it (so the other words stay where highlights expect
+-- them); hit finds a tapped mark; the box shows the link with Open / QR code / Close.
+--
+--   local LK = require('links')
+--   LK.accept(href, base) -> url | nil     http(s) only, made absolute against base
+--   LK.prepare(text, links) -> shown, hl, at   at[byte of "[URL]" in shown] = link
+--   LK.word(at, off) -> link | nil
+--   LK.hash(s) -> 8 hex digits (a document key for a page opened from a link)
+--   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh()
+--   B.draw_line(gg, ln, x, y); B.hit(rows, x, y) -> link
+--   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'close'|nil,
+--   B.key(k) -> 'close'|nil, B.link() -> the open link
+local M = {}
+
+local MARK = '[URL]'
+
+function M.accept(href, base)
+  href = tostring(href or ''):gsub('^%s+', ''):gsub('%s+$', '')
+  if href == '' or href:sub(1, 1) == '#' then return nil end
+  if href:match('^[Hh][Tt][Tt][Pp][Ss]?://[^/%s]') then return href end
+  if href:match('^[%a][%w+.-]*:') then return nil end       -- mailto:, javascript:, ftp:, ...
+  base = type(base) == 'string' and base or ''
+  local scheme, host = base:match('^([Hh][Tt][Tt][Pp][Ss]?)://([^/?#]+)')
+  if not scheme then return nil end
+  if href:sub(1, 2) == '//' then return scheme .. ':' .. href end
+  if href:sub(1, 1) == '/' then return scheme .. '://' .. host .. href end
+  local dir = base:match('^[^?#]*/') or (scheme .. '://' .. host .. '/')
+  if dir:match('^[Hh][Tt][Tt][Pp][Ss]?://$') then dir = scheme .. '://' .. host .. '/' end
+  return dir .. href
+end
+
+function M.prepare(text, links)
+  -- a marker cut at the end of the text (also before the "..." a cut text ends with)
+  text = tostring(text or ''):gsub('%[%[[a-z]*:?%d*%]?(\226?\128?\166?)$', '%1')
+  local list = type(links) == 'table' and links or {}
+  local at, shown, hl, n = {}, {}, {}, 0
+  local i = 1
+  while true do
+    local a, b, num = text:find('%[%[url:(%d+)%]%]', i)
+    if not a then break end
+    local before = text:sub(i, a - 1)
+    shown[#shown + 1], hl[#hl + 1] = before, before
+    n = n + #before
+    local link = list[tonumber(num)]
+    if type(link) == 'table' and type(link.u) == 'string' and link.u ~= '' then
+      shown[#shown + 1], hl[#hl + 1] = ' ' .. MARK, string.rep(' ', #MARK + 1)
+      at[n + 2] = link
+      n = n + #MARK + 1
+    end
+    i = b + 1
+  end
+  local rest = text:sub(i)
+  shown[#shown + 1], hl[#hl + 1] = rest, rest
+  return table.concat(shown), table.concat(hl), at
+end
+
+function M.word(at, off) return at and off and at[off] or nil end
+
+-- two small sums kept under 2^17, so the device's 32-bit integers never overflow
+function M.hash(s)
+  local a, b = 1, 0
+  s = tostring(s or '')
+  for i = 1, #s do local c = s:byte(i); a = (a * 31 + c) % 65521; b = (b * 37 + c + a) % 65519 end
+  return string.format('%04x%04x', a, b)
+end
+
+function M.new(E)
+  local B = {}
+  local box = nil              -- { link, qr = true while the QR shows, img, failed }
+  local hits = {}              -- the box's buttons as drawn: { x, y, w, h, act }
+
+  local function m(k, s) return E.measure(k, s) end
+
+  -- a line's marks measured once (kept on the line; a new layout makes new lines): slots
+  -- { a, x0, x1, link } relative to the line's x, and the pieces to draw { x, text, small }
+  local function laid(ln)
+    local d = ln.lkd
+    if d then return d end
+    local s = ln.s or ''
+    local sw = m(E.small, MARK)
+    local dy = math.max(0, (E.line_h(ln.f) or 24) - (E.line_h(E.small) or 20))
+    d = { slots = {}, parts = {} }
+    local pos = 1
+    for _, mk in ipairs(ln.lk) do
+      local x0 = m(ln.f, s:sub(1, mk.a - 1))
+      local x1 = x0 + m(ln.f, MARK)
+      d.slots[#d.slots + 1] = { a = mk.a, x0 = x0, x1 = x1, link = mk.link }
+      if mk.a > pos then d.parts[#d.parts + 1] = { x = m(ln.f, s:sub(1, pos - 1)), y = 0, t = s:sub(pos, mk.a - 1) } end
+      d.parts[#d.parts + 1] = { x = x0 + (x1 - x0 - sw) // 2, y = dy, t = MARK, small = true }
+      pos = mk.a + #MARK
+    end
+    if pos <= #s then d.parts[#d.parts + 1] = { x = m(ln.f, s:sub(1, pos - 1)), y = 0, t = s:sub(pos) } end
+    ln.lkd = d
+    return d
+  end
+
+  function B.draw_line(gg, ln, x, y)
+    if not ln.lk or #ln.lk == 0 then gg:text(x, y, ln.s or '', { font = E.font(ln.f) }); return end
+    local f, sf = E.font(ln.f), E.font(E.small)
+    for _, p in ipairs(laid(ln).parts) do gg:text(x + p.x, y + p.y, p.t, { font = p.small and sf or f }) end
+  end
+
+  function B.hit(rows, x, y)
+    for _, r in ipairs(rows or {}) do
+      local ln = r.ln
+      if ln and ln.lk and y >= r.y - 4 and y < r.y + (ln.h or 24) + 4 then
+        for _, sl in ipairs(laid(ln).slots) do
+          if x >= r.x + sl.x0 - 8 and x < r.x + sl.x1 + 8 then return sl.link end
+        end
+      end
+    end
+    return nil
+  end
+
+  local function release()
+    if box and box.img then pcall(function() box.img:release() end) end
+    if box then box.img = nil end
+  end
+
+  function B.open(link) release(); box = { link = link } end
+  function B.close() release(); box = nil end
+  function B.is_open() return box ~= nil end
+  function B.qr_open() return box ~= nil and box.qr == true end
+  function B.link() return box and box.link end
+
+  -- words of s in lines no wider than w (a word too wide is cut by characters), at most max
+  local function wrap(s, k, w, max)
+    local out, line = {}, ''
+    local function push(t) if #out < max then out[#out + 1] = t end end
+    for word in tostring(s):gmatch('%S+') do
+      local cand = line == '' and word or (line .. ' ' .. word)
+      if m(k, cand) <= w then line = cand
+      else
+        if line ~= '' then push(line) end
+        line = word
+        while m(k, line) > w do
+          local cut = 0
+          for at in line:gmatch('()[%z\1-\127\194-\244][\128-\191]*') do
+            if at > 1 and m(k, line:sub(1, at - 1)) > w then break end
+            cut = at - 1
+          end
+          cut = math.max(1, cut)
+          push(line:sub(1, cut))
+          line = line:sub(cut + 1)
+        end
+      end
+    end
+    if line ~= '' then push(line) end
+    return out
+  end
+
+  local function draw_qr(gg, W, H)
+    gg:rect(0, 0, W, H, { fill = true, color = 0 })
+    local l = box.link
+    if not box.img and not box.failed then
+      local ok, img = pcall(function() return E.qr(l.u) end)
+      if ok and img then box.img = img else box.failed = true end
+    end
+    local y = 40
+    if box.img then
+      local ok = pcall(function()
+        local qw = tonumber(box.img.width) or 0
+        local room = math.min(W, H) - 80
+        local size = qw > 0 and qw * math.max(1, room // qw) or room
+        gg:image(box.img, (W - size) // 2, y, { w = size, h = size })
+        y = y + size + 16
+      end)
+      if not ok then box.failed = true end
+    end
+    if box.failed then
+      gg:text(24, y, 'Address too long for a QR code', { font = E.font('medium') }); y = y + 36
+    end
+    for _, t in ipairs(wrap(l.u, 'small', W - 48, 6)) do gg:text(24, y, t, { font = E.font('small') }); y = y + 22 end
+    gg:text(24, H - 40, 'Tap to go back', { font = E.font('small') })
+  end
+
+  function B.draw(gg)
+    if not box then return end
+    local W, H = E.dims()
+    if box.qr then draw_qr(gg, W, H); return end
+    local l = box.link
+    local px, pw = 16, W - 32
+    local tl = wrap(l.t or '', 'medium', pw - 32, 3)
+    local al = wrap(l.u or '', 'small', pw - 32, 5)
+    local th, ah = E.line_h('medium') or 24, E.line_h('small') or 20
+    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + 56 + 20
+    local py = math.max(8, (H - ph) // 2)
+    gg:rect(px, py, pw, ph, { fill = true, color = 0 })
+    gg:rect(px, py, pw, ph)
+    gg:rect(px + 2, py + 2, pw - 4, ph - 4)
+    local y = py + 20
+    for _, t in ipairs(tl) do gg:text(px + 16, y, t, { font = E.font('medium') }); y = y + th + 4 end
+    y = y + 8
+    for _, t in ipairs(al) do gg:text(px + 16, y, t, { font = E.font('small') }); y = y + ah + 2 end
+    y = y + 20
+    hits = {}
+    local labels = { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } }
+    local bw = (pw - 32 - 2 * 12) // 3
+    for i, b in ipairs(labels) do
+      local bx = px + 16 + (i - 1) * (bw + 12)
+      gg:rect(bx, y, bw, 56)
+      local lw = m('medium', b[1])
+      gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
+      hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+    end
+  end
+
+  function B.tap(x, y)
+    if not box then return nil end
+    if box.qr then release(); box.qr, box.failed = nil, nil; E.refresh(); return nil end
+    for _, h in ipairs(hits) do
+      if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then
+        if h.act == 'qr' then box.qr = true; E.refresh(); return nil end
+        if h.act == 'close' then B.close(); E.refresh(); return 'close' end
+        return 'open'
+      end
+    end
+    return nil
+  end
+
+  function B.key(k)
+    if not box then return nil end
+    if k == 'back' then
+      if box.qr then release(); box.qr, box.failed = nil, nil; E.refresh(); return nil end
+      B.close(); E.refresh(); return 'close'
+    end
+    return nil
+  end
+
+  return B
+end
+
+return M
+end
+
 __mods['hn'] = function()
 -- Hacker News pieces that need no screen: the addresses of the two public APIs, HN's comment
 -- HTML as plain text, ages and domains, and word wrap that also breaks words too long for a line
@@ -1813,9 +2063,25 @@ local function entity(e)
   if n then return (n > 0 and n < 0x110000) and utf8.char(n) or '' end
   return ENT[e] or ('&' .. e .. ';')
 end
-function N.text(html)
+-- links (a list, optional): each http(s) link's text is followed by "[[url:N]]", links[N] = {t, u}
+-- (tools/gamekit/links.lua shows them as "[URL]" marks); at most 100
+function N.text(html, links)
   local s = tostring(html or '')
   s = s:gsub('\r', ''):gsub('<pre><code>(.-)</code></pre>', function(code) return '\n\n' .. code:gsub('\n+$', '') .. '\n\n' end)
+  if links then
+    s = s:gsub('<[aA]%s([^>]*)>(.-)</[aA]>', function(attrs, inner)
+      if #links >= 100 then return nil end
+      local href = attrs:match('%f[%w%-][Hh][Rr][Ee][Ff]%s*=%s*"([^"]*)"')     -- not data-href
+        or attrs:match("%f[%w%-][Hh][Rr][Ee][Ff]%s*=%s*'([^']*)'")
+      href = href and href:gsub('&(#?%w+);', entity)
+      if href and href:match('^item%?id=%d+') then href = 'https://news.ycombinator.com/' .. href end
+      if not (href and href:match('^[Hh][Tt][Tt][Pp][Ss]?://[^/%s]')) then return nil end
+      local t = inner:gsub('<[^>]*>', ''):gsub('&(#?%w+);', entity):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')
+      if t == '' then return nil end
+      links[#links + 1] = { t = t, u = href }
+      return '<a ' .. attrs .. '>' .. inner .. '</a>[[url:' .. #links .. ']]'
+    end)
+  end
   s = s:gsub('<[pP]>', '\n\n'):gsub('<br%s*/?>', '\n'):gsub('<[^>]*>', '')
   s = s:gsub('&(#?%w+);', entity)
   s = s:gsub('\n\n\n+', '\n\n'):gsub('^%s+', ''):gsub('%s+$', '')
@@ -1969,6 +2235,7 @@ local L = nil                   -- the list: { tab, query, rows, top, ids, next,
 local S = nil                   -- the open story: { row, item, article, article_err, lines, pages, page }
 local HL, HLX = nil, {}         -- highlights (tools/gamekit/highlights.lua) and this app's side of them
 local levels = {}               -- comment levels, deepest last: { parent, kids, got, next, page, lines, pages }
+local LX = { stack = {} }       -- links (tools/gamekit/links.lua): mod, box, stack (pages for Back), open, read
 local thread_from = 'list'
 local chat = { msgs = {}, lines = {}, pages = { 1 }, page = 1 }   -- the AI conversation of the open story
 local status, ERR = nil, nil
@@ -2228,18 +2495,24 @@ local function big_font(plus) local n = size_px(cfg.size); return n and (n + plu
 -- are indented (an article's lose the marker, a comment's keep the ">" its writer typed)
 -- lines of one paragraph with the 1-based byte offset of each word (as N.wrap cuts them); base:
 -- the offset of s in its document, nil for no offsets
-function HLX.wrap(s, fname, w, base)
+function HLX.wrap(s, fname, w, base, lmarks)
   local f, out = kit.font(fname), {}
-  local line, wo = '', base and {} or nil
+  local line, wo, lk = '', base and {} or nil, nil
+  local function mark(word, off, a)       -- a link's "[URL]": the line's lk = { {a = byte in it, link} }
+    local l = lmarks and off and word:sub(1, 5) == '[URL]' and LX.mod.word(lmarks, off)
+    if l then lk = lk or {}; lk[#lk + 1] = { a = a, link = l } end
+  end
   for at, word in s:gmatch('()([^ \t]+)') do
     local off = base and (base + at - 1)
     local cand = line == '' and word or (line .. ' ' .. word)
     if kit.width(f, cand) <= w then
+      mark(word, off, line == '' and 1 or #line + 2)
       line = cand
       if wo then wo[#wo + 1] = off end
     else
-      if line ~= '' then out[#out + 1] = { line, wo } end
+      if line ~= '' then out[#out + 1] = { line, wo, lk }; lk = nil end
       line, wo = word, base and { off } or nil
+      if kit.width(f, word) <= w then mark(word, off, 1) end   -- a word cut into pieces keeps no mark
       while kit.width(f, line) > w do
         local n = 0                                      -- the bytes of whole characters that fit
         for at in line:gmatch('()[%z\1-\127\194-\244][\128-\191]*') do
@@ -2253,13 +2526,15 @@ function HLX.wrap(s, fname, w, base)
       end
     end
   end
-  out[#out + 1] = { line, (line ~= '' and wo) or nil }
+  out[#out + 1] = { line, (line ~= '' and wo) or nil, lk }
   return out
 end
 
-local function add_text(out, text, cidx, article, images, dk)
+-- links (optional): the text's [[url:N]] marks; returns the text for the highlights (marks blanked)
+local function add_text(out, text, cidx, article, images, dk, links)
   local f = body_font()
-  for pstart, para in (tostring(text) .. '\n'):gmatch('()([^\n]*)\n') do
+  local shown, hl, lmarks = LX.mod.prepare(tostring(text), links)
+  for pstart, para in (shown .. '\n'):gmatch('()([^\n]*)\n') do
     local imgn = tonumber(para:match('^%[%[img:(%d+)%]%]$') or '')
     if imgn then
       -- an article picture (Settings: Images): a box of its size, drawn once loaded
@@ -2275,12 +2550,13 @@ local function add_text(out, text, cidx, article, images, dk)
       if para:sub(1, 2) == '# ' then font, s = big_font(4), para:sub(3)
       elseif para:sub(1, 1) == '>' then x = 40; if article then s = para:gsub('^>%s*', '') end end
       local base = dk and (pstart + #para - #s) or nil
-      for _k, l in ipairs(HLX.wrap(s, font, W - 16 - x, base)) do
-        out[#out + 1] = { s = l[1], f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx, wo = l[2], dk = l[2] and dk or nil }
+      for _k, l in ipairs(HLX.wrap(s, font, W - 16 - x, base, lmarks)) do
+        out[#out + 1] = { s = l[1], f = font, x = x, h = kit.line_h(font) + 2, cidx = cidx, wo = l[2], dk = l[2] and dk or nil, lk = l[3] }
       end
       out[#out + 1] = { s = '', f = 'small', x = 0, h = 8, cidx = cidx }
     end
   end
+  return hl
 end
 local function add_lines(out, s, font, x, cidx, extra)
   for _k, l in ipairs(N.wrap(s, font, W - 16 - (x or 16))) do
@@ -2422,19 +2698,18 @@ local function build_story()
   pcall(function() ctx.budget:extend() end)   -- a long article takes more than a callback's 1000 ms
   local r, out = S.row, {}
   add_lines(out, r.title, big_font(8), 16)
-  add_lines(out, meta(r), 'small', 16)
+  if not r.page then add_lines(out, meta(r), 'small', 16) end    -- r.page: a page opened from a link
   if r.url then add_lines(out, N.domain(r.url) or r.url, 'small', 16) end
-  out[#out + 1] = { s = '', f = 'small', x = 0, h = 62, likes = true }    -- More like this / Less like this
+  if not r.page then out[#out + 1] = { s = '', f = 'small', x = 0, h = 62, likes = true } end   -- More like this / Less like this
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
   if S.item and S.item.text then
-    local t = N.text(S.item.text)
-    add_text(out, t, nil, nil, nil, 'hp' .. tostring(r.id))
-    HLX.doc('hp' .. tostring(r.id), t, r)
+    local lk = {}
+    local t = N.text(S.item.text, lk)
+    HLX.doc('hp' .. tostring(r.id), add_text(out, t, nil, nil, nil, 'hp' .. tostring(r.id), lk), r)
   end
   if r.url then
     if S.article then
-      add_text(out, S.article, nil, true, S.images, 'h' .. tostring(r.id))
-      HLX.doc('h' .. tostring(r.id), S.article, r)
+      HLX.doc('h' .. tostring(r.id), add_text(out, S.article, nil, true, S.images, 'h' .. tostring(r.id), S.links), r)
     elseif S.article_err then add_lines(out, 'No article text: ' .. S.article_err .. '.', 'small', 16)
     elseif S.reading then add_lines(out, 'Getting the article...', 'small', 16)
     elseif not worker_url('') then
@@ -2464,7 +2739,13 @@ local function open_story(row)
     if d.descendants then row.comments = tonumber(d.descendants) or row.comments end
     build_story()
   end)
-  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images ~= 'off' and '&images=1' or '') .. '&url=' .. N.enc(row.url))
+  LX.read(story)
+end
+
+-- the article of a story (or of a page opened from a link) as text through the Worker
+LX.read = function(story)
+  local row = story.row
+  local url = row.url and worker_url('/api/read?max=20000' .. (cfg.images ~= 'off' and '&images=1' or '') .. '&links=1&url=' .. N.enc(row.url))
   if url then
     story.reading = true
     local headers = { ['Accept'] = 'application/json' }
@@ -2477,6 +2758,7 @@ local function open_story(row)
       story.reading = false
       if d and type(d.text) == 'string' and d.text:match('%S') then
         story.article, story.images = d.text, {}
+        story.links = type(d.links) == 'table' and d.links or nil
         for _k, im in ipairs(type(d.images) == 'table' and d.images or {}) do
           local n, w, h = tonumber(im.n), tonumber(im.w), tonumber(im.h)
           if n and w and h and type(im.src) == 'string' then story.images[n] = { n = n, w = w, h = h, src = im.src } end
@@ -2504,7 +2786,7 @@ local function build_thread(lv)
     add_lines(out, (tonumber(p.descendants) or 0) .. ' comments', 'small', 16)
   else
     add_lines(out, 'Replies to ' .. tostring(p.by or '?'), 'medium', 16)
-    local first = N.wrap(N.text(p.text), 'small', W - 48)
+    local first = N.wrap((N.text(p.text):gsub('%[%[url:%d+%]%]', '')), 'small', W - 48)
     for k = 1, math.min(3, #first) do
       out[#out + 1] = { s = (k == 3 and #first > 3) and kit.short(first[k], 40) or first[k], f = 'small', x = 32, h = 22 }
     end
@@ -2516,14 +2798,14 @@ local function build_thread(lv)
       local b = {}
       local ago = N.ago(cm.time, now)
       add_lines(b, cm.by .. (ago ~= '' and (' · ' .. ago) or ''), 'small', 16, k, { head = true })
-      add_text(b, cm.text, k, nil, nil, cm.id and ('c' .. cm.id))
+      cm.hl = add_text(b, cm.text, k, nil, nil, cm.id and ('c' .. cm.id), cm.links)
       if #cm.kids > 0 then
         add_lines(b, #cm.kids .. (#cm.kids == 1 and ' reply' or ' replies') .. ' >', 'medium', 260, k, { link = true })
       end
       b[#b + 1] = { s = '', f = 'small', x = 0, h = 14, rule = true }
       cm.block, cm.block_size = b, cfg.size .. W
     end
-    if cm.id then HLX.doc('c' .. cm.id, cm.text, S and S.row, cm.by) end
+    if cm.id then HLX.doc('c' .. cm.id, cm.hl or cm.text, S and S.row, cm.by) end
     for _j, ln in ipairs(cm.block) do out[#out + 1] = ln end
   end
   if lv.next <= #lv.kids then add_lines(out, 'Loading comments...', 'small', 16)
@@ -2546,8 +2828,9 @@ local function thread_pump()
     lv.next = lv.next + 1                                  -- a comment that failed is left out
     if not d then status = 'A comment failed: ' .. err end
     if type(d) == 'table' and not d.deleted and not d.dead and d.text then
+      local lk = {}
       lv.got[#lv.got + 1] = { by = tostring(d.by or '?'), time = tonumber(d.time) or 0,
-                              text = N.text(d.text), kids = N.kids(body), id = cid }
+                              text = N.text(d.text, lk), links = lk, kids = N.kids(body), id = cid }
     end
     build_thread(lv)
     thread_pump()
@@ -2671,7 +2954,10 @@ function AI.content(mode)
   if chat.only then
     return { title = r.title, url = r.url, what = 'a passage of a Hacker News story or its comments', text = chat.passage }
   end
-  local text = S.article or (S.item and S.item.text and N.text(S.item.text)) or ''
+  if r.page then                                           -- a page opened from a link: no comments
+    return { title = r.title, url = r.url, what = 'a web page', text = (S.article or ''):gsub('%[%[url:%d+%]%]', '') }
+  end
+  local text = (S.article or (S.item and S.item.text and N.text(S.item.text)) or ''):gsub('%[%[url:%d+%]%]', '')
   local art = { title = r.title, what = mode == 'article' and 'a Hacker News story' or 'a Hacker News story and its comments' }
   if mode == 'both' or mode == 'article' then art.text, art.url = text, r.url end
   if mode == 'link' then art.url = r.url; if not r.url then art.text = text end end   -- Ask HN: the post is its text
@@ -2826,6 +3112,11 @@ end
 -- the ready questions: Send first, then the questions (the article's unless only comments go,
 -- the discussion's when comments go), your own question and Start over
 function AI.items()
+  if S and S.row.page then                               -- a page opened from a link: its text only
+    local t = {}
+    for _k, it in ipairs(A.items(cfg, #chat.msgs > 0, nil, false, chat.web)) do t[#t + 1] = it end
+    return t
+  end
   local t = { { 'Send: ' .. AI.send_label(), 'send' } }
   local more = cfg.aisend ~= 'article' and A.DISCUSSION or nil
   for _k, it in ipairs(A.items(cfg, #chat.msgs > 0, more, cfg.aisend == 'comments', chat.web)) do t[#t + 1] = it end
@@ -2966,7 +3257,7 @@ local function draw_doc(gg, doc)
     elseif ln.qr then draw_qr(gg, ln.qr, y)
     elseif ln.img then draw_pic(gg, ln.img, y)
     elseif ln.s ~= '' then
-      gg:text(ln.x, y, ln.s, { font = kit.font(ln.f) })
+      LX.box.draw_line(gg, ln, ln.x, y)
       if ln.wo then HLX.mark(gg, ln, y) end
     end
     y = y + ln.h
@@ -3306,6 +3597,10 @@ end
 
 local function buttons()
   if screen == 'list' then return { 'Prev', 'Next', 'Reload', 'Settings' } end
+  if screen == 'story' and S.row.page then                -- a page opened from a link
+    if AI.on() then return { 'Back', 'Prev', 'Next', 'AI' } end
+    return { 'Back', 'Prev', 'Next' }
+  end
   if screen == 'story' then
     if AI.on() then
       -- "AI" is narrow, so Back / Prev / Next keep room for their words (Back was cut at 66 px)
@@ -3374,6 +3669,30 @@ HL = require('highlights').new({
   has_next = function() local d = HLX.doc_shown(); return d ~= nil and d.page < #d.pages end,
   ai_on = function() return AI.on() end, ask_ai = function(p, mode) AI.open(p, mode) end,
 })
+
+-- links in the article and the comments (tools/gamekit/links.lua): "[URL]" marks, the box, QR
+LX.mod = require('links')
+LX.box = LX.mod.new({
+  font = kit.font, small = 'small',
+  measure = function(k, s) return kit.width(kit.font(k), s) end,
+  line_h = function(k) return kit.line_h(k) end,
+  dims = function() return W, H end,
+  qr = function(u) return ctx.qr:encode(u) end,
+  refresh = kit.refresh,
+})
+
+-- the box's Open: the link's page as text through the Worker, on the story screen; Back returns
+-- to where it was opened (at most 5 pages deep)
+LX.open = function(l)
+  if not worker_url('') then status = 'Set a Worker in Settings to open links'; return end
+  if S then S.lines, S.pages = nil, nil end         -- laid out again on Back: the heap stays small
+  LX.stack[#LX.stack + 1] = { screen = screen, S = S }
+  if #LX.stack > 5 then table.remove(LX.stack, 1) end
+  screen, status = 'story', nil
+  S = { row = { page = true, id = 'u' .. LX.mod.hash(l.u), title = (l.t and l.t ~= '') and l.t or l.u, url = l.u, comments = 0 }, page = 1 }
+  build_story()
+  LX.read(S)
+end
 
 -- a story's text or a comment, as a document of the highlights
 function HLX.doc(dk, text, row, by)
@@ -3474,6 +3793,7 @@ function on_draw(c, gg)
     if line then gg:text(12, BTN_Y + BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
     for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
     if screen == 'story' or screen == 'thread' or screen == 'chat' then HLX.overlay(gg) end
+    if LX.box.is_open() then LX.box.draw(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
@@ -3490,6 +3810,24 @@ end
 
 local function back()
   HL.cancel()
+  if screen == 'story' and S and S.row.page and #LX.stack > 0 then     -- a page opened from a link
+    local b = table.remove(LX.stack)
+    screen, S, status = b.screen, b.S, nil
+    local lv = screen == 'thread' and level() or nil
+    if not S.row.page and (S.reading or not S.item) then
+      -- its answers came while the page showed (and were left): ask again, on the same page
+      local pg = S.page
+      open_story(S.row)
+      S.page, screen = math.min(pg or 1, #S.pages), b.screen
+      if lv then lv.loading = false end
+    elseif S.row.page and S.reading then
+      build_story(); LX.read(S)
+    elseif not S.lines then
+      build_story()                              -- the stack keeps no laid-out lines (memory)
+    end
+    if lv then build_thread(lv); thread_pump() else load_pics() end   -- comments read meanwhile: under the story
+    return
+  end
   if screen == 'aiask' then AI.ask_close(); return end
   if screen == 'chat' then screen = ai_from
   elseif screen == 'aimenu' then screen = #chat.msgs > 0 and 'chat' or ai_from
@@ -3507,6 +3845,7 @@ local function back()
       open_tab('foryou')                           -- topics or mutes changed: asked again
     elseif L.more and (#L.rows == 0 or L.stale) then load_more() end
   end
+  if screen == 'list' then LX.stack = {} end
   status = nil
 end
 
@@ -3626,6 +3965,8 @@ local function tap(x, y, long)
       if long then open_thread(r) else open_story(r) end
     end
   elseif screen == 'story' then
+    local link = y < DOC_BOTTOM and LX.box.hit(HLX.rows(), x, y)
+    if link then LX.box.open(link); return end
     local ln = y < DOC_BOTTOM and doc_line_at(S, y)
     if ln and ln.likes then like_menu(x < W // 2)
     elseif ln and ln.img and cfg.images == 'tap' and not pics[ln.img.src] and not (S.want or {})[ln.img.src] then
@@ -3639,6 +3980,8 @@ local function tap(x, y, long)
     TSZ.tap(x, y)
   elseif screen == 'thread' then
     if y >= DOC_BOTTOM then return end
+    local link = LX.box.hit(HLX.rows(), x, y)
+    if link then LX.box.open(link); return end
     local lv = level()
     local ln = doc_line_at(lv, y)
     local cm = ln and ln.link and lv.got[ln.cidx]
@@ -3715,6 +4058,10 @@ function on_input(c, ev)
     pump()
     if ev.type == 'pointer' then
       local x, y = ev.x or 0, ev.y or 0
+      if LX.box.is_open() then                     -- the link box takes every touch
+        if ev.phase == 'up' and LX.box.tap(x, y) == 'open' then local l = LX.box.link(); LX.box.close(); LX.open(l) end
+        return
+      end
       if (screen == 'story' or screen == 'thread' or screen == 'chat') and not FULL.is_open() and not kit.modal() and HLX.pointer(ev) then return end
       if ev.phase == 'down' then long_done = false end
       if (ev.gesture == 'long' or ev.phase == 'hold') and not kit.modal() then
@@ -3739,6 +4086,7 @@ function on_input(c, ev)
     elseif ev.type == 'key' and ev.key == 'back' then
       -- Back acts on its release (the host reads only the up event's answer)
       if ev.phase ~= 'up' and ev.phase ~= nil then return end
+      if LX.box.is_open() then LX.box.key('back'); return end
       if HL.editing() then HL.note_back(); return end
       if HL.box() then HL.box_back(); return end
       if HL.going() then HL.finish(); return end
@@ -3750,7 +4098,7 @@ function on_input(c, ev)
         if not FULL.view:key('back') then FULL.close() end
       else back() end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
-      if HL.editing() or HL.box() then return end
+      if LX.box.is_open() or HL.editing() or HL.box() then return end
       if HL.going() then HL.finish() end            -- a page key ends it at the end of the page before
       if FULL.is_open() then FULL.view:key(ev.key)
       elseif not kit.modal() then
@@ -3786,5 +4134,6 @@ if rawget(_G, '__TEST') then
   __TEST.api = { N = N, L = function() return L end, S = function() return S end, screen = function() return screen end,
                  levels = function() return levels end, level = level, cfg = cfg, status = function() return status end,
                  queue = function() return #queue + (inflight and 1 or 0) end, pics = function() return pics end,
-                 chat = function() return chat end, A = A }
+                 chat = function() return chat end, A = A, stack = function() return LX.stack end,
+                 hldoc = function(dk) return HL.doc_data(dk) end, AI_content = function(m) return AI.content(m) end }
 end

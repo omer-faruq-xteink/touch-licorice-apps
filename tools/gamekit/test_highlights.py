@@ -338,4 +338,37 @@ assert len(list(H.marks(P2[1]).values())) == 0 and g.measured == 0, ('a row with
 assert len(list(H.marks(P2[2]).values())) == 1 and g.measured > 0
 L.execute('E.measure = real_measure')
 print('cheap drawing OK')
+
+# a link mark: the app gives the highlights its text with " [URL]" blanked (6 spaces, same offsets),
+# and neither MyClippings.txt nor a send gets the gap
+g.public['MyClippings.txt'] = ''
+HM = new()
+MT = 'A new report       is out.'
+HM.doc('m1', L.table_from({'text': MT, 'title': 'Links', 'site': 'ex.com', 'pct': pct, 'kind': 'article'}))
+MP = rows(row('A new report [URL] is out.', [1, 3, 7, 14, 20, 23], 100, dk='m1'))
+mx = lambda word: 12 + 'A new report [URL] is out.'.index(word) * 10 + len(word) * 5
+assert HM.hold(mx('new'), 105, MP) == 'select'
+assert HM.up(mx('out.'), 105, MP) == 'saved'
+assert 'new report is out.' in g.public['MyClippings.txt'] and '[URL]' not in g.public['MyClippings.txt'] and 'report  ' not in g.public['MyClippings.txt'], repr(g.public['MyClippings.txt'])
+before_m = g.public['MyClippings.txt']
+HM2 = new()
+HM2.doc('m2', L.table_from({'text': MT, 'title': 'Links', 'site': 'ex.com', 'pct': pct, 'kind': 'article'}))
+MP2 = rows(row('A new report [URL] is out.', [1, 3, 7, 14, 20, 23], 100, dk='m2'))
+assert HM2.hold(mx('[URL]'), 105, MP2) == 'select'
+r = HM2.up(mx('[URL]'), 105, MP2)
+assert r != 'saved' and g.public['MyClippings.txt'] == before_m, ('a mark alone is no highlight', r)
+# a highlight made before links (single spaces) still places in the text with a blanked mark, and
+# one made with a mark still places in a copy without it
+store_before = g.store
+HP = new()
+HP.doc('p1', L.table_from({'text': 'A new report is out today.', 'title': 'P', 'site': 'ex.com', 'pct': pct, 'kind': 'article'}))
+PP = rows(row('A new report is out today.', [1, 3, 7, 14, 17, 21], 100, dk='p1'))
+px = lambda word: 12 + 'A new report is out today.'.index(word) * 10 + len(word) * 5
+assert HP.hold(px('report'), 105, PP) == 'select' and HP.up(px('out'), 105, PP) == 'saved'
+HP.doc('p1', L.table_from({'text': 'A new report       is out today.', 'title': 'P', 'site': 'ex.com', 'pct': pct, 'kind': 'article'}))
+PQ = rows(row('A new report [URL] is out today.', [1, 3, 7, 14, 20, 23, 27], 100, dk='p1'))
+qx = lambda word: 12 + 'A new report [URL] is out today.'.index(word) * 10 + len(word) * 5
+assert HP.hold(qx('is'), 105, PQ) == 'box', 'the old highlight is found across the blanked mark'
+HP.box_back() if HP.box() else None
+print('link marks OK')
 print('highlights tests passed')
