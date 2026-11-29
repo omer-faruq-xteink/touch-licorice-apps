@@ -85,10 +85,11 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
 | `xkcd` | xkcd | `xkcd` | 1.1.0 | published | 1.1.0 | 2026-11-15 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
 | `hackernews` | Hacker News | `hackernews` | 1.7.0 | in review | 1.6.0 | 2026-11-29 | `70abf652-40aa-4091-ac58-9dfa81e818a5` |
+| `hlreview` | Highlight Review | `hlreview` | 1.0.0 | in review | - | 2026-11-29 | `44029e1d-cfad-420f-b621-a8ceed0a804c` |
 | `instapaper` | Instapaper | `instapaper` | 1.6.1 | in review | 1.6.0 | 2026-11-29 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
 | `readwise` | Readwise | `readwise` | 1.6.1 | in review | 1.6.0 | 2026-11-29 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
 | `rss` | RSS | `rss` | 1.8.0 | in review | 1.7.0 | 2026-11-29 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
 | `wallabag` | wallabag | `wallabag` | 1.7.1 | in review | 1.7.0 | 2026-11-29 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
 | `wikipedia` | Wikipedia | `wikipedia` | 1.1.0 | in review | 1.0.1 | 2026-11-29 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 
-51 published, 6 in review or draft, 57 in all.
+51 published, 7 in review or draft, 58 in all.

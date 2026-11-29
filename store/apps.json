@@ -568,5 +568,15 @@
     "status": "published",
     "live_version": "1.1.1",
     "submitted": "2026-11-18"
+  },
+  "hlreview": {
+    "name": "Highlight Review",
+    "app_id": "hlreview",
+    "listing_id": "u_27aea0bfcc2e45208f2d59895d8b067e",
+    "project_id": "44029e1d-cfad-420f-b621-a8ceed0a804c",
+    "release_version": "1.0.0",
+    "status": "in review",
+    "live_version": null,
+    "submitted": "2026-11-29"
   }
 }
