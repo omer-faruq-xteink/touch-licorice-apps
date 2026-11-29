@@ -15,6 +15,10 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 - **Wikipedia 1.1.0: highlights and notes.** A long press on a word starts a highlight, dragging extends it, lifting the finger saves it; it stays underlined, goes on over the next page when lifted on the last word, and a long press on it offers Remove highlight and Add note / Edit note. Online, in articles read before and in offline packs; every highlight and note also goes to `Public/MyClippings.txt`. Wikipedia now needs firmware with **API 2.33**.
 - **New tool: Highlights and notes** ([tools site](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/)): opens `MyClippings.txt` (or a Kindle's `My Clippings.txt`), shows the highlights with their notes by article, with search and a filter, and exports the chosen ones to Markdown, CSV, Excel, JSON or text. Everything in the browser.
 
+### Update your rss-opds Worker
+
+**Links in articles** (the `[URL]` marks of RSS 1.8.0 and Hacker News 1.7.0) need the updated [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker for **CommaFeed articles**, **Full text** in RSS and **Hacker News articles**: the Worker now adds the links to the text it sends. With an older Worker these articles show as before, without marks. Feeds read on the reader and Hacker News comments have their links either way. Updating keeps your secrets and settings: [how to update an existing deployment](https://github.com/omer-faruq-xteink/rss-opds#updating-an-existing-deployment).
+
 ## Files
 
 | file | content |
