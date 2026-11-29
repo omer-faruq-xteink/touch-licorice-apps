@@ -80,15 +80,15 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `textadv` | Text adventures | `textadv` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `09148091-fa75-4eed-94f4-4cdface99a69` |
 | `timekeeper` | Timekeeper | `timekeeper` | 1.0.1 | published | 1.0.1 | 2026-11-10 | `d80faaff-07e6-4c30-8d38-a15a1ee79e64` |
 | `weather` | Weather | `weather` | 1.1.1 | published | 1.1.1 | 2026-11-14 | `7d246638-873f-49ee-918b-80b6151ef871` |
-| `wikipedia` | Wikipedia | `wikipedia` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 | `wordclock` | Word Clock | `wordclock` | 1.0.0 | published | 1.0.0 | 2026-11-15 | `cbe64711-6b8e-455e-8394-4a12e4435fbe` |
 | `wordhive` | Word Hive | `wordhive` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `7e35f8f2-a168-4c3c-b22a-492b83ef84ac` |
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
 | `xkcd` | xkcd | `xkcd` | 1.1.0 | published | 1.1.0 | 2026-11-15 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
-| `hackernews` | Hacker News | `hackernews` | 1.6.0 | in review | 1.5.0 | 2026-11-28 | `70abf652-40aa-4091-ac58-9dfa81e818a5` |
-| `instapaper` | Instapaper | `instapaper` | 1.6.0 | in review | 1.5.0 | 2026-11-28 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
-| `readwise` | Readwise | `readwise` | 1.6.0 | in review | 1.5.0 | 2026-11-28 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
-| `rss` | RSS | `rss` | 1.7.0 | in review | 1.6.0 | 2026-11-28 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
-| `wallabag` | wallabag | `wallabag` | 1.7.0 | in review | 1.6.0 | 2026-11-28 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
+| `hackernews` | Hacker News | `hackernews` | 1.7.0 | in review | 1.6.0 | 2026-11-29 | `70abf652-40aa-4091-ac58-9dfa81e818a5` |
+| `instapaper` | Instapaper | `instapaper` | 1.6.1 | in review | 1.6.0 | 2026-11-29 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
+| `readwise` | Readwise | `readwise` | 1.6.1 | in review | 1.6.0 | 2026-11-29 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
+| `rss` | RSS | `rss` | 1.8.0 | in review | 1.7.0 | 2026-11-29 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
+| `wallabag` | wallabag | `wallabag` | 1.7.1 | in review | 1.7.0 | 2026-11-29 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
+| `wikipedia` | Wikipedia | `wikipedia` | 1.1.0 | in review | 1.0.1 | 2026-11-29 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 
-52 published, 5 in review or draft, 57 in all.
+51 published, 6 in review or draft, 57 in all.
