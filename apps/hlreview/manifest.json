@@ -1,0 +1,26 @@
+{
+  "app_id": "hlreview",
+  "display_name": "Highlight Review",
+  "version": "1.0.0",
+  "author": "omer-faruq",
+  "description": "Remember what you read: the highlights of Public/MyClippings.txt come back on a spaced schedule, a few a day, with a few words hidden to recall (or shown whole).",
+  "entry": "index.lua",
+  "api": "2.33",
+  "permissions": ["folders"],
+  "requires": ["pointer"],
+  "lockscreen": {
+    "enabled": true,
+    "entry": "lockscreen.lua",
+    "interval_sec": 3600
+  },
+  "widgets": [
+    {
+      "id": "quote",
+      "name": "Highlight",
+      "layouts": {
+        "2x1": "quote_2x1.json",
+        "2x2": "quote_2x2.json"
+      }
+    }
+  ]
+}

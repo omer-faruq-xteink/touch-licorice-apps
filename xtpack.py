@@ -73,8 +73,8 @@ def build_xtdt(files):
     head = XTDT_MAGIC + struct.pack('<HHII', 1, 0, len(files), table_end)
     entries, blobs, off = b'', b'', 0
     for name, blob in files:
-        if not NAME_RE.match(name) or '..' in name or not name.endswith(('.txt', '.tsv')):
-            raise SystemExit(f'data file name {name!r}: 5..64 chars of letters/digits/-/./_ ending in .txt or .tsv')
+        if not NAME_RE.match(name) or '..' in name or not name.endswith(('.txt', '.tsv', '.json')):
+            raise SystemExit(f'data file name {name!r}: 5..64 chars of letters/digits/-/./_ ending in .txt, .tsv or .json')
         nb = name.encode('ascii')
         # name[64], u32 offset (from the table end), u32 length, 8 reserved: 80 bytes per entry
         entries += nb.ljust(XTDT_NAME, b'\0') + struct.pack('<II', off, len(blob)) + bytes(XTDT_ENTRY - XTDT_NAME - 8)
@@ -268,7 +268,46 @@ def validate_manifest(obj, where):
     if lock is not None:
         if not isinstance(lock, dict) or not isinstance(lock.get('entry', 'lockscreen.lua'), str):
             raise SystemExit(f'{where}: "lockscreen" must be an object like {{"enabled": true, "entry": "lockscreen.lua", "interval_sec": 60}}')
+    widgets = obj.get('widgets')
+    if widgets is not None:
+        api = tuple(int(x) for x in str(obj['api']).split('.'))
+        if api < (2, 25) or not isinstance(widgets, list) or not 1 <= len(widgets) <= 8:
+            raise SystemExit(f'{where}: "widgets" needs "api" 2.25 or later and 1..8 entries')
+        ids = set()
+        for w in widgets:
+            if not isinstance(w, dict) or not re.fullmatch(r'[a-z0-9_]{1,23}', str(w.get('id', ''))) or w['id'] in ids:
+                raise SystemExit(f'{where}: a widget "id" must be 1..23 of [a-z0-9_] and unique, got {w!r}')
+            ids.add(w['id'])
+            lays = w.get('layouts')
+            if not isinstance(lays, dict) or not lays or any(k not in ('1x1', '2x1', '2x2') for k in lays):
+                raise SystemExit(f'{where}: widget {w["id"]}: "layouts" maps 1x1 / 2x1 / 2x2 to layout files')
+            for path in lays.values():
+                # flat names: the data section holds no folders
+                if not isinstance(path, str) or not NAME_RE.match(path) or not path.endswith('.json'):
+                    raise SystemExit(f'{where}: widget layout {path!r}: a .json file at the app\'s top level (5..64 of [A-Za-z0-9._-])')
     return obj
+
+
+def collect_widget_layouts(app_dir, man):
+    """The manifest's widget layout files, checked (a JSON object, at most 8192 bytes and 48 nodes)."""
+    out, seen = [], set()
+    for w in man.get('widgets') or []:
+        for path in w['layouts'].values():
+            if path in seen:
+                continue
+            seen.add(path)
+            full = os.path.join(app_dir, path)
+            if not os.path.isfile(full):
+                raise SystemExit(f'widget layout {path} not found in {app_dir}')
+            blob = open(full, 'rb').read()
+            try:
+                lay = json.loads(blob)
+            except ValueError as e:
+                raise SystemExit(f'widget layout {path}: not JSON ({e})')
+            if len(blob) > 8192 or not isinstance(lay, dict) or not isinstance(lay.get('nodes'), list) or len(lay['nodes']) > 48:
+                raise SystemExit(f'widget layout {path}: a JSON object of at most 8192 bytes with at most 48 nodes')
+            out.append((path, blob))
+    return out
 
 
 def pack(app_dir, out=None, image=None):
@@ -288,7 +327,7 @@ def pack(app_dir, out=None, image=None):
     lock = man.get('lockscreen')
     if isinstance(lock, dict) and lock.get('entry', 'lockscreen.lua') not in [c[0] for c in code_files]:
         raise SystemExit(f'lockscreen entry {lock.get("entry")!r} not found in {app_dir}')
-    data_files = collect_data_files(app_dir)
+    data_files = collect_data_files(app_dir) + collect_widget_layouts(app_dir, man)
     out = out or os.path.join(app_dir, man['app_id'] + '.xtapp')
     icons = collect_icons(app_dir)
     pkg, _ = build_container(man, device_pubkey(image), code_files, data_files, icons)

@@ -824,7 +824,18 @@ def offlinemap(p):
     p.poly([(62, 34), (82, 34), (72, 54)])
 
 
-ICONS = {'offlinemap': offlinemap, 'game2048': game2048, 'sudoku': sudoku, 'sokoban': sokoban, 'notes': notes, 'rss': rss,
+def hlreview(p):
+    # a quotation mark over lines of a passage, and a circling arrow: it comes back
+    for x in (14, 36):                            # an opening quote: two dots with tails up
+        p.ellipse((x, 24, x + 17, 41), fill=True)
+        p.poly([(x + 1, 31), (x + 13, 10), (x + 19, 13), (x + 12, 31)], fill=True)
+    for y, x1 in ((52, 84), (64, 84), (76, 44)):
+        p.line([(12, y), (x1, y)], 4)
+    p.arc((58, 70, 86, 98), 160, 450, 5)
+    p.poly([(53, 76), (66, 78), (57, 89)], fill=True)
+
+
+ICONS = {'hlreview': hlreview, 'offlinemap': offlinemap, 'game2048': game2048, 'sudoku': sudoku, 'sokoban': sokoban, 'notes': notes, 'rss': rss,
          'merchant': merchant, 'dict': dict_, 'instapaper': instapaper, 'suguru': suguru,
          'slidepuzzle': slidepuzzle, 'knightstour': knightstour, 'nonogram': nonogram,
          'lightsout': lightsout, 'pegsolitaire': pegsolitaire,

@@ -1,9 +1,10 @@
 # v0.28.0
 
-Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26112401**. Instapaper, wallabag, RSS, Readwise, Hacker News and Wikipedia need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26).
+Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26112401**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia and Highlight Review need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26).
 
 ## Changed
 
+- **New: Highlight Review 1.0.0: remember what you read.** The highlights and notes of Instapaper, wallabag, Readwise, RSS, Hacker News and Wikipedia (`Public/MyClippings.txt`) come back a few a day on a spaced schedule (1, 3, 7, 21, 60, 180 days). **Recall first** hides a few important words (your note shows under them as a hint) until you tap, then Remembered or Forgot; **Just reread** shows them whole. A quote on the lock screen (hourly), as the cover while reading and in a Dynamic Desk widget (one a day for the week). No network; needs firmware with **API 2.33**.
 - **Instapaper 1.6.1, wallabag 1.7.1, Readwise 1.6.1, RSS 1.7.1 and Hacker News 1.6.1: highlights and notes.** A long press on a word starts a highlight, dragging extends it, lifting the finger saves it; it stays underlined, also after the text size or the screen turns. Lift on the page's last word to go on over the next page. A long press on a highlight offers **Remove highlight**, **Add note** / **Edit note** and, when AI is on, **Ask AI: passage only** (the passage with the title and link) or **Ask AI: with the article** (the article's text too); a noted highlight has a small square after it. In Hacker News, stories and comments both. Every highlight and note is also appended, in a Kindle's layout, to `Public/MyClippings.txt` on the card, an archive the apps never shorten. Instapaper and Readwise can send highlights (with their notes) to the service: Settings → **Send highlights**, manual or automatic (Readwise: to the document in Reader). Passages of **AI answers** can be highlighted too: they go to MyClippings.txt ("(AI answer)") and stay underlined while the app runs. These apps now need firmware with **API 2.33**.
 - **Instapaper, wallabag, Readwise, RSS and Hacker News: your own AI question on a page of its own.** **Your question** (and **Ask more**) opens the docked keyboard under the article’s title or the highlighted passage: a tap in the text moves the cursor there, and a question can run over several lines, up to 512 characters (it was one line of 256 bytes). Done asks, Back leaves without asking.
 - **Instapaper, wallabag, Readwise and RSS: Wi-Fi is not kept up in the offline articles.** In Offline articles (RSS: the Offline menu), and in an article or the AI questions opened from there, the app lets Wi-Fi go and nothing done there brings it up: Archive, Star, read marks, reading progress and highlights to send wait and go once the network answers again (or at the next start). Only what you ask for yourself (an AI question, a tapped picture, a download) uses the network there.
@@ -18,6 +19,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 | file | content |
 |---|---|
 | `hackernews.xtapp` | Hacker News 1.6.1 |
+| `hlreview.xtapp` | Highlight Review 1.0.0 (new) |
 | `instapaper.xtapp` | Instapaper 1.6.1 |
 | `readwise.xtapp` | Readwise 1.6.1 |
 | `rss.xtapp` | RSS 1.7.1 |

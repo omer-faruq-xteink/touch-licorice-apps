@@ -74,6 +74,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **xkcd** | xkcd comics by Randall Munroe: the latest, Prev, Next, Random or any number, wide ones turned to landscape, tap to zoom, the alt text, favourites, the last 20 kept for offline, the latest or a random one on the sleep screen; needs firmware 26111201 |
 | **Bookworm** | a little pet that lives on your reading time: it hatches, grows through four stages and a new generation, gets hungry when you stop, takes after how you read, and sleeps on the sleep screen; an ink octopus and a shelf dragon can join it |
 | **Wikipedia** | search or a random article over Wi-Fi, in the language you choose; articles read are kept for offline reading |
+| **Highlight Review** | remember what you read: the highlights of all the reading apps come back a few a day on a spaced schedule, a few words hidden to recall; on the lock screen, as the cover and in a desk widget; needs firmware with API 2.33 |
 | **Timekeeper** | timers, a focus timer (Pomodoro), a stopwatch with laps, an interval timer for exercise, counters and a log of focus time; whole minutes to save power, a flash when time is up; can be the lock screen |
 | **Tasks** | to-do lists ticked off with a tap, items that repeat (chores every week, every 3 months), kept as a plain text file; your Todoist, Google Tasks and TickTick lists too (tick and add); a list can be the lock screen, theirs synced while locked; needs firmware with API 2.26 |
 | **Notebook** | plain text notes written in blocks (Enter makes a new line; a long text goes on into the next block by itself), folders, tags, sorting and a search through all notes; kept as .txt files you can also edit on a computer |
@@ -458,6 +459,14 @@ makes a new line, Save and Cancel sit above it, and a long text goes on into a n
 date; Search looks through every note and shows the line it found. Each note is a `.txt` file in
 `AppFiles/notebook/`, readable and writable on a computer. [More](apps/notebook/README.md)
 
+### Highlight Review
+
+The highlights and notes the reading apps collect in `Public/MyClippings.txt` come back a few a day: due
+ones first, then new ones. **Recall first** hides a few important words (a note shows under them as a hint)
+until you tap, then you say Remembered or Forgot; **Just reread** shows them whole. Remembered
+ones come back after 1, 3, 7, 21, 60 and 180 days. A quote on the lock screen (hourly), as the cover
+while reading and in a Dynamic Desk widget (one a day for the week). No network. [More](apps/hlreview/README.md)
+
 ### Timekeeper
 
 Timers (up to six, named), a focus timer (Pomodoro) that logs your focus time, a stopwatch with
@@ -680,6 +689,9 @@ python -I apps/icebound/test_fixes.py
 python -I apps/icebound/test_studio.py
 python -I apps/tarot/test_tarot.py
 python -I apps/wikipedia/test_wikipedia.py
+python -I apps/hlreview/test_clip.py
+python -I apps/hlreview/test_hlreview.py
+python -I tools/test_xtpack_widgets.py
 python -I apps/calculator/test_calculator.py
 python -I apps/calculator/test_modes.py
 python -I apps/klondike/test_klondike.py
