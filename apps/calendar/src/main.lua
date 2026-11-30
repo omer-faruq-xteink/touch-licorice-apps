@@ -102,7 +102,7 @@ local function save_local(c)
   local text = C.ics_text(c.events, e)
   local name = C.local_file(c.url)
   local ok, res, err = pcall(function() return ctx.files:write(name, text) end)
-  if not ok or not res then status = 'Not saved to AppFiles/calendar: ' .. kit.short(tostring(ok and err or res), 30) end
+  if not ok or not res then status = 'Not saved to ' .. kit.files_dir('AppFiles/calendar') .. ': ' .. kit.short(tostring(ok and err or res), 30) end
   c.updated, c.bytes = e, #text
   kit.write(C.cache_name(c.url), C.cache_text(c.events, e, OFF, #text, 0))
   data_ver = data_ver + 1
@@ -548,7 +548,7 @@ local function add_calendar()
 end
 
 local function calendar_box(c)
-  local info = { is_local(c) and ('AppFiles/calendar/' .. C.local_file(c.url)) or (kit.short(host_of(c.url), 40) .. '/...') }
+  local info = { is_local(c) and (kit.files_dir('AppFiles/calendar') .. '/' .. C.local_file(c.url)) or (kit.short(host_of(c.url), 40) .. '/...') }
   if c.err then info[#info + 1] = 'Last sync: ' .. c.err end
   kit.show({
     title = c.name, lines = info, cancel = kit.close,
@@ -565,7 +565,7 @@ local function calendar_box(c)
         end } },
       { { 'Delete', function()
           kit.show({ title = 'Delete "' .. c.name .. '"?', lines = { is_local(c) and
-                       ('Only this list forgets it; its file AppFiles/calendar/' .. C.local_file(c.url) .. ' stays on the card and comes back with the next event added with +.')
+                       ('Only this list forgets it; its file ' .. kit.files_dir('AppFiles/calendar') .. '/' .. C.local_file(c.url) .. ' stays on the card and comes back with the next event added with +.')
                        or 'Only this list forgets it; the calendar itself is not touched.' },
                      cancel = kit.close, rows = { { { 'Delete', function()
                        for k, x in ipairs(cals) do if x == c then table.remove(cals, k); break end end
@@ -700,7 +700,7 @@ local function draw_settings(gg)
     local info
     if is_local(c) then
       local n = #(c.events or {})
-      info = n .. (n == 1 and ' event' or ' events') .. ', on this reader: AppFiles/calendar'
+      info = n .. (n == 1 and ' event' or ' events') .. ', on this reader: ' .. kit.files_dir('AppFiles/calendar')
     elseif sync_cur == c then info = 'syncing...'
     elseif c.err then info = 'error: ' .. c.err
     elseif c.updated then

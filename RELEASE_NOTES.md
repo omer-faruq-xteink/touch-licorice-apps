@@ -2,13 +2,23 @@
 
 Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26112401**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia and Highlight Review need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26).
 
-Nothing yet.
+## Changed
+
+- **Calendar 1.2.1, Tasks 1.3.1, Offline Map 1.1.2, Instapaper 1.6.2, Readwise 1.6.2, wallabag 1.7.2, Text adventures 1.0.2 and Go problems 1.0.2: the right folder for a copy from the Xteink store.** The store gives each app its own id, so its folders are `AppFiles/u-xxxxxxxx` and `XTApps/u-xxxxxxxx/files` instead of the app's name. Where an app tells you to put a file on the card (a token in `config.txt`, a Todoist or Google Tasks file, map packs and GPX routes, your own games or SGF files, My calendar.ics), it now names the folder it really uses.
 
 ## Files
 
 | file | content |
 |---|---|
-| all packages | unchanged since v0.28.0 |
+| `calendar.xtapp` | Calendar 1.2.1 |
+| `instapaper.xtapp` | Instapaper 1.6.2 |
+| `offlinemap.xtapp` | Offline Map 1.1.2 |
+| `readwise.xtapp` | Readwise 1.6.2 |
+| `tasks.xtapp` | Tasks 1.3.1 |
+| `textadv.xtapp` | Text adventures 1.0.2 |
+| `tsumego.xtapp` | Go problems 1.0.2 |
+| `wallabag.xtapp` | wallabag 1.7.2 |
+| all other packages | unchanged since v0.28.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
 

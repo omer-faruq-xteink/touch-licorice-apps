@@ -33,7 +33,7 @@ local ROW_H = 64
 local overlay                   -- defined with the drawing (below)
 local route = nil               -- { name, points, len, thin = { [z] = points } }
 local list = nil                -- the list screen: { title, items = { {label, sub, fn, long} }, page, top = {..} }
-local VERSION = '1.1.1'
+local VERSION = '1.1.2'
 
 ------------------------------------------------------------------ helpers
 
@@ -424,7 +424,7 @@ local function open_routes()
     local n = tostring(f.name or '')
     if n:lower():match('%.gpx$') then items[#items + 1] = { n, nil, function() open_route(n) end } end
   end
-  if #items == 0 then items[1] = { 'No routes yet', 'Copy GPX files into AppFiles/offlinemap/.', nil } end
+  if #items == 0 then items[1] = { 'No routes yet', 'Copy GPX files into ' .. kit.files_dir('AppFiles/offlinemap') .. '/.', nil } end
   show_list('Routes' .. (route and (': ' .. kit.short(route.name, 16) .. ', ' .. gpx.length_text(route.len)) or ''), items, top)
 end
 
@@ -594,7 +594,7 @@ local function draw_start(gg)
   local text = {
     'A map without a connection, like a folding paper map. It has no live position: find places by name, '
       .. 'or type coordinates read off a phone.',
-    'Make a map pack on the Tools page (scan the code), then copy it to AppFiles/offlinemap/ on the card. '
+    'Make a map pack on the Tools page (scan the code), then copy it to ' .. kit.files_dir('AppFiles/offlinemap') .. '/ on the card. '
       .. 'GPX routes go in the same folder.',
   }
   local function para(s, x)
@@ -681,7 +681,7 @@ local function draw_about(gg)
   gg:text(12, 14, list.title, { font = kit.font('medium') })
   gg:line(0, 50, W, 50)
   local y = 64
-  local paras = { 'Make a map pack on the Tools page (scan the code) and copy it to AppFiles/offlinemap/. '
+  local paras = { 'Make a map pack on the Tools page (scan the code) and copy it to ' .. kit.files_dir('AppFiles/offlinemap') .. '/. '
     .. 'GPX routes go in the same folder. There is no live position.', 'Map data:' }
   for _, a in ipairs(list.about) do paras[#paras + 1] = a end
   if #list.about == 0 then paras[#paras + 1] = '© OpenStreetMap contributors' end

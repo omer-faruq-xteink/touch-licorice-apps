@@ -16,7 +16,6 @@
 local W, H = kit.W, kit.H
 local BOARD_TOP, BOARD_BOTTOM = 132, 668
 local BTN_Y, BTN_H = 704, 60
-local FOLDER = 'AppFiles/tsumego'
 
 local BANKS = {
   { file = 'beginner.txt', label = 'Easy' },
@@ -606,7 +605,7 @@ local function choose_collection()
   end
   if #row > 0 then rows[#rows + 1] = row end
   rows[#rows + 1] = { { 'Cancel', kit.close } }
-  kit.show({ title = 'Problems', lines = { 'Built-in corner problems, easiest first: Easy one move, Medium two, Hard three or more. Your own SGF files go in ' .. FOLDER .. '/ on the card.' },
+  kit.show({ title = 'Problems', lines = { 'Built-in corner problems, easiest first: Easy one move, Medium two, Hard three or more. Your own SGF files go in ' .. kit.files_dir('AppFiles/tsumego') .. '/ on the card.' },
              rows = rows, cancel = kit.close })
 end
 

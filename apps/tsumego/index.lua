@@ -9,6 +9,7 @@ local kit = (function()
 --   kit.font(name), kit.width(f, s), kit.line_h(name)
 --   kit.short(s, n), kit.drop_last(s), kit.wrap(s, fname, maxw)
 --   kit.read(name), kit.write(name, s), kit.kv(s)   ctx.storage helpers ("key=value" lines)
+--   kit.files_dir(fallback), kit.storage_dir(fallback)   the real folder names (store copies: u-xxxxxxxx)
 --   kit.now_ms(), kit.refresh()
 --   kit.moved()                       count a move (a hook for a periodic full refresh; see below)
 --   kit.key_accepted(ev)              side buttons send several events per press: keep one
@@ -22,14 +23,24 @@ local kit = (function()
 local kit = {}
 kit.W, kit.H = 480, 800
 
-function kit.font(name) return ctx.fonts and ctx.fonts[name] end
+-- a font by name ('small' / 'medium' / 'large'), or a number: that many pixels (ctx.fonts:size,
+-- API 2.3: the reader's .ttf font, or the nearest system font when there is none)
+function kit.font(name)
+  local F = ctx.fonts
+  if not F then return nil end
+  if type(name) == 'number' then
+    local ok, f = pcall(function() return F:size(name) end)
+    return ok and f or F.medium
+  end
+  return F[name]
+end
 function kit.width(f, s)
   local ok, w = pcall(function() return f:measure(s) end)
   return (ok and type(w) == 'number') and w or #s * 11
 end
 function kit.line_h(name)
   local ok, h = pcall(function() return kit.font(name).line_height end)
-  return (ok and tonumber(h)) or (name == 'large' and 30 or name == 'small' and 20 or 24)
+  return (ok and tonumber(h)) or (type(name) == 'number' and name * 5 // 4) or (name == 'large' and 30 or name == 'small' and 20 or 24)
 end
 
 -- drop the last character (a whole UTF-8 sequence)
@@ -60,6 +71,19 @@ function kit.read(name)
   return (ok and type(s) == 'string') and s or nil
 end
 function kit.write(name, s) pcall(function() ctx.storage:write(name, s) end) end
+-- the folders to name to the user, as seen on the card: a copy from the Xteink store has a
+-- store-issued app_id (u-xxxxxxxx), so never write "AppFiles/<name>" by hand.
+-- files_dir: the user's folder (ctx.files, API 2.9: "/AppFiles/<app_id>"), without the leading /;
+-- storage_dir: ctx.storage's files (XTApps/<app_id>/files). fallback when the host gives no path.
+function kit.files_dir(fallback)
+  local ok, p = pcall(function() return ctx.files and ctx.files.path end)
+  if ok and type(p) == 'string' and p ~= '' then return (p:gsub('^/', '')) end
+  return fallback
+end
+function kit.storage_dir(fallback)
+  local id = (kit.files_dir('') or ''):match('^AppFiles/([^/]+)$')
+  return id and ('XTApps/' .. id .. '/files') or fallback
+end
 function kit.kv(s)
   local t = {}
   for k, v in (s or ''):gmatch('([%w_]+)=([^\n]*)') do t[k] = (v:gsub('%s+$', '')) end
@@ -177,7 +201,6 @@ end)()
 local W, H = kit.W, kit.H
 local BOARD_TOP, BOARD_BOTTOM = 132, 668
 local BTN_Y, BTN_H = 704, 60
-local FOLDER = 'AppFiles/tsumego'
 
 local BANKS = {
   { file = 'beginner.txt', label = 'Easy' },
@@ -767,7 +790,7 @@ local function choose_collection()
   end
   if #row > 0 then rows[#rows + 1] = row end
   rows[#rows + 1] = { { 'Cancel', kit.close } }
-  kit.show({ title = 'Problems', lines = { 'Built-in corner problems, easiest first: Easy one move, Medium two, Hard three or more. Your own SGF files go in ' .. FOLDER .. '/ on the card.' },
+  kit.show({ title = 'Problems', lines = { 'Built-in corner problems, easiest first: Easy one move, Medium two, Hard three or more. Your own SGF files go in ' .. kit.files_dir('AppFiles/tsumego') .. '/ on the card.' },
              rows = rows, cancel = kit.close })
 end
 

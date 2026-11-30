@@ -4420,7 +4420,8 @@ local function draw_settings(gg)
   end
   if cols() > 1 then draw_status(gg); return end     -- landscape: no room for the note
   local _, y = setting_rect(#list_ + 1)
-  for _, l in ipairs({ 'Or write token=... into XTApps/readwise/files/', 'config.txt over USB.' }) do
+  local sp = ctx.files and type(ctx.files.path) == 'string' and ctx.files.path:match('^/?AppFiles/([^/]+)$'); local sdir = sp and ('XTApps/' .. sp .. '/files') or 'XTApps/readwise/files'   -- a store copy: u-xxxxxxxx
+  for _, l in ipairs({ 'Or write token=... into ' .. sdir .. '/', 'config.txt over USB.' }) do
     gg:text(16, y, l, { font = F and F.small }); y = y + 24
   end
   draw_status(gg)

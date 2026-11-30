@@ -419,16 +419,16 @@ local function sources()
   for _k, a in ipairs(Rm.accounts()) do
     has[a.src] = true
     local e = Rm.error(a.id)
-    lines[#lines + 1] = Rm.label(a) .. ': ' .. (e or (Rm.ready(a) and 'set up.') or ('sign-in needed: put a new ' .. a.id .. '.txt in AppFiles/tasks.'))
+    lines[#lines + 1] = Rm.label(a) .. ': ' .. (e or (Rm.ready(a) and 'set up.') or ('sign-in needed: put a new ' .. a.id .. '.txt in ' .. kit.files_dir('AppFiles/tasks') .. '.'))
   end
   if not has.todoist then
-    lines[#lines + 1] = 'Todoist: type your API token (Settings, Integrations, Developer), or put it in todoist.txt in AppFiles/tasks.'
+    lines[#lines + 1] = 'Todoist: type your API token (Settings, Integrations, Developer), or put it in todoist.txt in ' .. kit.files_dir('AppFiles/tasks') .. '.'
   end
   if not has.google then
-    lines[#lines + 1] = 'Google Tasks: put google.txt (client_id, client_secret, refresh_token) in AppFiles/tasks; the README shows how.'
+    lines[#lines + 1] = 'Google Tasks: put google.txt (client_id, client_secret, refresh_token) in ' .. kit.files_dir('AppFiles/tasks') .. '; the README shows how.'
   end
   if not has.ticktick then
-    lines[#lines + 1] = 'TickTick: put ticktick.txt (access_token, or client_id, client_secret and code) in AppFiles/tasks; see the README.'
+    lines[#lines + 1] = 'TickTick: put ticktick.txt (access_token, or client_id, client_secret and code) in ' .. kit.files_dir('AppFiles/tasks') .. '; see the README.'
   end
   lines[#lines + 1] = 'More accounts: todoist-NAME.txt, google-NAME.txt, ticktick-NAME.txt.'
   local function remove_menu()
@@ -453,7 +453,7 @@ local function sources()
                         end },
                         { 'Read files', function()
                           kit.close()
-                          msg = Rm.import_files() or 'No account file in AppFiles/tasks.'
+                          msg = Rm.import_files() or ('No account file in ' .. kit.files_dir('AppFiles/tasks') .. '.')
                           if Rm.configured() then Rm.sync() end
                         end } },
                       { { 'Remove', function() remove_menu() end, #Rm.accounts() > 0 }, { 'Close', kit.close } } },
@@ -590,7 +590,7 @@ local function press(b)
     kit.show({ title = 'Tasks', lines = { 'Tap a list to open it; long-press it to rename, delete or put it on the lock screen.',
                                           'In a list: tap the box to tick an item, tap its text (or long-press) to edit, move or delete it.',
                                           'Repeat (in that menu): a ticked item comes back when it is due again, such as every week or every 3 months.',
-                                          'The lists are the file lists.txt in XTApps/tasks/files/: "# name" and "[ ] item" lines.',
+                                          'The lists are the file lists.txt in ' .. kit.storage_dir('XTApps/tasks/files') .. '/: "# name" and "[ ] item" lines.',
                                           'Sources: your Todoist and Google Tasks lists after these; tick and add items here, Sync fetches them again.' },
                rows = { { { 'Close', kit.close } } }, cancel = kit.close })
   elseif b == 'Back' then screen, top, open_key = 'lists', 1, nil

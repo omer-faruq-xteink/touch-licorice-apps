@@ -4105,8 +4105,9 @@ local function draw_settings(gg)
   if cols() > 1 then draw_status(gg); return end     -- landscape: no room for the note
   local _, rows = setting_cells()
   local y = TOP + 20 + rows * 96
+  local sp = ctx.files and type(ctx.files.path) == 'string' and ctx.files.path:match('^/?AppFiles/([^/]+)$'); local sdir = sp and ('XTApps/' .. sp .. '/files') or 'XTApps/instapaper/files'   -- a store copy: u-xxxxxxxx
   for _, l in ipairs({ 'Create an application at instapaper.com/developers', 'and generate an access token for it. Or put a line',
-                       'token=... in XTApps/instapaper/files/config.txt', 'on the SD card over USB.' }) do
+                       'token=... in ' .. sdir .. '/config.txt', 'on the SD card over USB.' }) do
     gg:text(16, y, l, { font = F and F.small }); y = y + 24
   end
   draw_status(gg)

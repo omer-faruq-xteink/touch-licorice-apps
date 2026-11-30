@@ -9,6 +9,7 @@ local kit = (function()
 --   kit.font(name), kit.width(f, s), kit.line_h(name)
 --   kit.short(s, n), kit.drop_last(s), kit.wrap(s, fname, maxw)
 --   kit.read(name), kit.write(name, s), kit.kv(s)   ctx.storage helpers ("key=value" lines)
+--   kit.files_dir(fallback), kit.storage_dir(fallback)   the real folder names (store copies: u-xxxxxxxx)
 --   kit.now_ms(), kit.refresh()
 --   kit.moved()                       count a move (a hook for a periodic full refresh; see below)
 --   kit.key_accepted(ev)              side buttons send several events per press: keep one
@@ -70,6 +71,19 @@ function kit.read(name)
   return (ok and type(s) == 'string') and s or nil
 end
 function kit.write(name, s) pcall(function() ctx.storage:write(name, s) end) end
+-- the folders to name to the user, as seen on the card: a copy from the Xteink store has a
+-- store-issued app_id (u-xxxxxxxx), so never write "AppFiles/<name>" by hand.
+-- files_dir: the user's folder (ctx.files, API 2.9: "/AppFiles/<app_id>"), without the leading /;
+-- storage_dir: ctx.storage's files (XTApps/<app_id>/files). fallback when the host gives no path.
+function kit.files_dir(fallback)
+  local ok, p = pcall(function() return ctx.files and ctx.files.path end)
+  if ok and type(p) == 'string' and p ~= '' then return (p:gsub('^/', '')) end
+  return fallback
+end
+function kit.storage_dir(fallback)
+  local id = (kit.files_dir('') or ''):match('^AppFiles/([^/]+)$')
+  return id and ('XTApps/' .. id .. '/files') or fallback
+end
 function kit.kv(s)
   local t = {}
   for k, v in (s or ''):gmatch('([%w_]+)=([^\n]*)') do t[k] = (v:gsub('%s+$', '')) end
@@ -1172,7 +1186,7 @@ local ROW_H = 64
 local overlay                   -- defined with the drawing (below)
 local route = nil               -- { name, points, len, thin = { [z] = points } }
 local list = nil                -- the list screen: { title, items = { {label, sub, fn, long} }, page, top = {..} }
-local VERSION = '1.1.1'
+local VERSION = '1.1.2'
 
 ------------------------------------------------------------------ helpers
 
@@ -1563,7 +1577,7 @@ local function open_routes()
     local n = tostring(f.name or '')
     if n:lower():match('%.gpx$') then items[#items + 1] = { n, nil, function() open_route(n) end } end
   end
-  if #items == 0 then items[1] = { 'No routes yet', 'Copy GPX files into AppFiles/offlinemap/.', nil } end
+  if #items == 0 then items[1] = { 'No routes yet', 'Copy GPX files into ' .. kit.files_dir('AppFiles/offlinemap') .. '/.', nil } end
   show_list('Routes' .. (route and (': ' .. kit.short(route.name, 16) .. ', ' .. gpx.length_text(route.len)) or ''), items, top)
 end
 
@@ -1733,7 +1747,7 @@ local function draw_start(gg)
   local text = {
     'A map without a connection, like a folding paper map. It has no live position: find places by name, '
       .. 'or type coordinates read off a phone.',
-    'Make a map pack on the Tools page (scan the code), then copy it to AppFiles/offlinemap/ on the card. '
+    'Make a map pack on the Tools page (scan the code), then copy it to ' .. kit.files_dir('AppFiles/offlinemap') .. '/ on the card. '
       .. 'GPX routes go in the same folder.',
   }
   local function para(s, x)
@@ -1820,7 +1834,7 @@ local function draw_about(gg)
   gg:text(12, 14, list.title, { font = kit.font('medium') })
   gg:line(0, 50, W, 50)
   local y = 64
-  local paras = { 'Make a map pack on the Tools page (scan the code) and copy it to AppFiles/offlinemap/. '
+  local paras = { 'Make a map pack on the Tools page (scan the code) and copy it to ' .. kit.files_dir('AppFiles/offlinemap') .. '/. '
     .. 'GPX routes go in the same folder. There is no live position.', 'Map data:' }
   for _, a in ipairs(list.about) do paras[#paras + 1] = a end
   if #list.about == 0 then paras[#paras + 1] = '© OpenStreetMap contributors' end

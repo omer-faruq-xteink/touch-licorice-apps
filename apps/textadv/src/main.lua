@@ -13,7 +13,6 @@
 
 local Z = require('zmachine')
 local W, H = kit.W, kit.H
-local FOLDER = 'AppFiles/textadv'
 local PACK_URL = 'https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/textadv/'
 local TEXT_TOP, TEXT_BOTTOM = 52, 516
 local CMD_Y = 520
@@ -328,7 +327,7 @@ end
 
 local function draw_library(gg)
   gg:text(12, 12, 'Text adventures', { font = kit.font('large') })
-  gg:text(12, 52, kit.short(#games .. ' game' .. (#games == 1 and '' or 's') .. '; yours go in ' .. FOLDER .. '/', 48), { font = kit.font('small') })
+  gg:text(12, 52, kit.short(#games .. ' game' .. (#games == 1 and '' or 's') .. '; yours go in ' .. kit.files_dir('AppFiles/textadv') .. '/', 48), { font = kit.font('small') })
   gg:line(0, 86, W, 86)
   local last = kit.read('last.txt')
   local y = 96
@@ -343,7 +342,7 @@ local function draw_library(gg)
   end
   if H - y >= 280 then
     y = y + 10
-    for _k, l in ipairs(kit.wrap('More games: copy Z-machine story files (.z3, .z5, .z8) into ' .. FOLDER ..
+    for _k, l in ipairs(kit.wrap('More games: copy Z-machine story files (.z3, .z5, .z8) into ' .. kit.files_dir('AppFiles/textadv') ..
         '/ on the card (USB mode). Zork II and III are free too: scan for the pack.', 'small', W - 24)) do
       gg:text(12, y, l, { font = kit.font('small') }); y = y + kit.line_h('small') + 2
     end

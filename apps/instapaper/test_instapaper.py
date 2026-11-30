@@ -141,6 +141,10 @@ MENU = lambda i: (100, 100 + i * 70 + 10)
 g.on_load(g.ctx)
 t = texts()
 assert 'Access token (instapaper.com/developers)' in t and 'on the SD card over USB.' in t, t
+# a copy from the store has a store-issued app_id: the note names its own folder
+L.execute("ctx.files = ctx.files or {}; old_fpath = ctx.files.path; ctx.files.path = '/AppFiles/u-85cf001e'")
+assert 'token=... in XTApps/u-85cf001e/files/config.txt' in texts(), texts()
+L.execute("ctx.files.path = old_fpath")
 tap(100, TOP + 20 + 24 + 10)
 g.inputs[1](g.ctx, '  tok123456789  ')
 g.inputs = L.table()
