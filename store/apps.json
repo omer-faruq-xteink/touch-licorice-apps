@@ -95,8 +95,8 @@
     "listing_id": "u_8b569131c8c94c05830297a26ec72254",
     "project_id": "70abf652-40aa-4091-ac58-9dfa81e818a5",
     "release_version": "1.7.0",
-    "status": "in review",
-    "live_version": "1.6.0",
+    "status": "published",
+    "live_version": "1.7.0",
     "submitted": "2026-11-29"
   },
   "hashi": {
@@ -115,8 +115,8 @@
     "listing_id": "u_ac3cdd4ad8b447159cc33fe6c138ddaa",
     "project_id": "900b4ce0-352d-4960-98d6-2e8c46978cd9",
     "release_version": "1.6.1",
-    "status": "in review",
-    "live_version": "1.6.0",
+    "status": "published",
+    "live_version": "1.6.1",
     "submitted": "2026-11-29"
   },
   "kakuro": {
@@ -235,8 +235,8 @@
     "listing_id": "u_4ad5b5be8f5846c082535c2b806e2e67",
     "project_id": "9f9f4778-901e-4a18-b863-033d9384a44c",
     "release_version": "1.6.1",
-    "status": "in review",
-    "live_version": "1.6.0",
+    "status": "published",
+    "live_version": "1.6.1",
     "submitted": "2026-11-29"
   },
   "rss": {
@@ -245,8 +245,8 @@
     "listing_id": "u_ab793ec31bec4a66affe7ec5ba71e9aa",
     "project_id": "89ca4ab2-9fb9-4017-8d88-31973aa0cc7d",
     "release_version": "1.8.0",
-    "status": "in review",
-    "live_version": "1.7.0",
+    "status": "published",
+    "live_version": "1.8.0",
     "submitted": "2026-11-29"
   },
   "skytonight": {
@@ -355,8 +355,8 @@
     "listing_id": "u_a2c2addaabf84bd8bee91bd4b85c7c37",
     "project_id": "e3ab6293-9ad8-4e80-a5b6-433447d65052",
     "release_version": "1.7.1",
-    "status": "in review",
-    "live_version": "1.7.0",
+    "status": "published",
+    "live_version": "1.7.1",
     "submitted": "2026-11-29"
   },
   "weather": {
@@ -375,8 +375,8 @@
     "listing_id": "u_bdbee3035e8547c2bf7234199df59cfa",
     "project_id": "a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6",
     "release_version": "1.1.0",
-    "status": "in review",
-    "live_version": "1.0.1",
+    "status": "published",
+    "live_version": "1.1.0",
     "submitted": "2026-11-29"
   },
   "wordclock": {
@@ -575,8 +575,8 @@
     "listing_id": "u_27aea0bfcc2e45208f2d59895d8b067e",
     "project_id": "44029e1d-cfad-420f-b621-a8ceed0a804c",
     "release_version": "1.0.0",
-    "status": "in review",
-    "live_version": null,
+    "status": "published",
+    "live_version": "1.0.0",
     "submitted": "2026-11-29"
   }
 }

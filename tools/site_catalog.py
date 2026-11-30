@@ -33,21 +33,25 @@ CATEGORIES = [
     ('games', 'Games', ['chessplay', 'checkers', 'backgammon', 'delve', 'portwren', 'riverstead', 'icebound', 'game2048', 'klondike', 'freecell', 'mahjong', 'merchant']),
 ]
 
+CLIPPINGS = ('Highlights and notes', '../../tools/clippings/',
+             'Read and export your highlights and notes from Public/MyClippings.txt.')
+
 # more than the package: (label, href, note); href is relative to the app's page
 EXTRAS = {
     'dict': [('WordNet, English to English', RELEASE + 'dict-wordnet-en.zip',
               'Unzip it into AppFiles/dict/ on the SD card (XTApps/dict/files/ for a copy installed by hand).'),
              ('StarDict converter', '../../tools/dictionary/', 'Any other StarDict dictionary.')],
     'wikipedia': [('Offline pack: vital articles (English)', RELEASE + 'wikipedia-en-vital.zip',
-                   'Read without Wi-Fi; see the app\'s help for where it goes.')],
+                   'Read without Wi-Fi; see the app\'s help for where it goes.'), CLIPPINGS],
     'offlinemap': [('Map pack maker', '../../tools/offlinemap/', 'A map pack of any area of the world for the reader.')],
     'pianofollow': [('Score converter', '../../tools/piano/', 'Your own MusicXML or ABC scores for the reader.')],
     'anki': [('Anki deck converter', '../../tools/anki/', 'Your .apkg decks and word lists as cards.')],
     'gamebook': [('Story pack and converters', '../../tools/gamebook/', 'More stories, and Twine, Ink or Project Aon stories.')],
     'textadv': [('Zork I, II and III', '../../tools/textadv/', 'The free pack, and where to find more games.')],
     'rss': [('Feed lists', '../../tools/feeds/', 'Ready lists by topic, as OPML.'),
-            ('Worker setup', '../../tools/worker/', 'Only for CommaFeed and full article text.')],
-    'hackernews': [('Worker setup', '../../tools/worker/', 'Only for article text.')],
+            ('Worker setup', '../../tools/worker/', 'Only for CommaFeed and full article text.'), CLIPPINGS],
+    'hackernews': [('Worker setup', '../../tools/worker/', 'Only for article text.'), CLIPPINGS],
+    'instapaper': [CLIPPINGS], 'wallabag': [CLIPPINGS], 'readwise': [CLIPPINGS], 'hlreview': [CLIPPINGS],
 }
 
 H = html.escape
