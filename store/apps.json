@@ -24,10 +24,10 @@
     "app_id": "calendar",
     "listing_id": "u_b67d945db0ab44a997f49f7b59ac2d1b",
     "project_id": "ac2744ef-3e9d-494c-8ee4-3a9ca918932f",
-    "release_version": "1.2.0",
-    "status": "published",
+    "release_version": "1.2.1",
+    "status": "in review",
     "live_version": "1.2.0",
-    "submitted": "2026-11-13"
+    "submitted": "2026-11-30"
   },
   "chess": {
     "name": "Chess puzzles",
@@ -114,10 +114,10 @@
     "app_id": "instapaper",
     "listing_id": "u_ac3cdd4ad8b447159cc33fe6c138ddaa",
     "project_id": "900b4ce0-352d-4960-98d6-2e8c46978cd9",
-    "release_version": "1.6.1",
-    "status": "published",
+    "release_version": "1.6.2",
+    "status": "in review",
     "live_version": "1.6.1",
-    "submitted": "2026-11-29"
+    "submitted": "2026-11-30"
   },
   "kakuro": {
     "name": "Kakuro",
@@ -234,10 +234,10 @@
     "app_id": "readwise",
     "listing_id": "u_4ad5b5be8f5846c082535c2b806e2e67",
     "project_id": "9f9f4778-901e-4a18-b863-033d9384a44c",
-    "release_version": "1.6.1",
-    "status": "published",
+    "release_version": "1.6.2",
+    "status": "in review",
     "live_version": "1.6.1",
-    "submitted": "2026-11-29"
+    "submitted": "2026-11-30"
   },
   "rss": {
     "name": "RSS",
@@ -314,10 +314,10 @@
     "app_id": "tasks",
     "listing_id": "u_85cae7d4e8a84cbe902b72067623adaa",
     "project_id": "547d9981-6d6c-43a4-878d-612452ce57f0",
-    "release_version": "1.3.0",
-    "status": "published",
+    "release_version": "1.3.1",
+    "status": "in review",
     "live_version": "1.3.0",
-    "submitted": "2026-11-13"
+    "submitted": "2026-11-30"
   },
   "tbr": {
     "name": "TBR Planner",
@@ -334,30 +334,30 @@
     "app_id": "textadv",
     "listing_id": "u_5ec84a25fa204b668ae4b1e285efdd47",
     "project_id": "09148091-fa75-4eed-94f4-4cdface99a69",
-    "release_version": "1.0.1",
-    "status": "published",
+    "release_version": "1.0.2",
+    "status": "in review",
     "live_version": "1.0.1",
-    "submitted": "2026-11-15"
+    "submitted": "2026-11-30"
   },
   "tsumego": {
     "name": "Go problems",
     "app_id": "tsumego",
     "listing_id": "u_c5cf65256c1c41789c575e33aa1de633",
     "project_id": "a255a696-b673-481a-b444-b5ed661e84bc",
-    "release_version": "1.0.1",
-    "status": "published",
+    "release_version": "1.0.2",
+    "status": "in review",
     "live_version": "1.0.1",
-    "submitted": "2026-11-15"
+    "submitted": "2026-11-30"
   },
   "wallabag": {
     "name": "wallabag",
     "app_id": "wallabag",
     "listing_id": "u_a2c2addaabf84bd8bee91bd4b85c7c37",
     "project_id": "e3ab6293-9ad8-4e80-a5b6-433447d65052",
-    "release_version": "1.7.1",
-    "status": "published",
+    "release_version": "1.7.2",
+    "status": "in review",
     "live_version": "1.7.1",
-    "submitted": "2026-11-29"
+    "submitted": "2026-11-30"
   },
   "weather": {
     "name": "Weather",
@@ -564,10 +564,10 @@
     "app_id": "offlinemap",
     "listing_id": "u_bd72b15b5cfc4dfaa808ab9e6958fb25",
     "project_id": "7f57203c-f82e-4665-88e8-549f97c8cca2",
-    "release_version": "1.1.1",
-    "status": "published",
+    "release_version": "1.1.2",
+    "status": "in review",
     "live_version": "1.1.1",
-    "submitted": "2026-11-18"
+    "submitted": "2026-11-30"
   },
   "hlreview": {
     "name": "Highlight Review",
