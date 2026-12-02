@@ -91,5 +91,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `tasks` | Tasks | `tasks` | 1.3.1 | in review | 1.3.0 | 2026-11-30 | `547d9981-6d6c-43a4-878d-612452ce57f0` |
 | `textadv` | Text adventures | `textadv` | 1.0.2 | in review | 1.0.1 | 2026-11-30 | `09148091-fa75-4eed-94f4-4cdface99a69` |
 | `wallabag` | wallabag | `wallabag` | 1.7.2 | in review | 1.7.1 | 2026-11-30 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
+| `web` | Web Browser | `web` | 1.0.0 | in review | - | 2026-12-03 | `f5c8a90e-b066-4dc1-8bea-2865a2807bf5` |
 
-50 published, 8 in review or draft, 58 in all.
+50 published, 9 in review or draft, 59 in all.

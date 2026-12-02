@@ -578,5 +578,15 @@
     "status": "published",
     "live_version": "1.0.0",
     "submitted": "2026-11-29"
+  },
+  "web": {
+    "name": "Web Browser",
+    "app_id": "web",
+    "listing_id": "",
+    "project_id": "f5c8a90e-b066-4dc1-8bea-2865a2807bf5",
+    "release_version": "1.0.0",
+    "status": "in review",
+    "live_version": null,
+    "submitted": "2026-12-03"
   }
 }
