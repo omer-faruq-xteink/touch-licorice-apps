@@ -77,6 +77,25 @@ for _ in range(7):
     g.key('back')
 check('after 6 links Back ends at the results', screen() == 'results', screen())
 
+# ---- Back is instant: the last 2 pages behind keep their laid-out lines; older ones are laid out again
+L.execute("store['search.txt'] = 'engine=brave\\nkeep=10\\nbrave.key=BK\\n'")
+g.restart()
+search('tea'); answer_one()
+open_result(1); answer_all()
+for _ in range(3):                                          # three link pages deep
+    ms = marks()
+    g.tap(ms[0][0] + 10, ms[0][1] + 6)
+    p = where('Open'); g.tap(p[0] + 5, p[1] + 5)
+    answer_all()
+st = L.eval("function() local t = {}; for i, pg in ipairs(__TEST.api.stack()) do t[i] = pg.lines ~= nil end; return t end")()
+check('the 2 pages just behind keep their lines, older ones not', list(st.values()) == [False, True, True], list(st.values()))
+b0 = int(A().builds())
+g.key('back')
+check('Back to the page just behind: no new layout', int(A().builds()) == b0 and A().PG().lines is not None, (int(A().builds()) - b0))
+g.key('back'); g.key('back')
+check('further back: laid out again', int(A().builds()) > b0, int(A().builds()) - b0)
+g.key('back')
+
 # ---- 8: Back drops the request of the page it leaves
 open_result(1); answer_all()
 ms = marks()

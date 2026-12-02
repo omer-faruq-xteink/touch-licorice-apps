@@ -3436,8 +3436,12 @@ function FULL.close() FULL.view:close(); load_pics() end
 -- the page's document key for the highlights
 local function page_dk(row) return 'w' .. LX.mod.hash(row.url) end
 
+-- what a layout depends on: text size and screen size (a kept layout made otherwise is redone)
+function P.lay_key() return tostring(cfg.size) .. '/' .. W .. 'x' .. H end
+P.builds = 0
 local function build_page()
   pcall(function() ctx.budget:extend() end)
+  P.builds = P.builds + 1
   local r, out = PG.row, {}
   add_lines(out, r.title, big_font(8), 16)
   add_lines(out, Eng.U.host(r.url) ~= '' and Eng.U.host(r.url) or r.url, 'small', 16)
@@ -3519,9 +3523,12 @@ P.open_page = function(url, title, from, mode)
   local root = nil                                   -- where Back goes once the link pages are gone
   if PG and screen == 'page' then
     root = PG.root or PG.from
-    PG.lines, PG.pages = nil, nil                  -- laid out again on Back: the heap stays small
+    -- the 2 pages just behind keep their laid-out lines, so Back shows them at once; older ones
+    -- drop them (the heap stays small) and are laid out again if Back gets that far
+    PG.lay = P.lay_key()
     LX.stack[#LX.stack + 1] = PG
     if #LX.stack > 5 then table.remove(LX.stack, 1) end
+    for i = 1, #LX.stack - 2 do LX.stack[i].lines, LX.stack[i].pages = nil, nil end
   else
     LX.stack = {}
   end
@@ -3672,7 +3679,9 @@ function P.back()
     if P.leaving then P.leaving(PG) end
     PG = table.remove(LX.stack)
     status = nil
-    if PG.reading or (not PG.article and not PG.article_err) then read_page(PG) else build_page() end
+    if PG.reading or (not PG.article and not PG.article_err) then read_page(PG)
+    elseif PG.lines and PG.pages and PG.lay == P.lay_key() then load_pics()   -- kept: shown at once
+    else build_page() end
     return true
   end
   local to = PG and (PG.root or PG.from) or 'home'
@@ -4379,5 +4388,6 @@ if rawget(_G, '__TEST') then
                  preview = function() return PV end, row_y = row_y, idx = function() return idx end, cfg = cfg,
                  status = function() return status end, P = P, St = St, Eng = Eng,
                  AI_content = function() return P.test.AI_content() end, busy = busy_label, reload_search = load_search,
-                 link_title = function(l) return P.link_title(l) end }
+                 link_title = function(l) return P.link_title(l) end, stack = function() return LX.stack end,
+                 builds = function() return P.builds end, PG = function() return PG end }
 end
