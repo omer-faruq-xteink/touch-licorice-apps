@@ -11,9 +11,10 @@
 --   LK.prepare(text, links) -> shown, hl, at   at[byte of "[URL]" in shown] = link
 --   LK.word(at, off) -> link | nil
 --   LK.hash(s) -> 8 hex digits (a document key for a page opened from a link)
---   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh()
+--   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh(),
+--                         links (optional, true: a Links button too, Web)
 --   B.draw_line(gg, ln, x, y); B.hit(rows, x, y) -> link
---   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'close'|nil,
+--   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'links'|'close'|nil,
 --   B.key(k) -> 'close'|nil, B.link() -> the open link
 local M = {}
 
@@ -188,7 +189,10 @@ function M.new(E)
     local tl = wrap(l.t or '', 'medium', pw - 32, 3)
     local al = wrap(l.u or '', 'small', pw - 32, 5)
     local th, ah = E.line_h('medium') or 24, E.line_h('small') or 20
-    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + 56 + 20
+    -- E.links (Web): Open | Links above QR code | Close; otherwise one row of three
+    local rows_ = E.links and { { { 'Open', 'open' }, { 'Links', 'links' } }, { { 'QR code', 'qr' }, { 'Close', 'close' } } }
+      or { { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } } }
+    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + #rows_ * 68 - 12 + 20
     local py = math.max(8, (H - ph) // 2)
     gg:rect(px, py, pw, ph, { fill = true, color = 0 })
     gg:rect(px, py, pw, ph)
@@ -199,14 +203,16 @@ function M.new(E)
     for _, t in ipairs(al) do gg:text(px + 16, y, t, { font = E.font('small') }); y = y + ah + 2 end
     y = y + 20
     hits = {}
-    local labels = { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } }
-    local bw = (pw - 32 - 2 * 12) // 3
-    for i, b in ipairs(labels) do
-      local bx = px + 16 + (i - 1) * (bw + 12)
-      gg:rect(bx, y, bw, 56)
-      local lw = m('medium', b[1])
-      gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
-      hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+    for _, labels in ipairs(rows_) do
+      local bw = (pw - 32 - (#labels - 1) * 12) // #labels
+      for i, b in ipairs(labels) do
+        local bx = px + 16 + (i - 1) * (bw + 12)
+        gg:rect(bx, y, bw, 56)
+        local lw = m('medium', b[1])
+        gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
+        hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+      end
+      y = y + 68
     end
   end
 
@@ -217,7 +223,7 @@ function M.new(E)
       if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then
         if h.act == 'qr' then box.qr = true; E.refresh(); return nil end
         if h.act == 'close' then B.close(); E.refresh(); return 'close' end
-        return 'open'
+        return h.act                                  -- 'open', or 'links' (E.links)
       end
     end
     return nil

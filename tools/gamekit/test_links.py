@@ -124,6 +124,22 @@ strs = [d[4] for d in g.drawn.values() if d[1] == 'text']
 check('a failed QR says so', any('too long for a QR code' in s for s in strs), strs)
 B.close()
 
+# E.links (Web): a Links button too, in two rows; RSS and Hacker News pass nothing and keep three
+check('without E.links: no Links button', 'Links' not in strs)
+L.execute("E2 = {}; for k, v in pairs(E) do E2[k] = v end; E2.links = true")
+B2 = Lmod.new(L.globals().E2)
+B2.open(link)
+g.drawn = L.table_from([])
+B2.draw(g.gg)
+s2 = [d[4] for d in g.drawn.values() if d[1] == 'text']
+b2 = {d[4]: (d[2], d[3]) for d in g.drawn.values() if d[1] == 'text'}
+check('with E.links: Open, Links, QR code, Close', {'Open', 'Links', 'QR code', 'Close'} <= set(s2), s2)
+check('two rows: Open and Links above QR code and Close', b2['Open'][1] == b2['Links'][1] and b2['QR code'][1] == b2['Close'][1] and b2['QR code'][1] > b2['Open'][1], b2)
+check('Links returns links', B2.tap(b2['Links'][0] + 5, b2['Links'][1] + 5) == 'links')
+check('Open still returns open', B2.tap(b2['Open'][0] + 5, b2['Open'][1] + 5) == 'open')
+check('QR code still works', B2.tap(b2['QR code'][0] + 5, b2['QR code'][1] + 5) is None and B2.qr_open())
+B2.close()
+
 # 32-bit safe: no integer literal past 2^31-1
 src = open(os.path.join(HERE, 'links.lua'), encoding='utf-8').read()
 big = [n for n in re.findall(r'(?<![\w.])(\d{10,})', src) if int(n) > 2147483647]

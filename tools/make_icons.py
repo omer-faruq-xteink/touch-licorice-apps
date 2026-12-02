@@ -835,7 +835,19 @@ def hlreview(p):
     p.poly([(53, 76), (66, 78), (57, 89)], fill=True)
 
 
-ICONS = {'hlreview': hlreview, 'offlinemap': offlinemap, 'game2048': game2048, 'sudoku': sudoku, 'sokoban': sokoban, 'notes': notes, 'rss': rss,
+def web(p):
+    # a globe: its outline, one meridian and the equator with two parallels, and a cursor arrow
+    p.ellipse((10, 10, 78, 78), w=5)
+    p.ellipse((28, 10, 60, 78), w=4)
+    p.line([(44, 10), (44, 78)], 4)
+    p.line([(10, 44), (78, 44)], 4)
+    p.line([(16, 27), (72, 27)], 3)
+    p.line([(16, 61), (72, 61)], 3)
+    p.white_rect((60, 58, 92, 92))
+    p.poly([(64, 62), (88, 74), (77, 77), (84, 88), (79, 90), (72, 79), (64, 86)], fill=True)
+
+
+ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': game2048, 'sudoku': sudoku, 'sokoban': sokoban, 'notes': notes, 'rss': rss,
          'merchant': merchant, 'dict': dict_, 'instapaper': instapaper, 'suguru': suguru,
          'slidepuzzle': slidepuzzle, 'knightstour': knightstour, 'nonogram': nonogram,
          'lightsout': lightsout, 'pegsolitaire': pegsolitaire,
