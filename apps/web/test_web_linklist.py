@@ -40,8 +40,19 @@ g.tap(p[0] + 5, p[1] + 5)
 t = texts()
 check('a tap on a row: the link box, Open / Links / QR code / Close', len(requests) == n and all(b in t for b in ('Open', 'Links', 'QR code', 'Close'))
       and any('home.example/s2' in x for x in t), t[-10:])
+g.key('back')                                             # close the box
+# a long press on a row: the box opens, and lifting that finger does not press the button under it
+p = where('Section 2')
+n = len(requests)
+L.globals().hptr('down', p[0] + 5, p[1] + 5)
+for _ in range(3):
+    L.globals().hptr('hold', p[0] + 5, p[1] + 5, 'long')
+check('long press: the box is open', 'Links' in texts() and 'QR code' in texts(), texts()[-8:])
+box = {str(d.s): (int(d.x), int(d.y)) for d in g.draw()}
+L.globals().hptr('up', box['Open'][0] + 5, box['Open'][1] + 5, 'long')   # the same finger lifted over a button
+check('the lift of that press does not tap the box', len(requests) == n and 'QR code' in texts(), (len(requests) - n, texts()[-6:]))
 p = where('Open'); g.tap(p[0] + 5, p[1] + 5)
-check('Open opens that link', 'url=https%3A%2F%2Fhome.example%2Fs2' in requests[-1]['url'] and 'linklist=1' in requests[-1]['url'], requests[-1]['url'])
+check('Open opens that link','url=https%3A%2F%2Fhome.example%2Fs2' in requests[-1]['url'] and 'linklist=1' in requests[-1]['url'], requests[-1]['url'])
 answer_all()
 check('the linked page', any('Inside s2.' in x for x in texts()), texts()[:6])
 g.key('back')

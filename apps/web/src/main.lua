@@ -1292,6 +1292,8 @@ function P.back_key()
 end
 function P.pointer_first(ev)
   if LX.box.is_open() then
+    -- the box opened by a long press: lifting that finger is not a tap on the button under it
+    if ev.phase == 'up' and suppress_up then suppress_up, long_done = false, false; return true end
     local act = ev.phase == 'up' and LX.box.tap(ev.x or 0, ev.y or 0) or nil
     if act == 'open' or act == 'links' then
       local l = LX.box.link(); LX.box.close()
