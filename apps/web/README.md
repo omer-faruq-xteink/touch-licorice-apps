@@ -1,4 +1,4 @@
-# Web — XTOS Licorice mini app (API 2.33)
+# Web Browser — XTOS Licorice mini app (API 2.33)
 
 A text web browser for the reader. Search the web with the engine you choose, open any page as
 clean text with its links and pictures, follow its links, and keep what matters: bookmarks,

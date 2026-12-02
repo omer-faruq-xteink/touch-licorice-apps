@@ -1,4 +1,4 @@
--- Web for XTOS Licorice, API 2.33 (uses tools/gamekit, src/engines.lua with one module per search
+-- Web Browser for XTOS Licorice, API 2.33 (uses tools/gamekit, src/engines.lua with one module per search
 -- engine, src/store.lua for the files). A text web browser:
 --
 -- Home: the search box (a query, or an address that opens straight away), the past searches whose
@@ -301,7 +301,7 @@ end
 local function wrap(s, fname, w) return kit.wrap(s, fname, w) end
 
 local function draw_home(gg)
-  gg:text(16, 12, 'Web', { font = kit.font('large') })
+  gg:text(16, 12, 'Web Browser', { font = kit.font('large') })
   local E = engine()
   gg:text(W - 16, 18, E.label, { font = kit.font('small'), align = 'right' })
   gg:rect(16, 56, W - 32, 52, { line_width = 2 })

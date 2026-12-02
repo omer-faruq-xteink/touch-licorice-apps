@@ -108,7 +108,7 @@ def check(name, cond, info=''):
 
 # ---- Home
 t = texts()
-check('Home: title, search box, engine', 'Web' in t and 'Search or type an address' in t and 'LangSearch' in t, t)
+check('Home: title, search box, engine', 'Web Browser' in t and 'Search or type an address' in t and 'LangSearch' in t, t)
 check('Home: bar', all(b in t for b in ('Bookmarks', 'History', 'Saved', 'Settings')), t)
 check('Back on Home is left to the reader', back_up() is False)
 
