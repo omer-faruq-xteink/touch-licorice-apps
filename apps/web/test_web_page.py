@@ -132,10 +132,18 @@ check('no Worker: nothing is sent', len(requests) == n, len(requests) - n)
 check('no Worker: it says why, in plain words', any('needs your own Worker' in x for x in t) or any('own Worker' in x for x in t), t[:10])
 check('no Worker: the setup guide as a QR code and its address, on the first page', GUIDE in list(L.eval('qrs').values()) and any('tools/worker' in x for x in t),
       (list(L.eval('qrs').values()), t[:12]))
+check('the guide\'s address shows whole, wrapped (no line past the screen)', GUIDE in ''.join(t) and all(len(x) * 10 <= 480 - 16 for x in t if 'github.io' in x or 'tools/worker' in x),
+      [x for x in t if 'github' in x or 'worker' in x])
+lbl_page = None
 for _ in range(3):
-    g.tap(400, 500)                                        # on through the pages
-    texts()                                                # the QR codes are made as the page is drawn
-check('no Worker: the page\'s own QR code too', 'https://example.net' in list(L.eval('qrs').values()), list(L.eval('qrs').values()))
+    if any('The page itself' in x for x in texts()):
+        lbl_page = int(A().PG().page)
+        break
+    g.tap(400, 500)
+# the label is drawn as part of the page's QR block, so they share a page
+blk = L.eval("""function() local pg = __TEST.api.PG(); for _, ln in ipairs(pg.lines) do if ln.label then return ln.qr end end end""")()
+check('the label and the page\'s QR code are one block, on the same page', lbl_page is not None and blk == 'https://example.net', (lbl_page, blk))
+check('no Worker: the page\'s own QR code is drawn', 'https://example.net' in list(L.eval('qrs').values()), list(L.eval('qrs').values()))
 
 g.no_err()
 print('\n' + ('ALL PASS' if not fails else f'{len(fails)} FAILED: ' + ', '.join(fails)))

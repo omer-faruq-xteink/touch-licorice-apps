@@ -972,6 +972,10 @@ end
 local function add_lines(out, s, font, x)
   for _k, l in ipairs(kit.wrap(s, font, W - 16 - (x or 16))) do out[#out + 1] = { s = l, f = font, x = x or 16, h = kit.line_h(font) + 4 } end
 end
+-- an address: one long word, so cut where the screen ends (kit.wrap breaks only at spaces)
+local function add_url(out, s)
+  for _k, l in ipairs(HLX.wrap(s, 'small', W - 32)) do out[#out + 1] = { s = l[1], f = 'small', x = 16, h = kit.line_h('small') + 4 } end
+end
 local function paginate(lines)
   local pages, y = { 1 }, 0
   for k, ln in ipairs(lines) do
@@ -1108,11 +1112,15 @@ local function build_page()
       .. 'pages into text for the reader. Scan the code for the step-by-step setup guide, then enter the Worker '
       .. 'in Settings.', 'small', 16)
     out[#out + 1] = { s = '', f = 'small', x = 0, h = 30 + K.QR_PX + 8, qr = K.GUIDE }
-    add_lines(out, K.GUIDE, 'small', 16)
-    add_lines(out, 'The page itself, to open on your phone:', 'small', 16)
+    add_url(out, K.GUIDE)
+    out[#out + 1] = { s = '', f = 'small', x = 0, h = 12 }
+    -- the label is part of the QR block, so a page break cannot part them
+    out[#out + 1] = { s = '', f = 'small', x = 0, h = 26 + 30 + K.QR_PX + 8, qr = r.url, label = 'The page itself, to open on your phone:' }
   end
-  out[#out + 1] = { s = '', f = 'small', x = 0, h = 30 + K.QR_PX + 8, qr = r.url }
-  add_lines(out, r.url, 'small', 16)
+  if not (out[#out] and out[#out].qr == r.url) then
+    out[#out + 1] = { s = '', f = 'small', x = 0, h = 30 + K.QR_PX + 8, qr = r.url }
+  end
+  add_url(out, r.url)
   PG.lines = out
   PG.pages = paginate(out)
   PG.page = math.max(1, math.min(PG.page or 1, #PG.pages))
@@ -1195,7 +1203,9 @@ local function draw_doc(gg, doc)
   for k = first, last do
     local ln = doc.lines[k]
     if ln.rule then gg:line(16, y + ln.h // 2, W - 16, y + ln.h // 2)
-    elseif ln.qr then draw_qr_at(gg, ln.qr, y)
+    elseif ln.qr then
+      if ln.label then gg:text(16, y + 4, fit(ln.label, 'small', W - 32), { font = kit.font('small') }) end
+      draw_qr_at(gg, ln.qr, ln.label and y + 26 or y)
     elseif ln.img then draw_pic(gg, ln.img, y)
     elseif ln.s ~= '' then
       LX.box.draw_line(gg, ln, ln.x, y)
