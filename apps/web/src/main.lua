@@ -14,6 +14,7 @@ local Eng = require('engines')
 local St = require('store')
 local W, H = kit.W, kit.H      -- the screen now (sync_screen); the rest follow it
 local K = { BTN_Y = 704, BTN_H = 64, LIST_TOP = 112, ROW_H = 112, ROWS = 5, HOME_ROW = 58, QR_PX = 200,
+            GUIDE = 'https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/?for=web',
             UA = 'XteinkLicoriceWeb/1.0 (https://github.com/omer-faruq/touch-licorice-apps)',
             KEEP = { 5, 10, 20, 30 } }
 -- where an engine's key comes from, shown on its page
@@ -1102,7 +1103,13 @@ local function build_page()
   elseif PG.article_err then add_lines(out, 'No page text: ' .. PG.article_err .. '. Open it on your phone:', 'small', 16)
   elseif PG.reading then add_lines(out, 'Getting the page...', 'small', 16)
   elseif not worker_url('') then
-    add_lines(out, 'Set your Worker in Settings to read pages here (the rss-opds Worker RSS uses). The address:', 'small', 16)
+    -- no Worker: why, and the setup guide (Web Browser chosen in it) as a QR code for the phone
+    add_lines(out, 'To read pages as text, Web Browser needs your own Worker: a small free server that turns web '
+      .. 'pages into text for the reader. Scan the code for the step-by-step setup guide, then enter the Worker '
+      .. 'in Settings.', 'small', 16)
+    out[#out + 1] = { s = '', f = 'small', x = 0, h = 30 + K.QR_PX + 8, qr = K.GUIDE }
+    add_lines(out, K.GUIDE, 'small', 16)
+    add_lines(out, 'The page itself, to open on your phone:', 'small', 16)
   end
   out[#out + 1] = { s = '', f = 'small', x = 0, h = 30 + K.QR_PX + 8, qr = r.url }
   add_lines(out, r.url, 'small', 16)

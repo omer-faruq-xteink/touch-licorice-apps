@@ -10,7 +10,7 @@
 <body>
 <main class="wrap">
   <h1>Worker setup</h1>
-  <p class="lead">Three apps can use a small server of your own, the
+  <p class="lead">RSS, Hacker News and Web Browser can use a small server of your own, the
     <a href="https://github.com/omer-faruq-xteink/rss-opds">rss-opds</a> Worker, on Cloudflare's free plan. Tick the
     apps you use: the steps and what to type on the reader follow from that.</p>
 
@@ -23,6 +23,8 @@
         large for the reader to fetch</td><td>Feeds work; articles show what the feed carries</td></tr>
       <tr><td>Hacker News</td><td>The linked article as text, through a full-text service</td><td>Lists and comments
         work; an article shows its address as a QR code</td></tr>
+      <tr><td>Web Browser</td><td>Any web page as text, with its links and pictures, and the list of a page's
+        links</td><td>Searching works; a page shows its address as a QR code</td></tr>
     </table>
   </div>
 
@@ -47,6 +49,7 @@
         <div class="row">
           <label class="check"><input type="checkbox" class="app" value="rss" checked> RSS</label>
           <label class="check"><input type="checkbox" class="app" value="hn"> Hacker News</label>
+          <label class="check"><input type="checkbox" class="app" value="web"> Web Browser</label>
         </div>
         <div class="row" id="rssmode">
           <label class="check"><input type="radio" name="rssmode" value="cf" checked> RSS with CommaFeed</label>
@@ -128,7 +131,7 @@
   const auth = () => document.querySelector('input[name=auth]:checked').value;
   const apps = () => new Set([...document.querySelectorAll('.app:checked')].map((x) => x.value));
   const rssMode = () => document.querySelector('input[name=rssmode]:checked').value;
-  // ?for=rss | rss-local | hn: the app that sent the reader here (a QR code on its screen)
+  // ?for=rss | rss-local | hn | web: the app that sent the reader here (a QR code on its screen)
   const forApp = new URLSearchParams(location.search).get('for');
   if (forApp) {
     const want = forApp === 'rss-local' ? 'rss' : forApp;
@@ -137,7 +140,7 @@
   }
 
   function update() {
-    const A = apps(), hn = A.has('hn');
+    const A = apps(), hn = A.has('hn'), web = A.has('web');
     $('rssmode').hidden = !A.has('rss');
     const local = A.has('rss') && rssMode() === 'local';
     const rss = A.has('rss') && !local;      // with CommaFeed
@@ -145,14 +148,14 @@
     $('tokenrow').hidden = !token;
     $('basicrow').hidden = token;
     $('acct2row').hidden = !rss;
-    $('sanbox').hidden = !(rss || hn || local);
+    $('sanbox').hidden = !(rss || hn || local || web);
     const sans = [...document.querySelectorAll('.san:checked')].map((x) => x.value);
-    const needSan = hn || local;
+    const needSan = hn || local || web;
+    const who = [hn && 'Hacker News', web && 'Web Browser', local && 'RSS'].filter(Boolean);
     $('sannote').textContent = needSan
-      ? `Full text: ${hn && local ? 'Hacker News and RSS need' : hn ? 'Hacker News needs' : 'RSS needs'} at least one of these (an account and a token at that service).`
+      ? `Full text: ${who.length > 1 ? who.slice(0, -1).join(', ') + ' and ' + who.at(-1) + ' need' : who[0] + ' needs'} at least one of these (an account and a token at that service).`
       : 'Full text, optional: each needs an account and a token at that service.';
-    const who = [hn && 'Hacker News', local && 'RSS'].filter(Boolean).join(' and ');
-    $('appmsg').textContent = !A.size ? 'Tick at least one app.' : (needSan && !sans.length ? `${who}: also tick a full-text service in step 3.` : '');
+    $('appmsg').textContent = !A.size ? 'Tick at least one app.' : (needSan && !sans.length ? `${who.join(' and ')}: also tick a full-text service in step 3.` : '');
     $('appmsg').className = 'msg ' + (!A.size || (needSan && !sans.length) ? 'warn' : '');
 
     const acc = [];
@@ -169,7 +172,7 @@
     if (rss) lines.push('npx wrangler secret put COMMAFEED_API_KEY');
     if (token) lines.push(`npx wrangler secret put OPDS_TOKEN        # paste: ${$('token').value}`);
     else lines.push(`npx wrangler secret put OPDS_USER         # type: ${$('user').value || 'reader'}`, 'npx wrangler secret put OPDS_PASS         # a password you choose');
-    if (rss || hn || local) for (const s of sans) lines.push(`npx wrangler secret put ${s}`);
+    if (rss || hn || local || web) for (const s of sans) lines.push(`npx wrangler secret put ${s}`);
     if (rss && $('acct2').checked) lines.push('npx wrangler secret put COMMAFEED_API_KEY_2', 'npx wrangler secret put COMMAFEED_LABEL      # a name for account 1', 'npx wrangler secret put COMMAFEED_LABEL_2    # a name for account 2');
     lines.push('npx wrangler deploy');
     $('cmds').textContent = lines.join('\n');
@@ -186,6 +189,7 @@
         ['RSS', 'Full text', sans.length ? 'on' : 'off (no full-text service)']);
     }
     if (hn) rows.push(['Hacker News', 'Worker host', host], ['Hacker News', cred[0], cred[1]]);
+    if (web) rows.push(['Web Browser', 'Worker host', host], ['Web Browser', cred[0], cred[1]]);
     if (rss) {
       rows.push(['Reader\'s OPDS catalog', 'Catalog URL', token ? `https://${host}/k/${t}/opds` : `https://${host}/opds`]);
       if (!token) rows.push(['Reader\'s OPDS catalog', 'Account and password', `${user} / your password`]);

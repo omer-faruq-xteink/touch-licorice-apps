@@ -123,10 +123,19 @@ worker['mode'] = 'ok'
 # no Worker: say so, and the QR code
 g.store['settings.txt'] = 'host=\ntoken=\n'
 g.restart()
-L.execute("qr_made = nil")
+L.execute("qr_made = nil; qrs = {}; local enc = ctx.qr.encode; ctx.qr.encode = function(self, u) qrs[#qrs + 1] = u; return enc(self, u) end")
+n = len(requests)
 search('example.net')
 t = texts()
-check('no Worker: a note and the QR code', any('Set your Worker in Settings' in x for x in t) and L.eval('qr_made') == 'https://example.net', (t[:10], L.eval('qr_made')))
+GUIDE = 'https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/?for=web'
+check('no Worker: nothing is sent', len(requests) == n, len(requests) - n)
+check('no Worker: it says why, in plain words', any('needs your own Worker' in x for x in t) or any('own Worker' in x for x in t), t[:10])
+check('no Worker: the setup guide as a QR code and its address, on the first page', GUIDE in list(L.eval('qrs').values()) and any('tools/worker' in x for x in t),
+      (list(L.eval('qrs').values()), t[:12]))
+for _ in range(3):
+    g.tap(400, 500)                                        # on through the pages
+    texts()                                                # the QR codes are made as the page is drawn
+check('no Worker: the page\'s own QR code too', 'https://example.net' in list(L.eval('qrs').values()), list(L.eval('qrs').values()))
 
 g.no_err()
 print('\n' + ('ALL PASS' if not fails else f'{len(fails)} FAILED: ' + ', '.join(fails)))
