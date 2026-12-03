@@ -4,7 +4,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 ## Changed
 
-- **New: Web Browser 1.0.1: a text web browser.** Search with the engine you choose, each with its own key and options in Settings: LangSearch (a free key, the default) or Marginalia (works without a key), Brave, Tavily or Exa. A long press on a result shows its whole title and the longest text the engine gives, with Open or Links (only the links on that page); an address typed in the search box opens straight away. Pages open as text with their links (`[URL]`: open here, Back returns, or a QR code) and pictures through the rss-opds Worker; a home or list page also shows **Links on this page** (update the Worker: `linklist=1`, see its README). Your past searches are kept with their results and open again without a new search (the last 10; 5 to 30 in Settings); bookmarks, history, up to 50 pages saved to read without Wi-Fi, highlights and notes into `Public/MyClippings.txt`, optional AI questions about a page. Needs firmware with API 2.33 and, for pages, the rss-opds Worker.
+- **New: Web Browser 1.0.2: a text web browser.** Search with the engine you choose, each with its own key and options in Settings: LangSearch (a free key, the default) or Marginalia (works without a key), Brave, Tavily or Exa. A long press on a result shows its whole title and the longest text the engine gives, with Open or Links (only the links on that page); an address typed in the search box opens straight away. Pages open as text with their links (`[URL]`: open here, Back returns, or a QR code) and pictures through the rss-opds Worker; a home or list page also shows **Links on this page** (update the Worker: `linklist=1`, see its README). Your past searches are kept with their results and open again without a new search (the last 10; 5 to 30 in Settings); bookmarks, history, up to 50 pages saved to read without Wi-Fi, highlights and notes into `Public/MyClippings.txt`, optional AI questions about a page. Needs firmware with API 2.33 and, for pages, the rss-opds Worker.
 - **Calendar 1.2.1, Tasks 1.3.1, Offline Map 1.1.2, Instapaper 1.6.2, Readwise 1.6.2, wallabag 1.7.2, Text adventures 1.0.2 and Go problems 1.0.2: the right folder for a copy from the Xteink store.** The store gives each app its own id, so its folders are `AppFiles/u-xxxxxxxx` and `XTApps/u-xxxxxxxx/files` instead of the app's name. Where an app tells you to put a file on the card (a token in `config.txt`, a Todoist or Google Tasks file, map packs and GPX routes, your own games or SGF files, My calendar.ics), it now names the folder it really uses.
 
 ## Files
@@ -19,7 +19,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 | `textadv.xtapp` | Text adventures 1.0.2 |
 | `tsumego.xtapp` | Go problems 1.0.2 |
 | `wallabag.xtapp` | wallabag 1.7.2 |
-| `web.xtapp` | Web Browser 1.0.1 (new) |
+| `web.xtapp` | Web Browser 1.0.2 (new) |
 | all other packages | unchanged since v0.28.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
