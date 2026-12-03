@@ -397,9 +397,12 @@ def whats_new_html(entries, label=lambda tag, bullet: tag):
 
 
 def render(body):
-    """lines of markdown: paragraphs, lists and ``` blocks, as HTML"""
-    out, para, items, code = [], [], [], None
+    """lines of markdown: paragraphs, lists, tables and ``` blocks, as HTML"""
+    out, para, items, code, rows = [], [], [], None, []
     kind = ['ul']                      # the list being collected: ul, or ol for "1. " lines
+
+    def cells(t):
+        return [c.strip() for c in t.strip().strip('|').split('|')]
 
     def flush():
         if para and not para[0].startswith('**Needs firmware'):    # the page has its own notice
@@ -408,8 +411,22 @@ def render(body):
         if items:
             out.append(f'<{kind[0]}>' + ''.join(f'<li>{inline(i)}</li>' for i in items) + f'</{kind[0]}>')
             items.clear()
+        if rows:
+            # a table: its first row the header, the |---| row left out; in the site's scrolling box
+            head, body_rows = rows[0], [r for r in rows[1:] if not all(re.fullmatch(r':?-{3,}:?', c) for c in r)]
+            html_ = '<tr>' + ''.join(f'<th>{inline(c)}</th>' for c in head) + '</tr>'
+            html_ += ''.join('<tr>' + ''.join(f'<td>{inline(c)}</td>' for c in r) + '</tr>' for r in body_rows)
+            out.append('<div class="table-scroll"><table>' + html_ + '</table></div>')
+            rows.clear()
     for line in body:
         t = line.strip()
+        if code is None and t.startswith('|') and t.endswith('|') and len(t) > 1:
+            if para or items:
+                flush()
+            rows.append(cells(t))
+            continue
+        if rows:
+            flush()
         if t.startswith('```'):
             if code is None:
                 flush()
