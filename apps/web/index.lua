@@ -3029,6 +3029,17 @@ local function button_rects()
   local bs, widths = buttons()
   local out, x = {}, 12
   local n = #bs
+  if not widths and n > 0 then
+    -- widths after the labels (Bookmarks wider, Saved narrower), so each label can show whole
+    local room, wt, sum = W - 24 - (n - 1) * 8, {}, 0
+    for k, label in ipairs(bs) do wt[k] = kit.width(kit.font('medium'), label) + 24; sum = sum + wt[k] end
+    widths = {}
+    local used = 0
+    for k = 1, n do
+      widths[k] = k == n and (room - used) or math.floor(room * wt[k] / sum)
+      used = used + widths[k]
+    end
+  end
   for k, label in ipairs(bs) do
     local bw = widths and widths[k] or math.floor((W - 24 - (n - 1) * 8) / n)
     out[k] = { x = x, y = K.BTN_Y, w = bw, h = K.BTN_H, b = label }

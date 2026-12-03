@@ -122,8 +122,19 @@ L.execute('''wide_medium = ctx.fonts.medium.measure
   end end })
   on_draw(ctx, bcv)
   ctx.fonts.medium.measure = wide_medium''')
-check('a wide bar label: whole, in the small font', L.eval("bfonts['Bookmarks']") == 'small' and L.eval("bfonts['History']") == 'other',
+check('a wide bar label: whole, in the small font', L.eval("bfonts['Bookmarks']") == 'small' and L.eval("bfonts['History']") is not None,
       (L.eval("bfonts['Bookmarks']"), L.eval("bfonts['Bookm']")))
+# with the small font as wide as the reader's too, Bookmarks still shows whole: the buttons take
+# widths after their labels (Bookmarks wider, Saved narrower)
+L.execute('''wide_small = ctx.fonts.small.measure
+  ctx.fonts.medium.measure = function(self, s) return (utf8.len(s) or #s) * 14 end
+  ctx.fonts.small.measure = function(self, s) return (utf8.len(s) or #s) * 11 end
+  bfonts = {}
+  on_draw(ctx, bcv)
+  ctx.fonts.medium.measure = wide_medium
+  ctx.fonts.small.measure = wide_small''')
+check('reader-wide fonts: Bookmarks whole', L.eval("bfonts['Bookmarks']") is not None and all(L.eval(f"bfonts['{b}']") is not None for b in ('History', 'Saved', 'Settings')),
+      [(k, v) for k, v in L.eval('bfonts').items()])
 
 # Settings: the note that does not fit ends with a hint; a tap on it shows it all
 g.tap_label('Settings')
