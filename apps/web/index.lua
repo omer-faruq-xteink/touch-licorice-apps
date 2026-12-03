@@ -2887,18 +2887,50 @@ local function draw_cells(gg, list, rect, value)
   end
 end
 
+-- the note under Settings and the engine page: what fits, then "(tap to read all)" when cut; a tap
+-- on it shows the whole note in a box (NOTE.cur: where it is and what it says)
+local NOTE = {}
+local function draw_note(gg, y, title, text)
+  NOTE.cur = nil
+  local lines = {}
+  for para in (text .. '\n'):gmatch('([^\n]*)\n') do
+    for _k, l in ipairs(wrap(para, 'small', W - 32)) do lines[#lines + 1] = l end
+  end
+  local room = (K.BTN_Y - 6 - y) // 22
+  if room < 1 then return end
+  local cut = #lines > room
+  local n = cut and room - 1 or #lines
+  for i = 1, n do gg:text(16, y + (i - 1) * 22, lines[i], { font = kit.font('small') }) end
+  if cut then gg:text(16, y + n * 22, '... (tap to read all)', { font = kit.font('small') }) end
+  NOTE.cur = { y0 = y, y1 = y + (cut and n + 1 or n) * 22, title = title, text = text }
+end
+local function note_tap(x, y)
+  local nt = NOTE.cur
+  if not (nt and y >= nt.y0 - 4 and y < nt.y1 + 4) then return false end
+  local paras = {}
+  for para in (nt.text .. '\n'):gmatch('([^\n]*)\n') do if para ~= '' then paras[#paras + 1] = para end end
+  kit.show({ title = nt.title, lines = paras, rows = { { { 'Close', function() kit.close() end } } }, cancel = function() kit.close() end })
+  return true
+end
+
+local function settings_note()
+  return 'Pages open as text, with their links and pictures, through your rss-opds Worker: the one RSS and Hacker News use, '
+    .. 'with the same host and token. Update it for the "Links on this page" list. Without a Worker a page shows its address '
+    .. 'as a QR code to open on your phone.\n'
+    .. 'Searches go straight to the engine you choose under Search engine, with your own key: LangSearch gives a free key, '
+    .. 'Marginalia works without one. Each engine keeps its own key and options.\n'
+    .. 'Long keys are easier over USB: write them into search.txt in ' .. kit.storage_dir('XTApps/web/files')
+    .. ', one per line, like langsearch.key=... The Worker settings are in settings.txt there.'
+end
+
 local function draw_settings(gg)
   gg:text(16, 12, 'Settings', { font = kit.font('large') })
   local list = settings_list()
   draw_cells(gg, list, function(k) return setting_rect(k) end, function(s) return setting_value(s[1]) end)
+  NOTE.cur = nil
   if cols() > 1 then return end
   local _, rows = grid_rows(list, HALF)
-  local y = 64 + rows * 80 + 8
-  for _k, l in ipairs(wrap('Pages open as text, with their links and pictures, through your rss-opds Worker (the one RSS and '
-      .. 'Hacker News use). Searches go straight to the engine you choose, with your own key.', 'small', W - 32)) do
-    if y + 22 > K.BTN_Y then break end
-    gg:text(16, y, l, { font = kit.font('small') }); y = y + 22
-  end
+  draw_note(gg, 64 + rows * 80 + 8, 'About these settings', settings_note())
 end
 
 -- the engine page: the engines as buttons, then the chosen one's key and options
@@ -2932,15 +2964,13 @@ local function draw_engine(gg)
   end
   local E = engine()
   draw_cells(gg, E.options, option_rect, function(o) return option_value(E, o) end)
+  NOTE.cur = nil
   if cols() > 1 then return end
   local _x, y = option_rect(#E.options)
   y = y + 88
-  local note = (HINT[E.id] or '') .. ' Also in search.txt in ' .. kit.storage_dir('XTApps/web/files') .. ': lines like '
-    .. E.id .. '.key=...'
-  for _k, l in ipairs(wrap(note, 'small', W - 32)) do
-    if y + 22 > K.BTN_Y then break end
-    gg:text(16, y, l, { font = kit.font('small') }); y = y + 22
-  end
+  local note = (HINT[E.id] or '') .. '\nThe key and options can also go in search.txt in ' .. kit.storage_dir('XTApps/web/files')
+    .. ' over USB, one per line, like ' .. E.id .. '.key=...'
+  draw_note(gg, y, E.label, note)
 end
 
 -- the Text size page (as Hacker News)
@@ -3034,7 +3064,9 @@ function on_draw(c, gg)
     if screen == 'results' and PV then draw_preview(gg); return end    -- the box alone: no bar, no results under it
     local line = busy_label() or status or ERR
     if line then gg:text(12, K.BTN_Y + K.BTN_H + 6, fit(line, 'small', W - 24), { font = kit.font('small') }) end
-    for _k, r in ipairs(button_rects()) do kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = 'medium' }) end
+    for _k, r in ipairs(button_rects()) do   -- a label too wide for the medium font takes the small one, whole
+      kit.button(gg, r.x, r.y, r.w, r.h, r.b, { font = kit.width(kit.font('medium'), r.b) <= r.w - 10 and 'medium' or 'small' })
+    end
     if P.overlay then P.overlay(gg) end
   end)
   if not ok then pcall(function() gg:text(8, H - 60, kit.short('draw ERR ' .. tostring(e), wide(46))) end) end
@@ -3161,6 +3193,7 @@ local function tap(x, y, long)
     if not it then return end
     if long then PV = { item = it } else P.open_page(it.url, it.title, 'results') end
   elseif screen == 'settings' then
+    if note_tap(x, y) then return end
     for k, s in ipairs(settings_list()) do
       local sx, sy, sw, sh = setting_rect(k)
       if x >= sx and x < sx + sw and y >= sy and y < sy + sh then
@@ -3175,6 +3208,7 @@ local function tap(x, y, long)
       end
     end
   elseif screen == 'engine' then
+    if note_tap(x, y) then return end
     for _k, b in ipairs((eng_buttons())) do
       if x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h then sc.engine = b.id; save_search(); status = nil; return end
     end
@@ -3756,7 +3790,9 @@ function P.tap(x, y, long)
     if y >= yy and y < yy + l.h then ln = l end
     yy = yy + l.h
   end
-  if ln and ln.ll then
+  -- a link row opens its box only from its text (the rest of the row turns the page as elsewhere)
+  local on_text = ln and ln.ll and x >= ln.x - 8 and x <= ln.x + kit.width(kit.font(ln.f), ln.s) + 12
+  if on_text then
     LX.box.open({ t = P.link_title(ln.ll), u = ln.ll.u })   -- the link box: Open / Links / QR code / Close
   elseif ln and ln.img and cfg.images == 'tap' and not pics[ln.img.src] and not (PG.want or {})[ln.img.src] then
     PG.want = PG.want or {}
@@ -3880,7 +3916,12 @@ do
         end } },
       { { 'QR code', function() kit.close(); PG.page = #PG.pages end } },     -- the address's code ends the page
     }
-    if PG.linklist then rows[#rows + 1] = { { 'Links on this page', function() kit.close(); P.to_links() end } } end
+    -- the page's links: the list on this page (home and list pages), else a new page of them
+    -- (linklist=always; for a saved page the network is used only now, as for a picture)
+    rows[#rows + 1] = { { 'Links on this page', function()
+      kit.close()
+      if PG.linklist and PG.ll_at then P.to_links() else P.open_page(url, title, 'page', 'links') end
+    end } }
     if A.ready(cfg) then rows[#rows + 1] = { { 'Ask AI', function() kit.close(); P.ai_open() end } } end
     rows[#rows + 1] = { { 'Cancel', function() kit.close() end } }
     kit.show({ title = kit.short(title, 40), rows = rows, cancel = function() kit.close() end })
@@ -4220,14 +4261,13 @@ do
   function AI.draw_set(gg)
     gg:text(16, 12, 'AI (optional)', { font = kit.font('large') })
     draw_cells(gg, A.SET, AI.rect, function(s) return A.value(cfg, s[1]) end)
+    NOTE.cur = nil
     if cols() > 1 then return end
     local _, rows = grid_rows(A.SET, A.HALF)
     local y = 64 + rows * 80 + 8
-    for _k, l in ipairs(wrap('Off: no AI anywhere. On: Ask AI in a page\'s Menu, and on a highlight. A long key: put ai.txt in '
-        .. kit.files_dir('AppFiles/web') .. '/ with lines service=deepseek, key=..., model=...; the app takes it in and deletes the file.', 'small', W - 32)) do
-      if y + 22 > K.BTN_Y then break end
-      gg:text(16, y, l, { font = kit.font('small') }); y = y + 22
-    end
+    draw_note(gg, y, 'AI', 'Off: no AI anywhere. On: Ask AI in a page\'s Menu, and on a highlight.\nA long key is easier over USB: '
+      .. 'put ai.txt in ' .. kit.files_dir('AppFiles/web') .. '/ with lines service=deepseek, key=..., model=...; '
+      .. 'the app takes it in and deletes the file.')
   end
   function AI.draw_prov(gg)
     gg:text(16, 12, 'Service', { font = kit.font('large') })
@@ -4271,6 +4311,7 @@ do
         end
       end
     elseif screen == 'aiset' then
+      if note_tap(x, y) then return end
       for k = 1, #A.SET do local sx, sy, sw, sh = AI.rect(k); if in_rect(x, y, sx, sy, sw, sh) then AI.edit(k); return end end
     elseif screen == 'aibtns' then
       local list = A.buttons()

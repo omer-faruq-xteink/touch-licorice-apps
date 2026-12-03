@@ -83,6 +83,15 @@ g.tap_label('Brave 1')
 t = texts()
 check('a saved page opens without the network', screen() == 'page' and len(requests) == n and any(x.startswith('Tea is a drink') for x in t), (len(requests) - n, t[:8]))
 g.tap(400, 500)                                         # next page: progress is kept
+down['on'] = False
+g.tap_label('Menu')
+check('a saved page: Links on this page too', 'Links on this page' in texts(), texts())
+g.tap_label('Links on this page')
+check('it asks the network for the links when tapped', 'linklist=always' in requests[-1]['url'] and len(requests) == n + 1, requests[-1]['url'])
+answer_all()
+g.key('back')
+check('Back: the saved page', screen() == 'page' and any(x.startswith('Tea') or 'tea' in x for x in texts()), texts()[:6])
+down['on'] = True
 g.key('back')
 check('progress kept', '\t2' in g.store['pages.txt'].split('\n')[0], g.store['pages.txt'])
 down['on'] = False

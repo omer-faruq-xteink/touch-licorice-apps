@@ -23,8 +23,9 @@ history, the results of your last searches, pages saved to read without Wi-Fi, a
   the whole screen. Without a Worker, or when the Worker cannot read a page, the page shows its
   address as a QR code to open on your phone.
 - **Menu** on a page: **Bookmark**, **Save offline** (kept to read without the network, where you
-  left it, up to 50), **QR code**, **Links on this page** (when it has that list), and **Ask AI**
-  when AI is on.
+  left it, up to 50), **QR code**, **Links on this page** (on a home or list page it jumps to the list; on any other
+  page it opens the page's links as a new page, Back returns; for a saved page the network is used
+  only then), and **Ask AI** when AI is on.
 - **Bookmarks**, **History** (the last 100 pages, and **Searches**: the last 30) and **Saved** are
   on Home's bar; a long press on a row deletes it (History also bookmarks).
 - Text size (the three system sizes or any size in the reader's .ttf font), portrait or landscape.

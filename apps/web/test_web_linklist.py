@@ -36,6 +36,11 @@ check('no text: the links only', 'Links on this page' in t and 'Section 1' in t 
 check('a link row shows its site', any('home.example' in x for x in t), t[:14])
 p = where('Section 2')
 n = len(requests)
+g.tap(440, p[1] + 5)                                      # the empty end of the row: not the link
+check('a tap past the link text does not open it', len(requests) == n and 'QR code' not in texts(), texts()[-6:])
+pg_after = int(A().PG().page)
+if pg_after != 1:                                          # it turned the page: come back
+    g.tap_label('Prev')
 g.tap(p[0] + 5, p[1] + 5)
 t = texts()
 check('a tap on a row: the link box, Open / Links / QR code / Close', len(requests) == n and all(b in t for b in ('Open', 'Links', 'QR code', 'Close'))
@@ -109,9 +114,19 @@ g.key('back')
 search('tea'); answer_one()
 g.tap(200, A().row_y(1) + 20); answer_all()
 check('a long article: no links list', 'Links on this page' not in ' '.join(texts()), texts()[:8])
+pg_before = int(A().PG().page)
+g.tap(400, 500)                                           # read on to page 2
+pg_reading = int(A().PG().page)
 g.tap_label('Menu')
-check('no Menu item without a list', 'Links on this page' not in texts(), texts())
-g.tap_label('Cancel')
+check('Menu: Links on this page on an article too', 'Links on this page' in texts(), texts())
+g.tap_label('Links on this page')
+r = requests[-1]
+check('it opens the links as a new page (linklist=always)', 'linklist=always' in r['url'] and 'url=https%3A%2F%2Fb1.example%2F' in r['url'] and screen() == 'page', r['url'])
+answer_all()
+check('the links page', 'Links on this page' in texts() and 'Section 1' in texts(), texts()[:8])
+g.key('back')
+check('Back: the article, at the same place', int(A().PG().page) == pg_reading and pg_reading > pg_before and 'Links on this page' not in ' '.join(texts()), (int(A().PG().page), pg_reading))
+g.key('back')
 
 g.no_err()
 print('\n' + ('ALL PASS' if not fails else f'{len(fails)} FAILED: ' + ', '.join(fails)))

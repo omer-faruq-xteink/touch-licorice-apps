@@ -112,6 +112,31 @@ check('Home: title, search box, engine', 'Web Browser' in t and 'Search or type 
 check('Home: bar', all(b in t for b in ('Bookmarks', 'History', 'Saved', 'Settings')), t)
 check('Back on Home is left to the reader', back_up() is False)
 
+# a bar label too wide for the medium font (the reader's font is wider than the test's): the small
+# font, the whole word, not "Bookm"
+L.execute('''wide_medium = ctx.fonts.medium.measure
+  ctx.fonts.medium.measure = function(self, s) return (utf8.len(s) or #s) * 14 end
+  bfonts = {}
+  bcv = setmetatable({}, { __index = function(_, k) return function(_, ...)
+    if k == 'text' then local x, y, s, o = ...; bfonts[s] = (type(o) == 'table' and o.font == ctx.fonts.small) and 'small' or 'other' end
+  end end })
+  on_draw(ctx, bcv)
+  ctx.fonts.medium.measure = wide_medium''')
+check('a wide bar label: whole, in the small font', L.eval("bfonts['Bookmarks']") == 'small' and L.eval("bfonts['History']") == 'other',
+      (L.eval("bfonts['Bookmarks']"), L.eval("bfonts['Bookm']")))
+
+# Settings: the note that does not fit ends with a hint; a tap on it shows it all
+g.tap_label('Settings')
+t = texts()
+check('Settings note: cut with a hint', any('tap to read all' in x for x in t), t[-8:])
+hint = next(x for x in t if 'tap to read all' in x)
+p = {str(d.s): (int(d.x), int(d.y)) for d in g.draw()}[hint]
+g.tap(p[0] + 5, p[1] + 5)
+t = texts()
+check('the whole note in a popup, to its end', any('settings.txt there.' in x for x in t) and 'Close' in t, t)
+g.tap_label('Close')
+g.key('back')
+
 # ---- LangSearch without a key: Settings of the engine, nothing sent
 search('tea')
 check('no key: engine page with a note', screen() == 'engine' and any('LangSearch needs an API key' in x for x in texts()) and not requests, (screen(), texts()[-3:]))
