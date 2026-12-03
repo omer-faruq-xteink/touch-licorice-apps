@@ -78,6 +78,7 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `tbr` | TBR Planner | `tbr` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `fa00e2a6-b3c6-4be5-8005-23255a6a91ea` |
 | `timekeeper` | Timekeeper | `timekeeper` | 1.0.1 | published | 1.0.1 | 2026-11-10 | `d80faaff-07e6-4c30-8d38-a15a1ee79e64` |
 | `weather` | Weather | `weather` | 1.1.1 | published | 1.1.1 | 2026-11-14 | `7d246638-873f-49ee-918b-80b6151ef871` |
+| `web` | Web Browser | `web` | 1.0.1 | published | 1.0.1 | 2026-12-04 | `f5c8a90e-b066-4dc1-8bea-2865a2807bf5` |
 | `wikipedia` | Wikipedia | `wikipedia` | 1.1.0 | published | 1.1.0 | 2026-11-29 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 | `wordclock` | Word Clock | `wordclock` | 1.0.0 | published | 1.0.0 | 2026-11-15 | `cbe64711-6b8e-455e-8394-4a12e4435fbe` |
 | `wordhive` | Word Hive | `wordhive` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `7e35f8f2-a168-4c3c-b22a-492b83ef84ac` |
@@ -91,6 +92,5 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `tasks` | Tasks | `tasks` | 1.3.1 | in review | 1.3.0 | 2026-11-30 | `547d9981-6d6c-43a4-878d-612452ce57f0` |
 | `textadv` | Text adventures | `textadv` | 1.0.2 | in review | 1.0.1 | 2026-11-30 | `09148091-fa75-4eed-94f4-4cdface99a69` |
 | `wallabag` | wallabag | `wallabag` | 1.7.2 | in review | 1.7.1 | 2026-11-30 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
-| `web` | Web Browser | `web` | 1.0.1 | in review | 1.0.0 | 2026-12-04 | `f5c8a90e-b066-4dc1-8bea-2865a2807bf5` |
 
-50 published, 9 in review or draft, 59 in all.
+51 published, 8 in review or draft, 59 in all.
