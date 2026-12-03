@@ -42,6 +42,26 @@
     </ul>
   </details>
 
+  <details class="panel" id="update">
+    <summary><b>Already have a Worker? Update it</b></summary>
+    <p>When an app's release notes ask for it (for example the <code>[URL]</code> links in RSS and Hacker News, or
+      Web Browser's <i>Links on this page</i>), bring your Worker up to date. Only its code changes: your keys, token
+      and the settings on the reader stay as they are.</p>
+    <ul>
+      <li><b>Set up in a terminal:</b> in the folder you cloned, one line at a time:
+        <pre>git pull
+npm install
+npx wrangler deploy</pre></li>
+      <li><b>Set up in the Cloudflare dashboard</b> (from your own copy, a fork, of rss-opds on GitHub): open your
+        fork on GitHub and press <b>Sync fork</b>, then <b>Update branch</b>. Cloudflare builds and deploys it by
+        itself; you can watch it under your Worker's <i>Deployments</i>. If nothing happens, start a deploy there.</li>
+      <li><b>Check:</b> open your Worker's address with <code>/health</code> at the end, such as
+        <code>https://commafeed-opds.yourname.workers.dev/health</code>. It should say <code>ok</code>.</li>
+    </ul>
+    <p class="note">More detail, including what to do if you changed <code>wrangler.toml</code>, is in the
+      <a href="https://github.com/omer-faruq-xteink/rss-opds#updating-an-existing-deployment">Worker's README</a>.</p>
+  </details>
+
   <ol class="steps">
     <li>
       <p><b>Which apps will use it?</b></p>
@@ -98,8 +118,7 @@
       <p class="note">At the end <code>wrangler deploy</code> prints your Worker's address, such as
         <code>https://commafeed-opds.yourname.workers.dev</code>. Prefer the dashboard to the terminal? The
         <a href="https://github.com/omer-faruq-xteink/rss-opds#3b-deploy-from-the-cloudflare-dashboard">Worker's README</a>
-        has that way too. Already have a Worker from before? <code>git pull</code> and
-        <code>npx wrangler deploy</code> in its folder bring it up to date.</p>
+        has that way too. Already have a Worker from before? See <a href="#update">Update it</a> above.</p>
     </li>
     <li>
       <p><b>On the reader.</b> Paste the address <code>wrangler deploy</code> printed:</p>
@@ -131,6 +150,11 @@
   const auth = () => document.querySelector('input[name=auth]:checked').value;
   const apps = () => new Set([...document.querySelectorAll('.app:checked')].map((x) => x.value));
   const rssMode = () => document.querySelector('input[name=rssmode]:checked').value;
+  // a link to #update (step 4, or one shared) opens that section, not only its closed header
+  const openUpdate = () => { if (location.hash === '#update') { $('update').open = true; $('update').scrollIntoView(); } };
+  window.addEventListener('hashchange', openUpdate);
+  document.querySelectorAll('a[href="#update"]').forEach((a) => a.addEventListener('click', () => { $('update').open = true; }));
+  openUpdate();
   // ?for=rss | rss-local | hn | web: the app that sent the reader here (a QR code on its screen)
   const forApp = new URLSearchParams(location.search).get('for');
   if (forApp) {
