@@ -2,13 +2,16 @@
 
 Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26113003**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26).
 
-Nothing yet.
+## Changed
+
+- **Delve 1.1.0: heroes that grow.** Each run starts with a background: the Soldier (Shove), the Thief (Backstab) or the Apprentice (Spark), each with its own start and a special move on a fifth button. Every level gained offers three perks to pick one from (15 in all). 14 achievements, each with a dry note and a bronze, silver or gold box to open now or later from the Bag; the title counts them, Menu lists them. A narrator comments on each new depth. Today's dungeon stays the same for everyone whatever you pick; old saves still load.
 
 ## Files
 
 | file | content |
 |---|---|
-| all packages | unchanged since v0.29.0 |
+| `delve.xtapp` | Delve 1.1.0 |
+| all other packages | unchanged since v0.29.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
 

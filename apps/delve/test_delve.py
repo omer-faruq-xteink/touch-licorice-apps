@@ -77,18 +77,18 @@ for seed in range(1, 41):
 
 # today's dungeon: the same map from the same day
 g.restart()
-g.tap_label("Today's dungeon (Sun 1 Nov)")
+g.tap_label("Today's dungeon (Sun 1 Nov)"); g.tap_label('Random')      # 1.1: the background screen
 assert str(A().screen()) == 'game' and int(G().daily) > 0
 m1 = [int(v) for v in G().map.values()]
 g.restart()
 g.tap_label('Continue'); g.tap_label('Menu'); g.tap_label('Title')
-g.tap_label("Today's dungeon (Sun 1 Nov)"); g.tap_label('Start')
+g.tap_label("Today's dungeon (Sun 1 Nov)"); g.tap_label('Start'); g.tap_label('Random')
 assert [int(v) for v in G().map.values()] == m1
 
 # a clean test level: clear monsters and items, the hero in an open spot
 g.tap_label('Menu'); g.tap_label('Give up'); g.tap_label('Give up')
 assert str(A().screen()) == 'end' and 'Gave up' in g.texts()
-g.tap_label('New run')
+g.tap_label('New run'); g.tap_label('Random')
 assert str(A().screen()) == 'game'
 gm = G()
 def clear_level():
@@ -149,6 +149,7 @@ for _k in range(30):
     if A().monster_at(x + 1, y) is None: break
     tap_tile(x + 1, y)
 assert A().monster_at(x + 1, y) is None and int(gm.kills) == 1 and int(gm.xp) == 2, msgs()
+if 'Later' in g.texts(): g.tap_label('Later')               # 1.1: First Blood's box
 
 # the monster card: a distant monster shows what a fight costs
 A().add_monster('orc', x + 2, y)
@@ -179,11 +180,14 @@ g.tap_label('Bag')
 g.tap(100, 196 + nb * 42 + 20)
 g.tap_label('Drink')
 assert str(A().screen()) == 'game' and int(gm.str) == 1 and 'It was a potion of strength.' in msgs(), msgs()
+if 'Later' in g.texts(): g.tap_label('Later')               # 1.1: Taste Tester's box
 assert str(A().item_name(g.L.eval('{ k = "potion", t = 3 }'))) == 'Potion of strength'
 # a weapon: wielded, the old one goes in the bag
+w0 = (int(gm.weapon.t), int(gm.weapon.plus))           # 1.1: it depends on the background
 gm.bag[len(gm.bag) + 1] = g.L.eval('{ k = "weapon", t = 4, plus = 1 }')
 A().use_item(len(gm.bag))
-assert int(gm.weapon.t) == 4 and int(gm.weapon.plus) == 1 and str(A().item_name(gm.bag[len(gm.bag)])) == 'Dagger'
+old = gm.bag[len(gm.bag)]
+assert int(gm.weapon.t) == 4 and int(gm.weapon.plus) == 1 and (str(old.k), int(old.t), int(old.plus)) == ('weapon',) + w0
 # gold and torches go straight to use
 gm['items'][1] = g.L.eval('function(x, y) return { x = x, y = y, k = "torch" } end')(x, y)
 gm.torch = 100
@@ -291,7 +295,7 @@ g.tap_label('Title')
 assert 'Continue' not in g.texts()
 
 # the win: depth 10, the Amulet
-g.tap_label('New run')
+g.tap_label('New run'); g.tap_label('Random')
 A().enter_level(10)
 gm = G()
 amu = [it for it in gm['items'].values() if str(it.k) == 'amulet'][0]
@@ -322,7 +326,7 @@ for bad in BAD:
     assert str(A().screen()) == 'title' and 'The saved run could not be read.' in g.texts(), (bad[:20], g.texts())
     g.tap_label('Close')
     assert 'Continue' not in g.texts() and 'seed=' not in (g.store['run.txt'] or '') and int(A().stats().runs) == runs, (bad[:20], g.texts())
-    g.tap_label('New run')
+    g.tap_label('New run'); g.tap_label('Random')
     assert str(A().screen()) == 'game', (bad[:20], A().screen())
     g.no_err()
 print('delve tests passed')

@@ -52,7 +52,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Case Files** | logic-grid mysteries: read the clues, cross and tick the grids, work out who had what; six settings, 600 cases in three levels |
 | **Lamplighter** | turn the tiles until power from the source reaches every lamp: one network, no loose ends; lock mode; 600 puzzles in three sizes |
 | **Kakuro** | Cross sums: runs that add up to their clues, no digit twice; the ways to make each run shown; 600 puzzles |
-| **Delve** | a small roguelike: ten depths, a new dungeon every run or today's dungeon, one torch burning down, a dragon guarding the Amulet |
+| **Delve** | a small roguelike: ten depths, a new dungeon every run or today's dungeon, one torch burning down, a dragon guarding the Amulet; backgrounds with special moves, perks, achievements and reward boxes |
 | **Port Wren** | a detective in a 1920s harbour town: every murder generated and proven solvable; question suspects, catch the lie, name culprit, motive and means; a career in a town that remembers |
 | **Riverstead** | a village in a river valley for ten years: a new valley every game, buildings whose place matters, named villagers, seasons and events, four ways to grow and their endings |
 | **Offline Map** | a map of any area of the world without a connection, made on the Tools page: streets and paths with their names, search, bookmarks, GPX routes with their street names, coordinates; 12 zoom levels |
@@ -272,7 +272,9 @@ A small roguelike: go down ten depths and take the Amulet from the dragon. Every
 dungeon (or today's dungeon, the same for everyone); pixel-art tiles of 48 px, the view following
 the hero. Tap near the hero to step that way, further away to walk there; tap a monster to see
 what a fight costs. The torch burns down, potions and scrolls are unknown until tried, monsters
-chase, wander, give up or flee in their own ways; death ends the run. [More](apps/delve/README.md)
+chase, wander, give up or flee in their own ways; death ends the run. Pick a background (Soldier,
+Thief, Apprentice) with its own special move, choose a perk on each level-up, and earn achievements
+with bronze, silver and gold reward boxes. [More](apps/delve/README.md)
 
 ### Port Wren
 
@@ -676,6 +678,8 @@ python -I apps/casefiles/test_casefiles.py
 python -I apps/lamplighter/test_lamplighter.py
 python -I apps/timekeeper/test_timekeeper.py
 python -I apps/delve/test_delve.py
+python -I apps/delve/test_progress.py
+python -I apps/delve/test_progress_game.py
 python -I apps/portwren/test_portwren.py
 python -I apps/portwren/test_town.py
 python -I apps/portwren/test_cases.py
