@@ -414,10 +414,10 @@
     "app_id": "delve",
     "listing_id": "",
     "project_id": "f48f0c06-c0cf-4cec-a8c9-8c0523c558e6",
-    "release_version": "1.0.2",
-    "status": "published",
+    "release_version": "1.1.0",
+    "status": "in review",
     "live_version": "1.0.2",
-    "submitted": "2026-11-19"
+    "submitted": "2026-12-04"
   },
   "chessplay": {
     "name": "Chess",
@@ -585,8 +585,8 @@
     "listing_id": "",
     "project_id": "f5c8a90e-b066-4dc1-8bea-2865a2807bf5",
     "release_version": "1.0.2",
-    "status": "in review",
-    "live_version": "1.0.1",
+    "status": "published",
+    "live_version": "1.0.2",
     "submitted": "2026-12-04"
   }
 }
