@@ -8,6 +8,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 - **RSS 1.9.0, Hacker News 1.8.0, Instapaper 1.7.0, wallabag 1.8.0, Readwise 1.7.0, Wikipedia 1.2.0, xkcd 1.2.0 and Web Browser 1.1.0: back where you left off.** After the reader sleeps, the Home key or a power-off, the app opens again where you were: the article (or story, comments, comic or page) on its page, or the AI answer you were reading, and Back goes to its list at the same place, then on as before. Nothing is downloaded again for that. Away more than an hour, it starts as before.
 - **xkcd 1.2.0: zoom right after a comic opens.** Zoom no longer says it needs Wi-Fi while the latest comic's copy for the sleep screen is still downloading: it waits for it.
 - **RSS 1.9.0, Hacker News 1.8.0, Instapaper 1.7.0, wallabag 1.8.0, Readwise 1.7.0, Wikipedia 1.2.0 and Web Browser 1.1.0: no long wait after a request is given up.** Right after a request is cancelled (a timeout, Reload) the reader keeps the network busy for a moment, and the next request waited up to 30 seconds and then failed with "no answer". It is now asked again a moment later.
+- **Calculator 1.2.0: calculus, more kinds of graphs, 3D and a history.** Sci's **2nd** key now has a third page with `sum(`, `prod(`, `integ(` and `d/dx(`: X is the variable inside, as in sum(X², 1, 10) or integ(sin(X), 0, pi); sums and products of exact values stay exact. **Graph** has five types: Function, **Polar** r(T), **Parametric** X(T) and Y(T), **Implicit** (Left = Right in X and Y, such as X² + Y² = 25) and **3D** (z = f(X, Y), or a surface x, y, z of U and V, drawn as a see-through wireframe in a box: drag to turn it, − and + to zoom, Box, Reset). **History**, under Mode or by holding the last results, keeps your last 100 calculations: use a result again or put its expression back to change it. Under Mode, **Display: on paper** shows the expression after = with stacked fractions, raised powers and root bars (typing stays as it is). Basic and Sci answer as quickly as before.
 
 ## Files
 
@@ -22,6 +23,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 | `wikipedia.xtapp` | Wikipedia 1.2.0 |
 | `xkcd.xtapp` | xkcd 1.2.0 |
 | `web.xtapp` | Web Browser 1.1.0 |
+| `calculator.xtapp` | Calculator 1.2.0 |
 | all other packages | unchanged since v0.29.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.

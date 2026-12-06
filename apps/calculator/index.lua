@@ -9,6 +9,7 @@ local kit = (function()
 --   kit.font(name), kit.width(f, s), kit.line_h(name)
 --   kit.short(s, n), kit.drop_last(s), kit.wrap(s, fname, maxw)
 --   kit.read(name), kit.write(name, s), kit.kv(s)   ctx.storage helpers ("key=value" lines)
+--   kit.files_dir(fallback), kit.storage_dir(fallback)   the real folder names (store copies: u-xxxxxxxx)
 --   kit.now_ms(), kit.refresh()
 --   kit.moved()                       count a move (a hook for a periodic full refresh; see below)
 --   kit.key_accepted(ev)              side buttons send several events per press: keep one
@@ -22,14 +23,24 @@ local kit = (function()
 local kit = {}
 kit.W, kit.H = 480, 800
 
-function kit.font(name) return ctx.fonts and ctx.fonts[name] end
+-- a font by name ('small' / 'medium' / 'large'), or a number: that many pixels (ctx.fonts:size,
+-- API 2.3: the reader's .ttf font, or the nearest system font when there is none)
+function kit.font(name)
+  local F = ctx.fonts
+  if not F then return nil end
+  if type(name) == 'number' then
+    local ok, f = pcall(function() return F:size(name) end)
+    return ok and f or F.medium
+  end
+  return F[name]
+end
 function kit.width(f, s)
   local ok, w = pcall(function() return f:measure(s) end)
   return (ok and type(w) == 'number') and w or #s * 11
 end
 function kit.line_h(name)
   local ok, h = pcall(function() return kit.font(name).line_height end)
-  return (ok and tonumber(h)) or (name == 'large' and 30 or name == 'small' and 20 or 24)
+  return (ok and tonumber(h)) or (type(name) == 'number' and name * 5 // 4) or (name == 'large' and 30 or name == 'small' and 20 or 24)
 end
 
 -- drop the last character (a whole UTF-8 sequence)
@@ -60,6 +71,19 @@ function kit.read(name)
   return (ok and type(s) == 'string') and s or nil
 end
 function kit.write(name, s) pcall(function() ctx.storage:write(name, s) end) end
+-- the folders to name to the user, as seen on the card: a copy from the Xteink store has a
+-- store-issued app_id (u-xxxxxxxx), so never write "AppFiles/<name>" by hand.
+-- files_dir: the user's folder (ctx.files, API 2.9: "/AppFiles/<app_id>"), without the leading /;
+-- storage_dir: ctx.storage's files (XTApps/<app_id>/files). fallback when the host gives no path.
+function kit.files_dir(fallback)
+  local ok, p = pcall(function() return ctx.files and ctx.files.path end)
+  if ok and type(p) == 'string' and p ~= '' then return (p:gsub('^/', '')) end
+  return fallback
+end
+function kit.storage_dir(fallback)
+  local id = (kit.files_dir('') or ''):match('^AppFiles/([^/]+)$')
+  return id and ('XTApps/' .. id .. '/files') or fallback
+end
 function kit.kv(s)
   local t = {}
   for k, v in (s or ''):gmatch('([%w_]+)=([^\n]*)') do t[k] = (v:gsub('%s+$', '')) end
@@ -426,7 +450,9 @@ end
 -- Basic: digits, + - x /, %, +/-, backspace, clear. Sci adds sin cos tan (and their inverses, in
 -- degrees or radians), ln log, square root, x^2, x^y, n!, 1/x, pi, e, brackets and Ans; its 2nd
 -- page has 10^x, e^x, x^3, cube and n-th roots, abs, int, round, mod, nPr, nCr, gcd, lcm, rand,
--- EE, variables A-F (Sto, Var) and Frac (the result as a fraction).
+-- EE, variables A-F (Sto, Var) and Frac (the result as a fraction); its 3rd page has calculus:
+-- sum(f, a, b) and prod(f, a, b) exact in decimal over whole X, integ(f, a, b) and d/dx(f, at)
+-- in floats through modes/fexpr.lua (X is bound inside f; anywhere else it is an error).
 -- The expression is typed as on paper and worked out with the usual precedence; brackets left
 -- open close at the end, "2pi" and "3(4)" multiply. Labels keep to ASCII and Latin-1 (x ÷ ± ² ³):
 -- the reader's font may not have the minus sign, root or pi signs.
@@ -441,6 +467,13 @@ end
 -- Dates) are files of their own under modes/, loaded with require only when one is chosen with
 -- the Mode button (top right): Basic and Sci run the same code, at the same speed, whether they exist or not. A mode
 -- asks for numbers and expressions through this screen (api.edit), so every key works there.
+-- History (modes/history.lua: the last 100 calculations with their tokens) is a mode too, also
+-- opened by holding one of the two result lines; Display: on paper lays the expression out after
+-- = with modes/paper.lua, loaded only when that setting is on.
+--
+-- Files: calc.txt (the mode, Deg / Rad, Ans, the variables, the open mode, the display setting
+-- and the last two calculations: small, written on every =) and history.txt (the last 100, read
+-- only when History opens or the app leaves, written then).
 
 local D = require('decimal')
 local W, H = kit.W, kit.H
@@ -458,8 +491,13 @@ local tokens = {}                  -- the expression: { t = kind, s = text }
 local result, approx, err = nil, false, nil
 local fresh = false                -- the result is showing: a digit starts anew, an operator goes on from it
 local ans = D.zero()
-local history = {}                 -- { expr, value } newest last
-local HISTORY_MAX = 20
+local history = {}                 -- { expr, value, packed tokens or nil } newest last
+local HISTORY_MAX = 100
+local hist_full = true             -- history holds every entry (else the last two from calc.txt, then this visit's)
+local hist_base = 0                -- how many entries came from calc.txt while not hist_full
+local hist_dirty = false           -- history.txt lags behind
+local hist_file = false            -- history.txt is in use (calc.txt then keeps only the last two)
+local display_paper = false        -- Display: on paper after = (modes/paper.lua), or one line
 local LETTERS = { 'A', 'B', 'C', 'D', 'E', 'F' }
 local vars = {}                    -- A-F: decimal values
 local frac = nil                   -- the result as a fraction while Frac is on
@@ -471,7 +509,7 @@ local editing = nil                -- a mode asked for a value: { opts, saved }
 
 local FUNCS = { sin = true, cos = true, tan = true, asin = true, acos = true, atan = true,
                 ln = true, log = true, sqrt = true }
-local LABEL = { tenpow = '10^', exp = 'e^', cbrt = '³sqrt' }
+local LABEL = { tenpow = '10^', exp = 'e^', cbrt = '³sqrt', deriv = 'd/dx' }
 local ARGS = { round = { 1, 2 }, gcd = { 2, 2 }, lcm = { 2, 2 }, root = { 2, 2 } }  -- the rest take one
 
 local function fail(msg) error({ calc = msg }, 0) end
@@ -580,6 +618,31 @@ local function gcd_int(a, b)
   return a
 end
 
+-- calculus: sum, prod, integ, deriv take the expression first, with X bound inside it
+local CALC = { sum = 3, prod = 3, integ = 3, deriv = 2 }
+local CALC_WORDS = { [2] = 'two', [3] = 'three' }
+local MAX_TERMS = 100000
+local X_ONLY = 'X only inside sum, prod, integ, d/dx'
+local fexpr = nil                  -- modes/fexpr, loaded the first time integ or d/dx is worked out
+local api
+local calc_t0, calc_ext = nil, nil -- a long calculation's clock: started by its first term or integral
+-- the host gives 11 s from each extend, at most 30 s a callback: a calculation ends by CALC_LIMIT,
+-- and a sum that would not end in decimal by CALC_PLAN goes over to floats
+local CALC_LIMIT, CALC_PLAN = 24000, 20000
+
+-- a long sum, product or integral: more time from the host now and then, and an end before it
+-- runs out; the time now (nil without a clock)
+local function guard()
+  local now = kit.now_ms()
+  if not now then return nil end
+  if not calc_t0 or now - calc_ext > 5000 then
+    calc_t0, calc_ext = calc_t0 or now, now
+    pcall(function() ctx.budget:extend() end)
+  end
+  if now - calc_t0 > CALC_LIMIT then fail('takes too long') end
+  return now
+end
+
 local function call(name, args)
   local want = ARGS[name] or { 1, 1 }
   if #args < want[1] or #args > want[2] then
@@ -618,8 +681,88 @@ local function perm(nv, rv, choose)
   return out
 end
 
--- recursive descent over the tokens
-local function evaluate(toks)
+-- where the first value of a call ends: its comma or closing bracket (or the end)
+local function arg_end(toks, from)
+  local depth = 0
+  for i = from, #toks do
+    local k = toks[i].t
+    if k == 'lp' or k == 'func' then depth = depth + 1
+    elseif k == 'rp' then
+      if depth == 0 then return i end
+      depth = depth - 1
+    elseif k == 'sep' and depth == 0 then return i end
+  end
+  return #toks + 1
+end
+
+local eval_toks
+
+-- integ and d/dx (and a sum too long for decimal): the first value compiled to floats by
+-- modes/fexpr, the bounds in decimal; fexpr stops at the calculation's deadline
+local FLOAT_FAIL = { integ = 'integ does not converge', deriv = 'd/dx is undefined there',
+                     sum = 'takes too long (too large for floats)', prod = 'takes too long (too large for floats)' }
+local function float_calculus(name, inner, args)
+  if not fexpr then fexpr = _G.require('modes.fexpr')(api()) end
+  local toks = { { t = 'func', s = name } }
+  for _k, t in ipairs(inner) do toks[#toks + 1] = t end
+  for _k, v in ipairs(args) do
+    toks[#toks + 1] = { t = 'sep', s = ',' }
+    toks[#toks + 1] = { t = 'num', s = D.format(v, 17) }
+  end
+  toks[#toks + 1] = { t = 'rp', s = ')' }
+  local f, e = fexpr.compile(toks)
+  if not f then fail(e) end
+  local now = guard()
+  if now then
+    calc_ext = now
+    pcall(function() ctx.budget:extend() end)                -- 11 s from here
+    fexpr.deadline(math.min(calc_t0 + CALC_LIMIT, now + 10000))
+  end
+  local y = f(0, 0)
+  local slow = fexpr.too_slow()
+  fexpr.deadline(nil)
+  if slow then fail('takes too long') end
+  if not fexpr.finite(y) then fail(FLOAT_FAIL[name]) end
+  approx = true
+  local r = D.from_number(y, FLOAT_DIGITS >= 15 and 10 or 5)
+  if not r then fail('out of range') end
+  return r
+end
+
+-- sum and prod: the first value's tokens worked out again for each whole X, exactly in decimal;
+-- when the terms so far say the rest would not end in time, the whole goes over to floats (fexpr,
+-- marked ~), which take a few dozen instructions a term instead of thousands
+local function series(inner, lo_v, hi_v, product)
+  local lo, hi = D.neg(D.floor(D.neg(lo_v))), D.floor(hi_v)        -- rounded inward
+  local acc = product and ONE or D.zero()
+  if D.cmp(hi, lo) < 0 then return acc end
+  local n = D.small_int(D.sub(hi, lo), MAX_TERMS - 1)
+  if not n then fail('too many terms') end
+  local x = lo
+  local t0 = guard()
+  for k = 0, n do
+    local now = guard()                          -- every term: one term may take long (X! at 400)
+    if now and k >= 16 and now - t0 > 200 and now + (now - t0) / k * (n + 1 - k) > calc_t0 + CALC_PLAN then
+      return float_calculus(product and 'prod' or 'sum', inner, { lo, hi })
+    end
+    local v = eval_toks(inner, x)
+    acc = product and D.mul(acc, v) or D.add(acc, v)
+    x = D.add(x, ONE)
+  end
+  return acc
+end
+
+local function calculus(name, inner, args)
+  if #args + 1 ~= CALC[name] then
+    fail((LABEL[name] or name) .. ' takes ' .. CALC_WORDS[CALC[name]] .. ' values, with commas')
+  end
+  if #inner == 0 then fail('incomplete') end
+  if name == 'sum' or name == 'prod' then return series(inner, args[1], args[2], name == 'prod') end
+  return float_calculus(name, inner, args)
+end
+
+-- recursive descent over the tokens; xv is X's value inside sum, prod, integ and d/dx
+eval_toks = function(toks, xv)
   local pos = 1
   local function peek() return toks[pos] end
   local function take() pos = pos + 1; return toks[pos - 1] end
@@ -637,10 +780,23 @@ local function evaluate(toks)
     elseif t.t == 'const' then
       if t.s == 'pi' then return PI elseif t.s == 'e' then return E elseif t.s == 'Ans' then return ans end
       if t.s == 'rand' then return D.from_number(math.random(), FLOAT_DIGITS) or D.zero() end
-      if t.s == 'x' then fail('X is for Graph, Table and Solve') end
+      if t.s == 'x' then
+        if xv then return xv end
+        fail(X_ONLY)
+      end
+      if t.s == 't' or t.s == 'y' or t.s == 'u' or t.s == 'v' then fail(t.s:upper() .. ' is for Graph, Table and Solve') end
       fail('unexpected ' .. t.s)
     elseif t.t == 'var' then
       return vars[t.s] or D.zero()
+    elseif t.t == 'func' and CALC[t.s] then
+      local stop = arg_end(toks, pos)
+      local inner = {}
+      for i = pos, stop - 1 do inner[#inner + 1] = toks[i] end
+      pos = stop
+      local args = {}
+      while peek() and peek().t == 'sep' do take(); args[#args + 1] = expr() end
+      if peek() and peek().t == 'rp' then take() end
+      return calculus(t.s, inner, args)
     elseif t.t == 'lp' or t.t == 'func' then
       local args = { expr() }
       while peek() and peek().t == 'sep' do take(); args[#args + 1] = expr() end
@@ -722,6 +878,11 @@ local function evaluate(toks)
   return v
 end
 
+local function evaluate(toks)
+  calc_t0 = nil
+  return eval_toks(toks, nil)
+end
+
 -- the result as a fraction: continued fractions on the exact decimal, denominators below 10^9
 local function to_frac(v)
   local x = v.neg and D.neg(v) or v
@@ -752,20 +913,95 @@ local function text_of(toks)
     if t.t == 'func' then out[#out + 1] = (LABEL[t.s] or t.s) .. '('
     elseif t.t == 'op' then out[#out + 1] = (t.s == '^') and '^' or (' ' .. t.s .. ' ')
     elseif t.t == 'sep' then out[#out + 1] = ', '
-    elseif t.t == 'const' and t.s == 'x' then out[#out + 1] = 'X'
+    elseif t.t == 'const' and (t.s == 'x' or t.s == 't' or t.s == 'y' or t.s == 'u' or t.s == 'v') then out[#out + 1] = t.s:upper()
     else out[#out + 1] = t.s end
   end
   return table.concat(out)
 end
 
+-- tokens <-> compact text for calc.txt: a kind letter and the token's text, joined by spaces
+-- (no token's text has a space, a tab or a line break)
+local KIND_CODE = { num = 'n', op = 'o', func = 'f', post = 'p', lp = 'l', rp = 'r', sep = 's', const = 'c', var = 'v' }
+local CODE_KIND = {}
+for kind, code in pairs(KIND_CODE) do CODE_KIND[code] = kind end
+local function pack(toks)
+  local out = {}
+  for _k, t in ipairs(toks) do
+    if KIND_CODE[t.t] then out[#out + 1] = KIND_CODE[t.t] .. t.s end
+  end
+  return table.concat(out, ' ')
+end
+local function unpack_toks(s)
+  local toks = {}
+  for part in (s or ''):gmatch('[^ ]+') do
+    local kind = CODE_KIND[part:sub(1, 1)]
+    if kind and #part > 1 then toks[#toks + 1] = { t = kind, s = part:sub(2) } end
+  end
+  return toks
+end
+
+local function add_history(expr, value, toks)
+  history[#history + 1] = { expr, value, toks and pack(toks) or nil }
+  if hist_full then
+    while #history > HISTORY_MAX do table.remove(history, 1) end
+  end
+  hist_dirty = true
+end
+
+-- a history entry per line: expression, value and (since 1.2) the packed tokens, tab-separated;
+-- older lines have only the first two
+local function hist_line(e) return e[1] .. '\t' .. e[2] .. (e[3] and ('\t' .. e[3]) or '') end
+local function parse_history(s, out)
+  for line in ((s or '') .. '\n'):gmatch('([^\n]*)\n') do
+    local e, v, p = line:match('^([^\t]*)\t([^\t]+)\t?([^\t]*)$')
+    if e then out[#out + 1] = { e, v, p ~= '' and p or nil } end
+  end
+  return out
+end
+
+-- calc.txt: small, written on every =; its list is the last two calculations once history.txt
+-- holds all of them (a calc.txt from 1.1 still holds its whole list, until history.txt is written)
 local function save()
-  local h = {}
-  for _k, e in ipairs(history) do h[#h + 1] = e[1] .. '\t' .. e[2] end
+  local h, from = {}, 1
+  if hist_file then from = math.max(1, #history - 1) end
+  for i = from, #history do h[#h + 1] = hist_line(history[i]) end
   local v = {}
   for _k, L in ipairs(LETTERS) do if vars[L] then v[#v + 1] = L .. ':' .. D.format(vars[L], 22) end end
   kit.write('calc.txt', 'mode=' .. (editing and editing.saved.mode or mode) .. '\ndeg=' .. tostring(deg) ..
     '\nans=' .. D.format(ans, 22) .. '\nvars=' .. table.concat(v, ',') .. '\nscreen=' .. (screen_label or '') ..
+    '\ndisplay=' .. (display_paper and 'paper' or 'line') .. (hist_file and '\nhist=file' or '') ..
     '\n--\n' .. table.concat(h, '\n'))
+end
+
+-- the whole history: history.txt, then what this visit added (and calc.txt's last two, if a visit
+-- ended before history.txt was written)
+local function full_history()
+  if hist_full then return end
+  hist_full = true
+  local all = parse_history(kit.read('history.txt'), {})
+  local function same(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
+  local keep = 0                               -- calc.txt's entries already at the end of the file
+  for m = hist_base, 1, -1 do
+    local ok = #all >= m
+    for i = 1, m do ok = ok and same(all[#all - m + i], history[i]) end
+    if ok then keep = m; break end
+  end
+  for i = keep + 1, #history do all[#all + 1] = history[i] end
+  history = all
+  while #history > HISTORY_MAX do table.remove(history, 1) end
+end
+
+-- history.txt: written when History opens or changes and when the app leaves, if it lags behind
+local function save_history()
+  if not hist_dirty then return end
+  full_history()
+  kit.write('history.txt', table.concat((function()
+    local h = {}
+    for _k, e in ipairs(history) do h[#h + 1] = hist_line(e) end
+    return h
+  end)(), '\n'))
+  hist_dirty = false
+  if not hist_file then hist_file = true; save() end
 end
 
 local function load()
@@ -773,13 +1009,17 @@ local function load()
   local t = kit.kv(s:match('^(.-)\n%-%-\n') or s)
   mode = t.mode == 'sci' and 'sci' or 'basic'
   deg = t.deg ~= 'false'
+  display_paper = t.display == 'paper'
   ans = (t.ans and D.parse(t.ans)) or D.zero()
   vars = {}
   for L, val in (t.vars or ''):gmatch('(%u):([^,]+)') do vars[L] = D.parse(val) end
-  history = {}
-  for line in ((s:match('\n%-%-\n(.*)$') or '') .. '\n'):gmatch('([^\n]*)\n') do
-    local e, v = line:match('^(.-)\t(.+)$')
-    if e then history[#history + 1] = { e, v } end
+  history = parse_history(s:match('\n%-%-\n(.*)$'), {})
+  hist_file = t.hist == 'file'
+  -- with history.txt in use, calc.txt has only the last two: the rest is read when needed
+  hist_full, hist_base, hist_dirty = not hist_file, #history, false
+  if not hist_file then
+    while #history > HISTORY_MAX do table.remove(history, 1) end
+    hist_dirty = #history > 0                  -- a list from 1.1: over to history.txt when next written
   end
   return t.screen ~= '' and t.screen or nil
 end
@@ -849,8 +1089,7 @@ local function equals()
   end
   result, ans, fresh = v, v, true
   local shown = D.format(v, approx and FLOAT_DIGITS or 16)
-  history[#history + 1] = { text_of(tokens), (approx and '~' or '') .. shown }
-  while #history > HISTORY_MAX do table.remove(history, 1) end
+  add_history(text_of(tokens), (approx and '~' or '') .. shown, tokens)
   save()
 end
 
@@ -863,11 +1102,13 @@ local MODES = {
   { 'Solve', 'solve', 'solve' }, { 'Matrix', 'matrix', 'matrix' },
   { 'Units', 'units', 'units' }, { 'Base', 'base', 'base' },
   { 'Finance', 'finance', 'tvm' }, { 'Dates', 'dates', 'dates' },
+  { 'History', 'history', 'history' },
 }
 local loaded = {}
 local api_t = nil
 
 local function close_mode()
+  if screen and screen.leave then pcall(screen.leave) end
   screen, screen_label = nil, nil
   save()
 end
@@ -910,8 +1151,22 @@ end
 
 local open_mode
 
+-- a history entry's value into the expression (as tapping one of the two lines)
+local function use_result(h)
+  begin_from_result(false)
+  frac = nil
+  local v = h[2]:gsub('^~', '')
+  tokens[#tokens + 1] = { t = 'num', s = (v:gsub('e%+?', 'E')) }
+end
+
+-- a history entry's tokens back in the display, not worked out
+local function edit_entry(h)
+  if not h[3] then return end
+  tokens, result, err, fresh, frac = unpack_toks(h[3]), nil, nil, false, nil
+end
+
 -- what a mode gets: the calculator's numbers and its editing screen
-local function api()
+api = function()
   if api_t then return api_t end
   local function keep_approx(fn)
     return function(...)
@@ -938,6 +1193,14 @@ local function api()
     edit = start_edit,                           -- { title, tokens, x, value, empty, on_done(tokens, value, approx) }
     close = close_mode,
     open = function(label, arg) open_mode(label, arg) end,
+    -- { expr, value, packed tokens or nil } newest last (the whole list: history.txt read if needed)
+    history = function() full_history(); return history end,
+    save_history = save_history,                 -- history.txt, if it lags behind
+    tokens_of = function(h) return h[3] and unpack_toks(h[3]) or nil end,
+    use_result = function(h) use_result(h); save() end,
+    edit_entry = function(h) edit_entry(h); save() end,
+    clear_history = function() history, hist_full, hist_dirty = {}, true, true; save_history(); save() end,
+    paper_on = function() return display_paper end,
     read = kit.read, write = kit.write,
   }
   return api_t
@@ -962,15 +1225,22 @@ open_mode = function(label, arg)
   save()
 end
 
--- the one Mode button: Basic and Sci first, then the other modes
+-- the one Mode button: Basic, Sci and History first, then the other modes and the display setting
 local function modes_menu()
   local function calc(m) return function() kit.close(); mode, sci_page = m, 1; save() end end
-  local rows = { { { 'Basic', calc('basic') }, { 'Sci', calc('sci') } } }
-  for k, m in ipairs(MODES) do
-    local r = rows[(k - 1) // 2 + 2] or {}
-    rows[(k - 1) // 2 + 2] = r
-    r[#r + 1] = { m[1], function() kit.close(); open_mode(m[1]) end }
+  local function go(label) return function() kit.close(); open_mode(label) end end
+  local rows = { { { 'Basic', calc('basic') }, { 'Sci', calc('sci') }, { 'History', go('History') } } }
+  local k = 0
+  for _j, m in ipairs(MODES) do
+    if m[1] ~= 'History' then
+      k = k + 1
+      local r = rows[(k - 1) // 2 + 2] or {}
+      rows[(k - 1) // 2 + 2] = r
+      r[#r + 1] = { m[1], go(m[1]) }
+    end
   end
+  rows[#rows + 1] = { { display_paper and 'Display: on paper' or 'Display: one line',
+                        function() kit.close(); display_paper = not display_paper; save() end } }
   rows[#rows + 1] = { { 'Cancel', function() kit.close() end } }
   kit.show({ title = 'Modes', rows = rows, cancel = kit.close })
 end
@@ -1012,10 +1282,25 @@ local SCI2 = {
   { 'nPr', 'op', 'nPr' }, { 'nCr', 'op', 'nCr' }, { 'gcd', 'func', 'gcd' }, { 'lcm', 'func', 'lcm' }, { 'rand', 'const', 'rand' },
   { 'EE', 'ee' }, { 'Sto', 'sto' }, { '2nd', 'page' }, { 'Frac', 'frac' }, { 'Var', 'var' },
 }
--- while a mode asks for a function of X, X takes Ans's place
-local SCI_X = {}
-for k, def in ipairs(SCI) do SCI_X[k] = def end
-SCI_X[20] = { 'X', 'const', 'x' }
+-- the third page: calculus, X (bound inside it) and what an inner expression needs most
+local SCI3 = {
+  { 'sum(', 'func', 'sum' }, { 'prod(', 'func', 'prod' }, { 'integ(', 'func', 'integ' }, { 'd/dx(', 'func', 'deriv' }, { 'X', 'const', 'x' },
+  { '(', 'lp', '(' }, { ')', 'rp', ')' }, { ',', 'sep', ',' }, { 'x²', 'post', '²' }, { 'x^y', 'op', '^' },
+  { 'sqrt', 'func', 'sqrt' }, { 'pi', 'const', 'pi' }, { 'e', 'const', 'e' }, { 'sin', 'func', 'sin' }, { 'cos', 'func', 'cos' },
+  { 'ln', 'func', 'ln' }, { 'abs', 'func', 'abs' }, { '2nd', 'page' }, { 'Deg', 'deg' }, { 'Ans', 'const', 'Ans' },
+}
+-- while a mode asks for a function, its variable takes Ans's place: X (opts.x = true), T (opts.x =
+-- 't': polar and parametric graphs), X with Y in n!'s place (opts.x = 'xy': implicit curves and
+-- 3D z = f(X, Y)), or U with V in n!'s place (opts.x = 'uv': parametric 3D surfaces)
+local SCI_X, SCI_T, SCI_XY, SCI_UV = {}, {}, {}, {}
+for k, def in ipairs(SCI) do SCI_X[k], SCI_T[k], SCI_XY[k], SCI_UV[k] = def, def, def, def end
+SCI_X[20], SCI_T[20], SCI_XY[20], SCI_UV[20] = { 'X', 'const', 'x' }, { 'T', 'const', 't' }, { 'X', 'const', 'x' }, { 'U', 'const', 'u' }
+SCI_XY[16], SCI_UV[16] = { 'Y', 'const', 'y' }, { 'V', 'const', 'v' }
+local function sci_keys()
+  local vx = editing and editing.opts.x
+  if vx == 't' then return SCI_T elseif vx == 'xy' then return SCI_XY elseif vx == 'uv' then return SCI_UV elseif vx then return SCI_X end
+  return SCI
+end
 
 local function key_action(k)
   local kind = k[2]
@@ -1037,7 +1322,7 @@ local function key_action(k)
     local t = last()
     if t and t.t == 'num' and not t.s:find('E') then t.s = t.s .. 'E' end
   elseif kind == 'deg' then deg = not deg; save()
-  elseif kind == 'page' then sci_page = 3 - sci_page
+  elseif kind == 'page' then sci_page = sci_page % 3 + 1
   elseif kind == 'frac' then
     if editing then return end
     if not fresh then equals() end
@@ -1056,8 +1341,7 @@ local function key_action(k)
     local v = (fresh and result) or ans
     kit.show({ title = 'Store ' .. D.format(v, 12) .. ' in', cancel = kit.close, rows = letter_rows(function(L)
       vars[L] = v
-      history[#history + 1] = { 'Sto ' .. L, D.format(v, 16) }
-      while #history > HISTORY_MAX do table.remove(history, 1) end
+      add_history('Sto ' .. L, D.format(v, 16))
       save()
     end) })
   end
@@ -1069,7 +1353,7 @@ local function layout()
   local keys = {}
   local top = PAD_TOP
   if mode == 'sci' then
-    local defs = sci_page == 2 and SCI2 or (editing and editing.opts.x and SCI_X or SCI)
+    local defs = sci_page == 2 and SCI2 or sci_page == 3 and SCI3 or sci_keys()
     local kw, kh = (W - 24 - 4 * 6) // 5, 56
     for i, def in ipairs(defs) do
       local r, c = (i - 1) // 5, (i - 1) % 5
@@ -1100,6 +1384,27 @@ local function rtext(gg, s, y, fname)
   gg:text(W - 16 - kit.width(f, s), y, s, { font = f })
 end
 
+-- Display: on paper: modes/paper.lua, loaded the first time an expression is shown after =
+local PAPER_TOP, PAPER_BOTTOM = 80, 148      -- the expression's area above the result line
+local paper_mod, paper_failed = nil, false
+local function paper()
+  if not paper_mod and not paper_failed then
+    local ok, m = pcall(function() return _G.require('modes.paper')(api()) end)
+    if ok then paper_mod = m else paper_failed = true; ERR = tostring(m) end
+  end
+  return paper_mod
+end
+
+-- after =, with the setting on: the expression laid out as on paper, if it fits its area
+local function draw_paper(gg)
+  if not (display_paper and fresh and result and not editing) then return false end
+  local P = paper()
+  local box = P and P.fit(tokens, W - 32, PAPER_BOTTOM - PAPER_TOP, { 'medium', 'small' })
+  if not box then return false end
+  P.draw(gg, box, W - 16 - box.w, PAPER_BOTTOM - box.h)
+  return true
+end
+
 local function draw_calc(gg)
   if editing then
     gg:text(16, 18, kit.short(editing.opts.title or 'Value', 16), { font = kit.font('medium') })
@@ -1119,10 +1424,12 @@ local function draw_calc(gg)
   end
   if mode == 'sci' then gg:text(W - 112, 60, deg and 'degrees' or 'radians', { font = kit.font('small') }) end
   -- the expression (wrapped from the right) and the result
-  local expr = text_of(tokens)
-  local lines_ = kit.wrap(expr, 'medium', W - 32)
-  local y = 88
-  for k = math.max(1, #lines_ - 1), #lines_ do rtext(gg, lines_[k], y, 'medium'); y = y + 28 end
+  if not draw_paper(gg) then
+    local expr = text_of(tokens)
+    local lines_ = kit.wrap(expr, 'medium', W - 32)
+    local y = 88
+    for k = math.max(1, #lines_ - 1), #lines_ do rtext(gg, lines_[k], y, 'medium'); y = y + 28 end
+  end
   if err then rtext(gg, 'Error: ' .. err, 160, 'small')
   elseif frac then rtext(gg, '= ' .. frac, 150, 'large')
   elseif result then rtext(gg, (approx and '~ ' or '= ') .. D.format(result, approx and FLOAT_DIGITS or 16), 150, 'large')
@@ -1132,7 +1439,7 @@ local function draw_calc(gg)
     local label = key.k[1]
     if key.k[2] == 'deg' then label = deg and 'Deg' or 'Rad' end
     kit.button(gg, key.x, key.y, key.w, key.h, label, { font = key.small and 'medium' or 'large',
-                                                      line_width = (key.k[2] == 'eq' or (key.k[2] == 'page' and sci_page == 2)) and 3 or 2 })
+                                                      line_width = (key.k[2] == 'eq' or (key.k[2] == 'page' and sci_page ~= 1)) and 3 or 2 })
   end
 end
 
@@ -1151,9 +1458,9 @@ end
 
 local function inside(b, x, y) return x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h end
 
-local function tap(x, y)
+local function tap(x, y, ev)
   if kit.modal() then kit.tap_modal(x, y); return end
-  if screen and not editing then screen.tap(x, y); return end
+  if screen and not editing then screen.tap(x, y, ev); return end      -- ev: a mode may read a drag
   if inside(MODE_BTN, x, y) then
     if editing then finish_edit() else modes_menu() end
     return
@@ -1164,17 +1471,25 @@ local function tap(x, y)
     -- a result from the list: its value goes into the expression
     local k = y < 34 and 1 or 2
     local h = history[#history - 2 + k]
-    if h then
-      begin_from_result(false)
-      frac = nil
-      local v = h[2]:gsub('^~', '')
-      tokens[#tokens + 1] = { t = 'num', s = (v:gsub('e%+?', 'E')) }
-    end
+    if h then use_result(h) end
     return
   end
   for _k, key in ipairs(layout()) do
     if inside(key, x, y) then key_action(key.k); return end
   end
+end
+
+-- before a tap or key reaches an open mode: a mode that works formulas out (Graph) takes its time
+-- from the host here (nothing happens while no mode is open: Basic and Sci)
+local function begin()
+  local open = screen or (editing and editing.screen)
+  if open and open.begin then open.begin() end
+end
+
+-- a long press on the two result lines opens History
+local long_done = false
+local function on_lines(x, y)
+  return not kit.modal() and not screen and not editing and y < 60 and x < MODE_BTN.x
 end
 
 -- one frame per tap: the finger going down changes nothing on the screen, and a frame for it
@@ -1184,23 +1499,39 @@ function on_input(c, ev)
   local ok, e = pcall(function()
     if type(ev) ~= 'table' then return end
     if ev.type == 'pointer' then
-      if ev.phase == 'up' then ERR = nil; tap(ev.x or 0, ev.y or 0); redraw = true end
+      local x, y = ev.x or 0, ev.y or 0
+      if ev.phase == 'down' then long_done = false
+      elseif ev.phase == 'hold' then
+        -- the host may repeat it while the finger stays down: once per press
+        if not long_done and on_lines(x, y) then long_done = true; ERR = nil; open_mode('History'); redraw = true end
+      elseif ev.phase == 'up' then
+        if long_done then long_done = false                       -- History is open already
+        elseif ev.gesture == 'long' and on_lines(x, y) then ERR = nil; open_mode('History'); redraw = true
+        else ERR = nil; begin(); tap(x, y, ev); redraw = true end
+      end
     elseif ev.type == 'key' and ev.phase == 'up' then
       if ev.key == 'back' then
         redraw = true
         if kit.modal() then kit.close()
         elseif editing then end_edit()
         elseif screen then
+          begin()
           if not (screen.back and screen.back()) then close_mode() end
         else
           handled, redraw = false, false             -- the host asks whether to leave
         end
       elseif screen and not editing and not kit.modal() and screen.key then
+        begin()
         redraw = screen.key(ev.key) and true or false
       end
     end
   end)
   if not ok then ERR = tostring(e); redraw = true end
+  -- a mode works out what its next frame shows here, so that on_draw only draws
+  if redraw and screen and not editing and screen.prepare then
+    local ok2, e2 = pcall(screen.prepare)
+    if not ok2 then ERR = tostring(e2) end
+  end
   if redraw then kit.refresh() end
   return handled
 end
@@ -1208,19 +1539,27 @@ end
 function on_load(c)
   local ok, e = pcall(load)
   if not ok then ERR = tostring(e) end
-  -- left in a mode last time: open it again (only then is its module loaded)
-  if ok and e then open_mode(e) end
+  -- left in a mode last time: open it again (only then is its module loaded), told that this is
+  -- the start (no extra time from the host here)
+  if ok and e then open_mode(e, { restore = true }) end
 end
-function on_leave() pcall(save) end
+function on_leave()
+  local open = screen or (editing and editing.screen)
+  if open and open.leave then pcall(open.leave) end
+  pcall(save)
+  pcall(save_history)
+end
 
 if rawget(_G, '__TEST') then
   __TEST.api = { D = D, evaluate = function(toks) approx = false; return evaluate(toks), approx end,
                  result = function() return result and D.format(result, approx and FLOAT_DIGITS or 16) end,
+                 result22 = function() return result and D.format(result, 22) end,
                  err = function() return err end, expr = function() return text_of(tokens) end,
-                 mode = function() return mode end, layout = layout, history = function() return history end,
+                 mode = function() return mode end, layout = layout, history = function() full_history(); return history end,
                  FLOAT_DIGITS = FLOAT_DIGITS, frac = function() return frac end,
                  var = function(L) return vars[L] and D.format(vars[L], 16) end,
                  screen = function() return screen_label end, editing = function() return editing ~= nil end,
                  loaded = function() local n = 0; for _k in pairs(loaded) do n = n + 1 end; return n end,
-                 mod = function(n) return loaded[n] end, ans = function() return D.format(ans, 16) end }
+                 mod = function(n) return loaded[n] end, ans = function() return D.format(ans, 16) end,
+                 paper = function() return display_paper end }
 end

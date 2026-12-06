@@ -97,8 +97,14 @@ return function(api)
     local rf, e2 = F.compile(#right > 0 and right or { { t = 'num', s = '0' } })
     if not rf then msg = 'Right: ' .. e2; return end
     pcall(function() ctx.budget:extend() end)
+    -- a heavy side (sums, integrals) stops at fexpr's deadline instead of overrunning the host's 11 s
+    local t = api.kit.now_ms()
+    F.deadline(t and t + 8000)
     roots = solve_all(lf, rf, lo, hi, 10)
-    if #roots == 0 then msg = 'No solution between ' .. U.fmt(lo) .. ' and ' .. U.fmt(hi) end
+    local slow = F.too_slow()
+    F.deadline(nil)
+    if slow then roots, msg = {}, 'Too slow: stopped after 8 seconds. Fewer terms or a narrower From and To.'
+    elseif #roots == 0 then msg = 'No solution between ' .. U.fmt(lo) .. ' and ' .. U.fmt(hi) end
   end
 
   local function rows()

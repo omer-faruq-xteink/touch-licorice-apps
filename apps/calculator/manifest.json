@@ -1,9 +1,9 @@
 {
   "app_id": "calculator",
   "display_name": "Calculator",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "omer-faruq",
-  "description": "A calculator with exact decimal arithmetic and a scientific mode, plus Graph, Table, Stats, Distributions, Solve, Matrix, Units, Base, Finance and Dates under Modes.",
+  "description": "A calculator with exact decimal arithmetic, a scientific mode with sums, products, integrals and derivatives, and a history; under Modes: Graph (function, polar, parametric, implicit and 3D), Table, Stats, Distributions, Solve, Matrix, Units, Base, Finance and Dates.",
   "entry": "index.lua",
   "api": "2.0",
   "permissions": []
