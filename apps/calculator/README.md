@@ -162,11 +162,17 @@ Mode → Basic. The keys:
 Arithmetic is exact in decimal (22 digits, shown to 16). After **=**, a digit starts a new
 expression and an operator goes on from the result (Ans).
 
+**Example 1**
+
 1. Tap **0**, **.**, **1**, **+**, **0**, **.**, **2**, **-**, **0**, **.**, **3** and **=**.
 2. The display shows **= 0**.
 
+**Example 2**
+
 1. Tap **C**, **2**, **0**, **0**, **×**, **1**, **5**, **%** and **=**: 15 % of 200 is **= 30**.
 2. Tap **+**, **1**, **0** and **=**: the expression is "Ans + 10" and the display shows **= 40**.
+
+**Example 3**
 
 1. Tap **C**, **7**, **±**, **×**, **2** and **=**.
 2. The display shows **= -14**.
@@ -184,11 +190,17 @@ drawn bold on pages 2 and 3) and from page 3 back to page 1.
 A function key opens a bracket, as in "sin(". Brackets left open close at the end, and "2 pi" or
 "3(4)" multiply. Powers come first, then × ÷ mod nPr nCr, then + and -.
 
+**Example 1**
+
 1. With the key reading **Deg**, tap **C**, **sin**, **3**, **0** and **=**.
 2. The display shows **~ 0.5** (sin goes through floating point, hence the "~").
 
+**Example 2**
+
 1. Tap **C**, **sqrt**, **2** and **=**: **= 1.414213562373095** (roots are refined in decimal: no "~").
 2. Tap **Deg** (it now reads **Rad**), then **C**, **sin**, **pi**, **÷**, **2** and **=**: **~ 1**. Tap **Rad** to go back to degrees.
+
+**Example 3**
 
 1. Tap **2nd**, then **C**, **5**, **nCr**, **2** and **=**: **= 10**.
 2. Tap **C**, **round**, **2**, **.**, **3**, **4**, **5**, **,**, **2** and **=**: **= 2.35**.
@@ -204,11 +216,17 @@ Mode → Sci, then **2nd** until the keys show **sum(** (twice from page 1). Pag
 - integ and d/dx are worked out in floating point and marked "~". Deg or Rad applies to sin, cos and tan inside them.
 - They nest, and an inner bound may use the outer X: sum(sum(X, 1, X), 1, 4) = 20.
 
+**Example 1**
+
 1. Tap **C**, **sum(**, **X**, **x²**, **,**, **1**, **,**, **1**, **0**, **)** and **=**.
 2. The display shows **= 385** (1² + 2² + ... + 10²).
 
+**Example 2**
+
 1. With **Deg** on, tap **C**, **integ(**, **sin**, **X**, **)**, **,**, **0**, **,**, **1**, **8**, **0**, **)** and **=**.
 2. The display shows a result that begins **~ 114.59** (360/π, since X is in degrees). In Rad, integ(sin(X), 0, pi) gives ~ 2.
+
+**Example 3**
 
 1. Tap **C**, **d/dx(**, **X**, **x^y**, **3**, **,**, **2**, **)** and **=**.
 2. The display shows **~ 12** (the slope of X³ at 2).
@@ -228,11 +246,17 @@ Mode → Sci, then **2nd** once (page 2).
 - **Frac** shows the result as a fraction (denominators below 10^9); tap it again for the decimal. A number with no simple fraction says so.
 - The variables are kept between visits.
 
+**Example 1**
+
 1. Tap **C**, **0**, **.**, **7**, **5**, **=** and **Frac**: the display shows **= 3/4**.
 2. Tap **Frac** again: **= 0.75**.
 
+**Example 2**
+
 1. Tap **C**, **4**, **2** and **Sto**. A box asks "Store 42 in": tap **B**.
 2. Tap **C**, **Var**, **B**, **×**, **2** and **=**: **= 84**.
+
+**Example 3**
 
 1. Tap **C**, **1**, **÷**, **3** and **Frac** (no **=** needed): **= 1/3**.
 
@@ -245,8 +269,12 @@ turn the pages and **Clear** empties the list (it asks once more). Tap a row for
 only for calculations made with version 1.2 or later) or **Cancel**. Back returns to the calculator
 as you left it.
 
+**Example 1**
+
 1. Mode → Basic. Tap **C**, **1**, **2**, **×**, **3** and **=**: **= 36**. Tap **C**.
 2. Mode → History. Tap the row "12 × 3", then **Use result**: the display holds 36.
+
+**Example 2**
 
 1. Mode → History. Tap the row "12 × 3", then **Edit expression**: the display shows "12 × 3".
 2. Tap **Del**, **4** and **=**: **= 48**.
@@ -259,6 +287,8 @@ above the result is drawn as on paper: a ÷ b as a fraction, powers raised, root
 between bars, sum, prod, integ and d/dx with their signs and small limits. An expression too wide
 or too tall stays on one line, nothing changes while you type, and History's rows use the layout
 too.
+
+**Example 1**
 
 1. Mode → **Display: one line** (it now reads **Display: on paper**).
 2. Tap **C**, **1**, **÷**, **2**, **+**, **1**, **÷**, **3** and **=**: the expression is drawn as two stacked fractions and the result is **= 0.8333333333333333**.
@@ -276,13 +306,19 @@ it are the buttons:
 - **<** and **>** move the trace point one pixel (as do the reader's left and right keys), **<<** and **>>** fifteen; a tap on the plot moves it there, to the function drawn nearest. **Next Y** traces the next function.
 - **Table** opens the table of values; **Clear** removes a Calc result, the shading and the points from Stats.
 
+**Example 1**
+
 1. Mode → Graph. Tap **Y=**, tap the Y1 line, then **X**, **x²**, **-**, **4** and **Done**.
 2. Tap **Graph**, then **Calc**, **Value**, **5** and **Done**: the line under the plot shows "Y1(5) = 21".
+
+**Example 2**
 
 1. Tap the plot where the curve crosses the X axis on the right.
 2. Tap **Calc** and **Zero**: "Zero of Y1: X = 2".
 3. Tap **Calc** and **Minimum**: "Minimum of Y1" and "X = 0 Y = -4".
 4. Tap **Calc** and **Integral**, then **0**, **Done**, **2** and **Done**: "Integral of Y1 from 0 to 2" and a value that begins "~ -5.33333" (-16/3); the area is shaded. Tap **Clear**.
+
+**Example 3**
 
 1. Tap **Y=**, tap the Y2 line, then **X** and **Done**. Tap **Graph**.
 2. Tap the plot near the right-hand crossing of the curve and the line, then **Calc** and **Intersect**.
@@ -300,8 +336,12 @@ Tstep: 0 to 360 by 1.5 in degrees, 0 to 2π by 2π/240 in radians, until changed
 the trace point one Tstep, **<<** and **>>** fifteen, **Next** goes to the next curve, and a tap on
 the plot jumps to the nearest point. **Calc** offers **Value** (asks for T) and **dy/dx**.
 
+**Example 1**
+
 1. Tap **Y=**, **Polar**, the r1 line, **2** and **Done**. Tap **Graph**, then **Zoom** and **Square**: a round circle of radius 2.
 2. Tap **Calc**, **Value**, **4**, **5** and **Done**: "r1 T = 45 r = 2" and "X = 1.41421 Y = 1.41421".
+
+**Example 2**
 
 1. Tap **Y=**, the r1 line, then **C**, **cos**, **2**, **T** and **Done**; tap **Graph**: a rose of four petals.
 2. Tap **>**: the trace point moves on by one Tstep (T = 46.5).
@@ -314,10 +354,14 @@ Mode → Graph, **Y=**, **Parametric**. Each slot has two lines, X1 = and Y1 =, 
 (**T** takes Ans's place on the keys). Tap a line to type it; **Edit** asks for X, then Y. Window,
 the trace keys and Calc (**Value** at T, **dy/dx**) work as for Polar.
 
+**Example 1**
+
 1. Tap **Y=**, **Parametric**, the X1 line, **cos**, **T** and **Done**; then the Y1 line, **sin**, **T** and **Done**.
 2. Tap **Graph**, **Zoom** and **Square**: a circle of radius 1.
 3. Tap **Calc**, **Value**, **6**, **0** and **Done**: "P1 T = 60" and "X = 0.5 Y = 0.866025".
 4. Tap **Calc** and **dy/dx**: a slope that begins "~ -0.57735".
+
+**Example 2**
 
 1. Tap **Y=** and slot 2's **Edit**. Tap **3**, **cos**, **T** and **Done** (X2), then **2**, **sin**, **T** and **Done** (Y2).
 2. Tap **Graph**, **Zoom** and **Fit**: the window fits the ellipse and the circle.
@@ -329,6 +373,8 @@ the upper line for Left and the lower one for Right (empty means 0). **X** takes
 keys and **Y** takes n!'s. A tap on a curve shows the coordinates of the nearest point; **<** and
 **>** move along it and **Next** goes to the next curve. Implicit curves have no Calc and no Table,
 and Zoom has no Fit.
+
+**Example 1**
 
 1. Tap **Y=**, **Implicit** and C1's upper line, then **X**, **x²**, **+**, **Y**, **x²** and **Done**. Tap the lower line, then **2**, **5** and **Done**.
 2. Tap **Graph**, then **Zoom**, **Standard**, **Zoom** and **Square**: a circle of radius 5.
@@ -350,11 +396,17 @@ surfaces are drawn see-through, as a grid of lines inside a dashed box. On the G
 - **Window**: Xmin, Xmax, Ymin and Ymax (for z = f(X, Y)), Zmin and Zmax (leave one empty for Auto), Umin, Umax, Vmin and Vmax (0 to 360 or 0 to 2π until changed) and Grid (points a way, 8 to 40; 24 at first).
 - 3D has no Trace, Calc or Table. The view is kept when you leave Graph.
 
+**Example 1**
+
 1. Tap **Y=**, **3D** and the z1 line, then **X**, **x²**, **+**, **Y**, **x²** and **Done**. Tap **Graph**: a bowl, "Turn 35, tilt 25".
 2. Tap **>** ("Turn 50") and **Up** ("tilt 40"), then **Reset**: "Turn 35, tilt 25" again.
 
+**Example 2**
+
 1. Tap **Window**, **Grid**, **2**, **5** and **Done**, then **Graph**.
 2. With 25 points a way, X = 0 and Y = 0 are on the grid: "Z from 0 to 18 (Auto)".
+
+**Example 3**
 
 1. Tap **Y=**, then slot 2's **z(X,Y)** (it now reads **xyz(U,V)**) and slot 2's **Edit**.
 2. For x2 tap **cos**, **U**, **)**, **×**, **sin**, **V** and **Done**; for y2 **sin**, **U**, **)**, **×**, **sin**, **V** and **Done**; for z2 **cos**, **V** and **Done**.
@@ -367,6 +419,8 @@ that is on (for Polar, T with each r; for Parametric, T with X and Y of the firs
 **Start** and **Step** set the first value and the step (the line below shows both), **Up** and
 **Down** turn the pages, and **Graph** at the top right goes to the plot. Implicit curves and 3D
 surfaces have no table, so choose the type under Graph, Y= first.
+
+**Example 1**
 
 1. With Y1 = X² - 4 and Y2 = X from Graph (Type: Function), Mode → Table. The first row is X 0, Y1 -4, Y2 0, and at X 3 Y1 is 5 and Y2 is 3.
 2. Tap **Start**, **-**, **2** and **Done**, then **Step**, **0**, **.**, **5** and **Done**: "Start -2, Step 0.5", and the first rows are -2, 0, -2 and -1.5, -1.75, -1.5.
@@ -382,10 +436,14 @@ they hold.
 - **2-Var** fits L2 against L1: **LinReg** (y = ax + b, with r and r²), **QuadReg** (y = ax² + bx + c, with R²) and **ExpReg** (y = a·b^x); **Plot** shows the points and the fit in Graph.
 - Tap a result to keep it as Ans. **Lists** at the top right goes back; **Distr** opens Distributions.
 
+**Example 1**
+
 1. If L1 holds values, tap **Clear L1** and **Delete**.
 2. Tap the **+** under L1, then **2** and **Done**. Tap the **+** below it, then **4** and **Done**. Go on in the same way with 4, 4, 5, 5, 7 and 9: the heading reads "L1 (8)".
 3. Tap **1-Var L1**: n 8, mean 5, SD (sample) 2.138089935299395, SD (population) 2, min 2, Q1 4, median 4.5, Q3 6, max 9.
 4. Tap the "mean" line: "Ans = mean", and Ans is 5.
+
+**Example 2**
 
 1. Tap **Lists**, then **Clear L1**, **Delete**, **Clear L2** and **Delete**.
 2. Type 1, 2, 3 and 4 into L1 and 3, 5, 7 and 9 into L2, as above.
@@ -402,11 +460,17 @@ the result. Tap the result to keep it as Ans. To type infinity, use **EE** with 
 (1 EE 99). Back returns to the list. Tails are computed as tails, so normalcdf(5, infinity) is
 2.87e-7.
 
+**Example 1**
+
 1. Tap **normalcdf**. Tap lower, then **-**, **1** and **Done**; tap upper, then **1** and **Done**.
 2. Tap **Work it out**: a result that begins **~ 0.68268** (the share of a normal distribution within one sd of the mean).
 
+**Example 2**
+
 1. Back, then **invNorm**. Tap area, then **0**, **.**, **9**, **7**, **5** and **Done**.
 2. Tap **Work it out**: **~ 1.95996**.
+
+**Example 3**
 
 1. Back, then **binompdf**: it starts with n 10, p 0.5 and k 5.
 2. Tap **Work it out**: a result that begins **~ 0.24609** (5 heads in 10 tosses: 252/1024).
@@ -418,8 +482,12 @@ Mode → Solve. **Left** and **Right** hold the equation in X (Right is 0 until 
 to 10), as "X = ...". A pole is not a solution; a curve that only touches zero is. Tap a solution to
 keep it as Ans. Like Graph, it stops after 8 seconds with "Too slow".
 
+**Example 1**
+
 1. Tap **Left**, then **X**, **x²**, **-**, **4** and **Done**.
 2. Tap **Solve**: "X = -2" and "X = 2".
+
+**Example 2**
 
 1. Tap **Left**, then **C**, **X**, **x²** and **Done**; tap **Right**, then **C**, **2** and **Done**.
 2. Tap **Solve**: "X = -1.41421" and "X = 1.41421", with more digits.
@@ -439,9 +507,13 @@ Mode → Matrix. Three matrices A, B and C of up to 4 × 4.
 
 Results are exact in decimal; rref solves a linear system written as an augmented matrix.
 
+**Example 1**
+
 1. In A (2 x 2), tap each cell and type: top left **C**, **2**, **Done**; top right **C**, **1**, **Done**; bottom left **C**, **1**, **Done**; bottom right **C**, **3**, **Done**.
 2. Tap **det**: "det(A)" is 5.
 3. Tap **inverse**: "A inverse" is 0.6, -0.2 in the first row and -0.2, 0.4 in the second.
+
+**Example 2**
 
 1. To solve 2x + y = 5 and x + 3y = 10, tap **2 x 2**, then **2** (rows) and **3** (columns).
 2. Tap the cells of the new third column: top **C**, **5**, **Done**; bottom **C**, **1**, **0**, **Done**.
@@ -454,8 +526,12 @@ Data, Energy, Pressure, Angle), **Unit** the unit you type in, and **Value** the
 shown in every unit of its kind at once; tap a line to type in that unit instead. The factors are
 exact (1 in = 0.0254 m).
 
+**Example 1**
+
 1. Tap **Kind** and **Length**, then **Unit** and **in**.
 2. Tap **Value**, **1** and **Done**: "1 in is", with cm 2.54 and mm 25.4.
+
+**Example 2**
 
 1. Tap **Kind** and **Temperature**, then **Value**, **1**, **0**, **0** and **Done**: "100 °C is", with °F 212 and K 373.15.
 2. Tap the °F line: "212 °F is", and further values are typed in °F.
@@ -469,8 +545,12 @@ Mode → Base. One 32-bit whole number, shown in hex, decimal, octal and binary 
 - **±** changes the sign, **Del** deletes the last digit, **Clr** clears.
 - **Ans** brings the calculator's Ans (if it is a 32-bit whole number); **Keep** puts the value into Ans.
 
+**Example 1**
+
 1. Tap **DEC**, then **Clr**, **2**, **5**, **5** and **=**.
 2. The HEX line shows FF, OCT 377, and BIN, on two lines, 0000 0000 0000 0000 and 0000 0000 1111 1111.
+
+**Example 2**
 
 1. Tap **HEX**, then **Clr**, **F**, **F**, **AND**, **0**, **F** and **=**: HEX F, DEC 15.
 2. Tap **Keep**: "Ans = 15".
@@ -485,10 +565,16 @@ Mode → Finance. Three screens: TVM, Schedule and Percent.
 - **Schedule**: each payment's interest, principal and balance, 14 rows a page (**Up**, **Down**), and the total interest. **TVM** at the top right goes back.
 - **Percent**: the change from Old to New, and a percentage of a value, added and taken off.
 
+**Example 1**
+
 1. A loan of 10000 at 6 % a year, paid back in 12 monthly payments: tap **N**, **C**, **1**, **2**, **Done**; **I% (a year)**, **C**, **6**, **Done**; **PV**, **C**, **1**, **0**, **0**, **0**, **0**, **Done**; **FV**, **C**, **0**, **Done**; **P/Y**, **C**, **1**, **2**, **Done**.
 2. Tap the **Solve** beside PMT: PMT begins -860.66, a payment of 860.66 a month.
 
+**Example 2**
+
 1. Tap **Schedule**: the 12 payments, and "Total interest: 327.97...". Tap **TVM**.
+
+**Example 3**
 
 1. Tap **Percent**. Tap Old, **5**, **0**, **Done**; New, **6**, **5**, **Done**: "Change: +30 %".
 2. Tap Value, **8**, **0**, **Done**; Percent, **2**, **0**, **Done**: "20 % of the value: 16", "Value + 20 %: 96" and "Value - 20 %: 64".
@@ -501,9 +587,13 @@ Below: the days from the first to the second, the same in weeks, and in years, m
 and the count with both days included. At the bottom, **Days to add** gives the first date plus and
 minus that many days.
 
+**Example 1**
+
 1. Tap the first date, then **C**, **2**, **0**, **2**, **6**, **0**, **1**, **0**, **1** and **Done**: "Thu 1 Jan 2026" and "Thursday, day 1 of the year, ISO week 1".
 2. Tap the second date, then **C**, **2**, **0**, **2**, **6**, **1**, **2**, **2**, **5** and **Done**: "Fri 25 Dec 2026" (day 359, ISO week 52).
 3. The screen shows "358 days = 51 weeks 1 day", "11 months, 24 days" and "Counting both days: 359 days".
+
+**Example 2**
 
 1. Tap "Days to add", then **1**, **0**, **0** and **Done**.
 2. "First + 100: Sat 11 Apr 2026" and "First - 100: Tue 23 Sep 2025".
