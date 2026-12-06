@@ -97,7 +97,8 @@ def plain(md):
 # "### " sub-heading starts a folded part of its own (the steps of a set-up).
 AI = ('AI questions (optional)', True)
 SECTIONS = {'calendar': [('Adding a calendar', False)], 'rss': [AI], 'hackernews': [AI], 'instapaper': [('Setup', False), AI],
-            'readwise': [AI], 'wallabag': [AI], 'web': [('Search engines', False), AI], 'tasks': [('Todoist, Google Tasks and TickTick', False)]}
+            'readwise': [AI], 'wallabag': [AI], 'web': [('Search engines', False), AI], 'tasks': [('Todoist, Google Tasks and TickTick', False)],
+            'calculator': [('Manual', True)]}
 
 
 def slug_of(title):
