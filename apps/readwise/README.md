@@ -21,6 +21,8 @@ OpenRouter, Groq, Mistral, DeepSeek, Ollama or any OpenAI-compatible server, wit
 It is **off by default**, and while it is off nothing of it shows anywhere. See
 [AI questions (optional)](#ai-questions-optional).
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the document on its page (and part), Back to its list at the same place. Away more than an hour, it starts as before.
+
 ## Setup
 
 1. Get your access token at <https://readwise.io/access_token>.

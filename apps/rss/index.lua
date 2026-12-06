@@ -680,6 +680,46 @@ function U.new(E)
     return rows
   end
   function M.has_next() return chat.page < chat.pages end
+
+  -- Coming back where it was left (the apps' resume.txt): the AI screen with its conversation.
+  -- snapshot(s): for the app's screen s, a table to keep, or nil when s is not one of the
+  -- question screens. A question still waiting for its answer is left out (ask it again); a
+  -- question being typed comes back as the screen it was typed from.
+  function M.snapshot(s)
+    if s ~= 'aimenu' and s ~= 'chat' and s ~= 'aiask' then return nil end
+    local back = s == 'aiask' and (asking and asking.back or 'aimenu') or s
+    local msgs = {}
+    for i, m in ipairs(chat.msgs) do msgs[i] = { role = m.role, label = m.label, text = m.text } end
+    if chat.waiting and #msgs > 0 and msgs[#msgs].role == 'user' then msgs[#msgs] = nil end
+    return { screen = back == 'chat' and 'chat' or 'aimenu', id = chat.id, passage = chat.passage, only = chat.only or nil,
+             msgs = msgs, page = chat.page, pages = chat.pages, web = web or nil }
+  end
+  -- restore(d): call once the article is open again; true when the AI screen is back
+  function M.restore(d)
+    if type(d) ~= 'table' or not M.on() then return false end
+    local a = E.article()
+    if not a or type(d.id) ~= 'string' or d.id:sub(1, #tostring(a.id)) ~= tostring(a.id) then return false end
+    local msgs = {}
+    for _, m in ipairs(type(d.msgs) == 'table' and d.msgs or {}) do
+      if type(m) == 'table' and (m.role == 'user' or m.role == 'assistant') and type(m.text) == 'string' then
+        msgs[#msgs + 1] = { role = m.role, label = type(m.label) == 'string' and m.label or nil, text = m.text }
+      end
+    end
+    chat = { id = d.id, passage = type(d.passage) == 'string' and d.passage or nil, only = d.only == true, msgs = msgs,
+             lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }
+    web = d.web == true
+    A.buttons(true)
+    if d.screen == 'chat' and #msgs > 0 then
+      M.layout(false)
+      local p, n = math.floor(tonumber(d.page) or 1), math.floor(tonumber(d.pages) or 1)
+      if n ~= chat.pages then p = math.floor((p - 1) / math.max(1, n) * chat.pages + 0.5) + 1 end   -- another size
+      chat.page = math.max(1, math.min(chat.pages, p))
+      E.set_screen('chat')
+    else
+      E.set_screen('aimenu')
+    end
+    return true
+  end
   -- the screen turned: the conversation laid out again
   function M.relayout() if #chat.lines > 0 then M.layout(false) end end
 
@@ -2475,9 +2515,10 @@ __mods['links'] = function()
 --   LK.prepare(text, links) -> shown, hl, at   at[byte of "[URL]" in shown] = link
 --   LK.word(at, off) -> link | nil
 --   LK.hash(s) -> 8 hex digits (a document key for a page opened from a link)
---   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh()
+--   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh(),
+--                         links (optional, true: a Links button too, Web)
 --   B.draw_line(gg, ln, x, y); B.hit(rows, x, y) -> link
---   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'close'|nil,
+--   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'links'|'close'|nil,
 --   B.key(k) -> 'close'|nil, B.link() -> the open link
 local M = {}
 
@@ -2652,7 +2693,10 @@ function M.new(E)
     local tl = wrap(l.t or '', 'medium', pw - 32, 3)
     local al = wrap(l.u or '', 'small', pw - 32, 5)
     local th, ah = E.line_h('medium') or 24, E.line_h('small') or 20
-    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + 56 + 20
+    -- E.links (Web): Open | Links above QR code | Close; otherwise one row of three
+    local rows_ = E.links and { { { 'Open', 'open' }, { 'Links', 'links' } }, { { 'QR code', 'qr' }, { 'Close', 'close' } } }
+      or { { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } } }
+    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + #rows_ * 68 - 12 + 20
     local py = math.max(8, (H - ph) // 2)
     gg:rect(px, py, pw, ph, { fill = true, color = 0 })
     gg:rect(px, py, pw, ph)
@@ -2663,14 +2707,16 @@ function M.new(E)
     for _, t in ipairs(al) do gg:text(px + 16, y, t, { font = E.font('small') }); y = y + ah + 2 end
     y = y + 20
     hits = {}
-    local labels = { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } }
-    local bw = (pw - 32 - 2 * 12) // 3
-    for i, b in ipairs(labels) do
-      local bx = px + 16 + (i - 1) * (bw + 12)
-      gg:rect(bx, y, bw, 56)
-      local lw = m('medium', b[1])
-      gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
-      hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+    for _, labels in ipairs(rows_) do
+      local bw = (pw - 32 - (#labels - 1) * 12) // #labels
+      for i, b in ipairs(labels) do
+        local bx = px + 16 + (i - 1) * (bw + 12)
+        gg:rect(bx, y, bw, 56)
+        local lw = m('medium', b[1])
+        gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
+        hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+      end
+      y = y + 68
     end
   end
 
@@ -2681,7 +2727,7 @@ function M.new(E)
       if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then
         if h.act == 'qr' then box.qr = true; E.refresh(); return nil end
         if h.act == 'close' then B.close(); E.refresh(); return 'close' end
-        return 'open'
+        return h.act                                  -- 'open', or 'links' (E.links)
       end
     end
     return nil
@@ -3747,6 +3793,7 @@ local function net_finish(job, resp, err)
 end
 
 net_pump = function()
+  if net_queue.waiting then return end
   if net_active or #net_queue == 0 then return end
   local job = table.remove(net_queue, 1)
   if net_queue.hold and net_queue.hold(job) then     -- the offline articles: it waits, Wi-Fi stays off
@@ -3757,10 +3804,36 @@ net_pump = function()
   net_active = job
   job.since = now_ms()
   loading = job.label
+  local why
   local ok, err = pcall(function()
-    job.handle = ctx.net:request(job.opts, function(c, resp) net_finish(job, resp, nil) end)
+    local h, w = ctx.net:request(job.opts, function(c, resp) net_finish(job, resp, nil) end)
+    job.handle, why = h, w
   end)
-  if not ok then net_finish(job, nil, short(err, 60)) end
+  if not ok then net_finish(job, nil, short(err, 60)); return end
+  if not job.handle then net_queue.refused(job, why) end
+end
+
+-- One request at a time, and a cancelled one holds the host's slot for a second or two (contract
+-- section 14): a request started then is "busy". It waits first in the queue and is asked again
+-- every 600 ms, up to 15 times; any other refusal fails at once.
+net_queue.refused = function(job, why)
+  net_active = nil
+  if why == 'busy' and (job.tries or 0) < 15 then
+    local okt, t = pcall(function()
+      return ctx:after(600, function()
+        net_queue.waiting = nil
+        net_pump()
+        pcall(function() ctx:invalidate() end)
+      end)
+    end)
+    if okt and t then
+      job.tries = (job.tries or 0) + 1
+      table.insert(net_queue, 1, job)
+      net_queue.waiting = true
+      return
+    end
+  end
+  net_finish(job, nil, tostring(why or 'could not ask'))
 end
 
 -- drop the request in flight: cancel it in the host and report it as failed
@@ -6518,6 +6591,107 @@ function OFR.from_settings()
   if OFR.awake then load_accounts() else OFR.wake() end
 end
 
+-- Coming back where it was left: the lock screen, the Home key or power-off end the session, and
+-- the host opens the app again as a new one (contract section 15, "Power key"). on_leave keeps a
+-- snapshot in resume.txt: the screen, the source, the list with its rows and position, the feeds
+-- or tags it was opened from, and the article with its text and page. on_load puts it back
+-- without asking the network. Screens over those (Settings, Add feed) come back
+-- as the one below them; a link's page comes back without the pages Back went through.
+-- Left more than an hour ago: it opens on the menu as before. Without a valid clock on either side
+-- the time away is unknown, and it comes back.
+OFR.RESUME, OFR.RESUME_SEC = 'resume.txt', 3600
+function OFR.epoch()
+  local ok, t = pcall(function() return ctx.clock:now() end)
+  if ok and type(t) == 'table' and t.valid ~= false then return tonumber(t.epoch_sec) end
+  return nil
+end
+function OFR.snapshot()
+  local s = screen
+  local ai = UI.snapshot(screen)                     -- the AI question screens, with the conversation
+  if s == 'offtree' then s = 'offline'
+  elseif s == 'confirm' then s = 'feeds'
+  elseif UI.handles(s) then s = (ai and art.data) and 'article' or 'menu' end   -- AI settings: the menu
+  if s ~= 'menu' and s ~= 'feeds' and s ~= 'tags' and s ~= 'list' and s ~= 'article' and s ~= 'offline' then s = 'menu' end
+  if s == 'article' and not art.data then s = 'list' end
+  local d = { v = 1, t = OFR.epoch(), screen = s, where = where, acct = acct, coll = coll and coll.file or nil }
+  local inlist = s == 'list' or s == 'article'
+  if inlist then
+    local top = list.top
+    if preview then top = window_of(index_of(preview.item) or top) end
+    d.list = { kind = list.kind, id = list.id, title = list.title, page = list.page, has_more = list.has_more,
+               cached = list.cached, top = top, n = list.n, ['local'] = list['local'] }
+    if not list['local'] and list.kind ~= 'offline' then d.list.items = list.items end
+  end
+  if s == 'feeds' or (inlist and list.kind == 'feed') then
+    d.feeds = { ['local'] = feeds['local'], top = feeds.top, path = feeds.path, items = not feeds['local'] and feeds.items or nil }
+  end
+  if s == 'tags' or (inlist and list.kind == 'tag') then d.tags = { top = tags.top, items = tags.items } end
+  if s == 'article' then
+    d.art = { data = art.data, id = art.id, feed = art.feed, date = art.date, off = art.off, cached = art.cached,
+              page = art.page, pages = art.pages, from = art.from_preview and index_of(art.from_preview) or nil }
+    d.ai = ai
+  end
+  local function enc() local ok, j = pcall(function() return ctx.json:encode(d) end); return ok and type(j) == 'string' and j or nil end
+  local j = enc()
+  if not j and d.list then d.list.items = nil; j = enc() end   -- too big: the list is asked again
+  if not j and d.ai then d.ai = nil; j = enc() end             -- then without the AI conversation
+  if j then cache_write(OFR.RESUME, j) else cache_remove(OFR.RESUME) end
+end
+
+function OFR.resume()
+  local d = OFR.decode(cache_read(OFR.RESUME))
+  if not d or d.v ~= 1 or type(d.screen) ~= 'string' then return end
+  local now, t = OFR.epoch(), tonumber(d.t)
+  if now and t and (now - t > OFR.RESUME_SEC or now < t) then return end
+  pcall(function() ctx.budget:extend() end)
+  if d.where == 'local' then
+    coll = d.coll and Lib.collection(d.coll) or nil
+    if not coll then return end                       -- the collection is gone: the menu
+    where = 'local'
+  elseif d.where == 'cf' then
+    if cfg.host == '' then return end
+    where, acct = 'cf', d.acct
+  end
+  local s = d.screen
+  if type(d.feeds) == 'table' then
+    feeds.top, feeds.path = tonumber(d.feeds.top) or 1, type(d.feeds.path) == 'table' and d.feeds.path or {}
+    if d.feeds['local'] then feeds['local'] = true; fill_local_feeds() else feeds.items = d.feeds.items or {} end
+  end
+  if type(d.tags) == 'table' then tags.items, tags.top = d.tags.items or {}, tonumber(d.tags.top) or 1 end
+  if s == 'menu' or s == 'offline' then screen = s; return end
+  if s == 'feeds' then
+    if feeds['local'] then screen = 'feeds' elseif #feeds.items > 0 then screen = 'feeds' else fetch_feeds() end
+    return
+  end
+  if s == 'tags' then screen = #tags.items > 0 and 'tags' or 'menu'; return end
+  local l = d.list
+  if type(l) ~= 'table' then return end
+  list.kind, list.id, list.title, list.page = l.kind or 'unread', l.id, l.title or '', tonumber(l.page) or 1
+  list.has_more, list.cached, list.n, list.err = l.has_more and true or false, l.cached and true or false, tonumber(l.n), nil
+  list['local'] = l['local'] and true or nil
+  list.top = tonumber(l.top) or 1
+  preview = nil
+  screen = 'list'
+  if list.kind == 'offline' then OFR.show_list()
+  elseif list['local'] then show_local_rows(true)
+  elseif type(l.items) == 'table' and #l.items > 0 then list.items = l.items
+  else list.items, list.top = {}, 1; fetch_list() end
+  if list.top > #list.items then list.top = window_of(math.max(1, #list.items)) end
+  local a = d.art
+  if s ~= 'article' or type(a) ~= 'table' or type(a.data) ~= 'table' then return end
+  art.id, art.title, art.feed, art.date = a.id, a.data.title or '', a.feed or '', a.date or ''
+  art.off, art.cached, art.from_preview = a.off, a.cached and true or false, list.items[tonumber(a.from) or 0]
+  LX.stack, LX.want = {}, nil
+  screen = 'article'
+  release_images()
+  layout_article(a.data)
+  local p, n = tonumber(a.page) or 1, tonumber(a.pages) or 1
+  if n ~= art.pages then p = math.floor((p - 1) / math.max(1, n) * art.pages + 0.5) + 1 end   -- laid out at another size
+  art.page = math.max(1, math.min(art.pages, p))
+  load_page_images()
+  if type(d.ai) == 'table' then UI.restore(d.ai) end      -- the AI screen it was left on
+end
+
 function on_load(c)
   load_cfg()
   A.normalize(cfg)                 -- aion: a boolean
@@ -6531,10 +6705,13 @@ function on_load(c)
   -- without a saved account list the menu has no rows to tap yet, so it is asked at once
   OFR.deferred = true
   if cfg.host ~= '' and not cache_read('accounts.txt') then OFR.wake() end
+  local ok, e = pcall(OFR.resume)
+  if not ok then screen, where, acct, coll = 'menu', nil, nil, nil; ERR = tostring(e) end
 end
 
 function on_leave()
   if screen == 'article' then OFR.leave() end
+  pcall(OFR.snapshot)
   -- release: a very short keep lets Wi-Fi go down soon after the app is left
   pcall(function() ctx.net:keep_wifi(1) end)
   if qr_img and qr_img.img then pcall(function() qr_img.img:release() end) end

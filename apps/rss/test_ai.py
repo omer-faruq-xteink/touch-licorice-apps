@@ -377,6 +377,16 @@ assert 'First paragraph.' in b['system'] and 'Second paragraph.' in b['system'] 
 t = texts()
 assert '» Summarize' in t and 'Gist' in t and 'The story says two things:' in t and '• one' in t, t
 assert 'More' in t and 'Ask' not in t, t
+# asleep on the answer (the session ends, a new one opens): the answer comes back, nothing asked
+n_ai = len(sent)
+L.execute('on_leave()')
+L.execute(f"dofile([[{os.path.join(HERE, 'index.lua').replace(os.sep, '/')}]])")
+g = L.globals()
+g.on_load(g.ctx); g.flush()
+t = texts()
+assert '» Summarize' in t and 'Gist' in t and 'More' in t and len(sent) == n_ai, (t, sent[n_ai:])
+L.globals().store['resume.txt'] = None              # the later checks start the app afresh
+print('rss AI: the answer comes back after sleep OK')
 
 # a follow-up question: the whole conversation goes along
 answers['/v1/messages'] = (200, {'content': [{'type': 'text', 'text': 'Because of the second paragraph.'}], 'stop_reason': 'end_turn'})

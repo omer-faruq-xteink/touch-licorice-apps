@@ -116,6 +116,46 @@ function U.new(E)
     return rows
   end
   function M.has_next() return chat.page < chat.pages end
+
+  -- Coming back where it was left (the apps' resume.txt): the AI screen with its conversation.
+  -- snapshot(s): for the app's screen s, a table to keep, or nil when s is not one of the
+  -- question screens. A question still waiting for its answer is left out (ask it again); a
+  -- question being typed comes back as the screen it was typed from.
+  function M.snapshot(s)
+    if s ~= 'aimenu' and s ~= 'chat' and s ~= 'aiask' then return nil end
+    local back = s == 'aiask' and (asking and asking.back or 'aimenu') or s
+    local msgs = {}
+    for i, m in ipairs(chat.msgs) do msgs[i] = { role = m.role, label = m.label, text = m.text } end
+    if chat.waiting and #msgs > 0 and msgs[#msgs].role == 'user' then msgs[#msgs] = nil end
+    return { screen = back == 'chat' and 'chat' or 'aimenu', id = chat.id, passage = chat.passage, only = chat.only or nil,
+             msgs = msgs, page = chat.page, pages = chat.pages, web = web or nil }
+  end
+  -- restore(d): call once the article is open again; true when the AI screen is back
+  function M.restore(d)
+    if type(d) ~= 'table' or not M.on() then return false end
+    local a = E.article()
+    if not a or type(d.id) ~= 'string' or d.id:sub(1, #tostring(a.id)) ~= tostring(a.id) then return false end
+    local msgs = {}
+    for _, m in ipairs(type(d.msgs) == 'table' and d.msgs or {}) do
+      if type(m) == 'table' and (m.role == 'user' or m.role == 'assistant') and type(m.text) == 'string' then
+        msgs[#msgs + 1] = { role = m.role, label = type(m.label) == 'string' and m.label or nil, text = m.text }
+      end
+    end
+    chat = { id = d.id, passage = type(d.passage) == 'string' and d.passage or nil, only = d.only == true, msgs = msgs,
+             lines = {}, starts = { 1 }, page = 1, pages = 1, waiting = false }
+    web = d.web == true
+    A.buttons(true)
+    if d.screen == 'chat' and #msgs > 0 then
+      M.layout(false)
+      local p, n = math.floor(tonumber(d.page) or 1), math.floor(tonumber(d.pages) or 1)
+      if n ~= chat.pages then p = math.floor((p - 1) / math.max(1, n) * chat.pages + 0.5) + 1 end   -- another size
+      chat.page = math.max(1, math.min(chat.pages, p))
+      E.set_screen('chat')
+    else
+      E.set_screen('aimenu')
+    end
+    return true
+  end
   -- the screen turned: the conversation laid out again
   function M.relayout() if #chat.lines > 0 then M.layout(false) end end
 

@@ -30,6 +30,8 @@ history, the results of your last searches, pages saved to read without Wi-Fi, a
   on Home's bar; a long press on a row deletes it (History also bookmarks).
 - Text size (the three system sizes or any size in the reader's .ttf font), portrait or landscape.
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the page on the same page number, Back through the pages before it and the results. Away more than an hour, it starts as before.
+
 ## Search engines
 
 Settings → **Search engine**: tap an engine to use it, then its own key and options. Each keeps its

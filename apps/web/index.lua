@@ -2539,12 +2539,13 @@ pump = function()
       if not okh then status = 'Error: ' .. tostring(e) end
     end
   end
+  if queue.waiting then return end
   if inflight or #queue == 0 then return end
   local job = table.remove(queue, 1)
   inflight, job.since = job, kit.now_ms()
   keep_wifi()
   local ok, err = pcall(function()
-    job.handle = ctx.net:request({ url = job.url, method = job.method or 'GET', headers = job.headers, body = job.body, timeout_ms = job.timeout }, function(c, resp)
+    job.handle, job.why = ctx.net:request({ url = job.url, method = job.method or 'GET', headers = job.headers, body = job.body, timeout_ms = job.timeout }, function(c, resp)
       if inflight ~= job then return end
       inflight = nil
       if not job.dropped then
@@ -2555,11 +2556,35 @@ pump = function()
       kit.refresh()
     end)
   end)
+  if ok and not job.handle then
+    if queue.refused(job) then return end
+    ok, err = false, job.why or 'no request'
+  end
   if not ok then
     inflight = nil
     pcall(job.on_done, nil, 'could not ask: ' .. tostring(err))
     pump()
   end
+end
+
+-- One request at a time, and a cancelled one holds the host's slot for a second or two (contract
+-- section 14): a request started then is "busy". It waits first in the queue and is asked again
+-- every 600 ms, up to 15 times; false: it fails as any other refusal.
+queue.refused = function(job)
+  if job.why ~= 'busy' or (job.tries or 0) >= 15 then return false end
+  local okt, t = pcall(function()
+    return ctx:after(600, function()
+      queue.waiting = nil
+      pump()
+      kit.refresh()
+    end)
+  end)
+  if not (okt and t) then return false end
+  job.tries = (job.tries or 0) + 1
+  inflight = nil
+  table.insert(queue, 1, job)
+  queue.waiting = true
+  return true
 end
 
 local function get(url, label, on_done, headers, timeout, raw)
@@ -2579,7 +2604,7 @@ local function send(opts, label, on_done, timeout)
 end
 local function drop_all()
   for _k, j in ipairs(queue) do j.dropped = true end
-  queue = {}
+  queue = { refused = queue.refused, waiting = queue.waiting }   -- a busy host still waits
   if inflight then inflight.dropped = true end
 end
 local function busy_label() return inflight and not inflight.dropped and inflight.label or nil end
@@ -4433,6 +4458,178 @@ do
     return base.page(delta)
   end
   P.on_load = function() AI.import() end
+
+  -- Coming back where it was left: the lock screen, the Home key or power-off end the session, and
+  -- the host opens the app again as a new one (contract section 15, "Power key"). on_leave keeps a
+  -- snapshot in resume.txt: the screen, the results with their position, the list they or the
+  -- page came from, and the page with the text its layout is built from, its page and the pages
+  -- Back walks through (the oldest go first when it would be too big). on_load puts it back
+  -- without asking the network (a page left while it was still coming is asked again). Screens
+  -- over those (Settings, the engine page, Text size, the AI, a preview or a link's box) come back
+  -- as the one below them. Left more than an hour ago: Home, as before. Without a valid clock on
+  -- either side the time away is unknown, and it comes back.
+  P.RESUME, P.RESUME_SEC, P.RESUME_MAX = 'resume.txt', 3600, 160000
+  function P.epoch()
+    local ok, t = pcall(function() return ctx.clock:now() end)
+    if ok and type(t) == 'table' and t.valid ~= false then return tonumber(t.epoch_sec) end
+    return nil
+  end
+  -- the screen it comes back on: home | results | list | page
+  function P.base_screen()
+    local s = screen
+    if s == 'engine' then s = eng_from end
+    if s == 'aiset' or s == 'aiprov' or s == 'aibtns' then s = 'home'
+    elseif AI_SCREENS[s] then s = 'page' end
+    if (s == 'results' and RS) or (s == 'list' and LS) or (s == 'page' and PG) then return s end
+    return 'home'
+  end
+  -- a page as kept: what its layout is built from (the layout is made again)
+  function P.page_data(pg)
+    local imgs = {}
+    for _n, im in pairs(pg.images or {}) do imgs[#imgs + 1] = { n = im.n, w = im.w, h = im.h, src = im.src } end
+    return { url = pg.row.url, title = pg.row.title, from = pg.from, root = pg.root, page = pg.page or 1,
+             pages = pg.pages and #pg.pages or nil, links_only = pg.links_only or nil, article = pg.article, err = pg.article_err,
+             images = imgs, links = pg.links, linklist = pg.linklist, saved = pg.saved or nil, offline = pg.offline or nil }
+  end
+  function P.page_size(pg)
+    local n = #(pg.article or '') + 300
+    for _k, l in ipairs(pg.links or {}) do
+      if type(l) == 'table' then n = n + 24 + #tostring(l.u or '') + (type(l.t) == 'string' and #l.t or 0) end
+    end
+    for _k, l in ipairs(pg.linklist or {}) do n = n + 24 + #l.u + #l.t end
+    return n
+  end
+  function P.snapshot()
+    local s = P.base_screen()
+    local d = { v = 1, t = P.epoch(), screen = s }
+    local root = s == 'page' and (PG.root or PG.from) or nil
+    local with_rs = RS ~= nil and (s == 'results' or root == 'results')
+    if with_rs then
+      d.rs = { query = RS.query, engine = RS.engine, day = RS.day, page = RS.page or 0, has_more = RS.has_more and true or false,
+               items = RS.items or {}, top = RS.top or 1, file = RS.file, from = RS.from }
+    end
+    if LS and (s == 'list' or root == 'list' or (with_rs and RS.from == 'list')) then d.ls = { kind = LS.kind, top = LS.top } end
+    if s == 'page' then
+      d.pg, d.stack = P.page_data(PG), {}
+      local size = P.page_size(PG)
+      for i = #LX.stack, 1, -1 do                    -- the newest first, while they fit
+        size = size + P.page_size(LX.stack[i])
+        if size > P.RESUME_MAX then break end
+        table.insert(d.stack, 1, P.page_data(LX.stack[i]))
+      end
+    end
+    if s == 'page' then d.ai = P.ai_snap() end
+    local function enc() local ok, j = pcall(function() return ctx.json:encode(d) end); return ok and type(j) == 'string' and j or nil end
+    local j = enc()
+    while not j and d.stack and #d.stack > 0 do table.remove(d.stack, 1); j = enc() end
+    if not j and d.ai then d.ai = nil; j = enc() end                                   -- then without the AI conversation
+    if not j and d.rs and d.rs.file then d.rs.items = nil; j = enc() end                  -- the kept list file has them
+    if not j and d.pg then d.pg.article, d.pg.links, d.pg.linklist, d.pg.images = nil, nil, nil, {}; j = enc() end   -- asked again
+    if j then kit.write(P.RESUME, j) else remove_file(P.RESUME) end
+  end
+  -- the AI screen it was left on, with its conversation: a question still waiting for its answer is
+  -- left out (ask it again), one being typed comes back as the screen it was typed from
+  function P.ai_snap()
+    if screen ~= 'chat' and screen ~= 'aimenu' and screen ~= 'aiask' then return nil end
+    local back = screen == 'aiask' and (AI.asking and AI.asking.back or 'aimenu') or screen
+    local msgs = {}
+    for i, m in ipairs(chat.msgs) do msgs[i] = { role = m.role, label = m.label, text = m.text } end
+    if chat.waiting and #msgs > 0 and msgs[#msgs].role == 'user' then msgs[#msgs] = nil end
+    return { screen = back == 'chat' and 'chat' or 'aimenu', id = chat.id, passage = chat.passage, only = chat.only or nil,
+             msgs = msgs, page = chat.page, pages = #chat.pages, web = chat.web or nil }
+  end
+  -- put it back over the page just restored (the same page only)
+  function P.ai_back(a)
+    if type(a) ~= 'table' or not AI.on() or not PG or screen ~= 'page' then return end
+    local u = PG.row.url
+    if type(a.id) ~= 'string' or a.id:sub(1, #u) ~= u then return end
+    local msgs = {}
+    for _k, m in ipairs(type(a.msgs) == 'table' and a.msgs or {}) do
+      if type(m) == 'table' and (m.role == 'user' or m.role == 'assistant') and type(m.text) == 'string' then
+        msgs[#msgs + 1] = { role = m.role, label = type(m.label) == 'string' and m.label or nil, text = m.text }
+      end
+    end
+    chat = { id = a.id, passage = type(a.passage) == 'string' and a.passage or nil, only = a.only == true, msgs = msgs,
+             lines = {}, pages = { 1 }, page = 1, web = a.web == true or nil }
+    AI.from = 'page'
+    A.buttons(true)
+    if a.screen == 'chat' and #msgs > 0 then
+      AI.layout(false)
+      local p, n, now = math.floor(tonumber(a.page) or 1), math.floor(tonumber(a.pages) or 1), #chat.pages
+      if n ~= now then p = math.floor((p - 1) / math.max(1, n) * now + 0.5) + 1 end   -- laid out at another size
+      chat.page = math.max(1, math.min(now, p))
+      screen = 'chat'
+    else
+      screen = 'aimenu'
+    end
+  end
+  -- where Back goes from a restored page: what was restored, else Home
+  function P.place(v)
+    if (v == 'results' and RS) or (v == 'list' and LS) or v == 'page' then return v end
+    return 'home'
+  end
+  function P.page_from(e)
+    if type(e) ~= 'table' or type(e.url) ~= 'string' then return nil end
+    local pg = { row = { url = e.url, title = (type(e.title) == 'string' and e.title ~= '') and e.title or e.url },
+                 from = P.place(e.from), root = e.root ~= nil and P.place(e.root) or nil, page = math.max(1, math.floor(tonumber(e.page) or 1)),
+                 links_only = e.links_only == true or nil, article = type(e.article) == 'string' and e.article or nil,
+                 article_err = type(e.err) == 'string' and e.err or nil, images = {}, linklist = P.link_list(e.linklist),
+                 links = (type(e.links) == 'table' and #e.links > 0) and e.links or nil, saved = e.saved == true or nil,
+                 offline = e.offline == true or nil, was = tonumber(e.pages) }
+    for _k, im in ipairs(type(e.images) == 'table' and e.images or {}) do
+      local n, w, h = type(im) == 'table' and tonumber(im.n), type(im) == 'table' and tonumber(im.w), type(im) == 'table' and tonumber(im.h)
+      if n and w and h and type(im.src) == 'string' then pg.images[n] = { n = n, w = w, h = h, src = im.src } end
+    end
+    return pg
+  end
+  function P.result_item(it)
+    if type(it) ~= 'table' or type(it.url) ~= 'string' then return nil end
+    local function s(v) return type(v) == 'string' and v or '' end
+    return { title = s(it.title) ~= '' and it.title or it.url, url = it.url, site = s(it.site), snippet = s(it.snippet), detail = s(it.detail), date = s(it.date) }
+  end
+  function P.restore(d)
+    pcall(function() ctx.budget:extend() end)
+    sync_screen()
+    if type(d.ls) == 'table' and FILES[d.ls.kind] then
+      LS = { kind = d.ls.kind, items = read_list(d.ls.kind), top = 1 }
+      LS.top = math.max(1, math.min(math.floor(tonumber(d.ls.top) or 1), #LS.items))
+    end
+    local r = d.rs
+    if type(r) == 'table' and type(r.query) == 'string' then
+      local items, src = {}, r.items
+      if type(src) ~= 'table' and type(r.file) == 'string' then src = (St.parse_result(kit.read(r.file)) or {}).items end
+      for _k, it in ipairs(type(src) == 'table' and src or {}) do items[#items + 1] = P.result_item(it) end
+      RS = { query = r.query, engine = tostring(r.engine or ''), day = type(r.day) == 'string' and r.day or '', page = tonumber(r.page) or 0,
+             has_more = r.has_more == true, items = items, top = math.floor(tonumber(r.top) or 1),
+             file = type(r.file) == 'string' and r.file or nil, from = (r.from == 'list' and LS) and 'list' or 'home' }
+      if RS.top < 1 or RS.top > #items then RS.top = 1 end
+    end
+    local pg = d.screen == 'page' and P.page_from(d.pg) or nil
+    if pg then
+      LX.stack = {}
+      for _k, e in ipairs(type(d.stack) == 'table' and d.stack or {}) do LX.stack[#LX.stack + 1] = P.page_from(e) end
+      PG, screen = pg, 'page'
+      if not (pg.article or pg.article_err) then read_page(pg); return end   -- left while it was coming
+      build_page()
+      local n = #PG.pages
+      if pg.was and pg.was ~= n then PG.page = math.floor((PG.page - 1) / math.max(1, pg.was) * n + 0.5) + 1 end   -- laid out at another size
+      PG.page = math.max(1, math.min(n, PG.page))
+      load_pics()
+      P.ai_back(d.ai)
+    elseif d.screen == 'results' and RS then screen = 'results'
+    elseif d.screen == 'list' and LS then screen = 'list' end
+  end
+  function P.resume()
+    local ok, d = pcall(function() return ctx.json:decode(kit.read(P.RESUME) or '') end)
+    if not ok or type(d) ~= 'table' or d.v ~= 1 or type(d.screen) ~= 'string' then return end
+    local now, t = P.epoch(), tonumber(d.t)
+    if now and t and (now - t > P.RESUME_SEC or now < t) then return end
+    local okr, e = pcall(P.restore, d)
+    if not okr then                                  -- anything wrong: Home, as a new start
+      screen, RS, LS, PG, LX.stack = 'home', nil, nil, nil, {}
+      error(e)
+    end
+  end
   if rawget(_G, '__TEST') then P.test = { AI_content = function() return AI.content() end, LS = function() return LS end, chat = function() return chat end } end
 end
 
@@ -4445,11 +4642,14 @@ function on_load(c)
     if cfg.screen == 'landscape' then apply_orientation() end
     screen = 'home'
   end)
-  if not ok then ERR = tostring(e) end
+  if not ok then ERR = tostring(e); return end
+  local okr, er = pcall(P.resume)                    -- where it was left, if it was left lately
+  if not okr then screen = 'home'; ERR = tostring(er) end
 end
 function on_leave()
   drop_all()
   if P.on_leave then P.on_leave() end
+  pcall(P.snapshot)
   if qr and qr.img then pcall(function() qr.img:release() end) end
   pcall(function() ctx.net:keep_wifi(1) end)
 end

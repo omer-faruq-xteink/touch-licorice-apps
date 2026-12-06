@@ -61,6 +61,8 @@ needed) and works out these two values. The article text needs the Worker's `/ap
 `npx wrangler deploy`) and one of its full-text services (Instaparser, Diffbot or Instapaper);
 without it the app says why and shows the QR code.
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the story or its comments on their page, Back to the list at the same place. Away more than an hour, it starts as before.
+
 ## Highlights
 
 Mark passages while reading; they stay with a story or a comment and are collected on the card.

@@ -5,12 +5,23 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 ## Changed
 
 - **Delve 1.1.0: heroes that grow.** Each run starts with a background: the Soldier (Shove), the Thief (Backstab) or the Apprentice (Spark), each with its own start and a special move on a fifth button. Every level gained offers three perks to pick one from (15 in all). 14 achievements, each with a dry note and a bronze, silver or gold box to open now or later from the Bag; the title counts them, Menu lists them. A narrator comments on each new depth. Today's dungeon stays the same for everyone whatever you pick; old saves still load.
+- **RSS 1.9.0, Hacker News 1.8.0, Instapaper 1.7.0, wallabag 1.8.0, Readwise 1.7.0, Wikipedia 1.2.0, xkcd 1.2.0 and Web Browser 1.1.0: back where you left off.** After the reader sleeps, the Home key or a power-off, the app opens again where you were: the article (or story, comments, comic or page) on its page, or the AI answer you were reading, and Back goes to its list at the same place, then on as before. Nothing is downloaded again for that. Away more than an hour, it starts as before.
+- **xkcd 1.2.0: zoom right after a comic opens.** Zoom no longer says it needs Wi-Fi while the latest comic's copy for the sleep screen is still downloading: it waits for it.
+- **RSS 1.9.0, Hacker News 1.8.0, Instapaper 1.7.0, wallabag 1.8.0, Readwise 1.7.0, Wikipedia 1.2.0 and Web Browser 1.1.0: no long wait after a request is given up.** Right after a request is cancelled (a timeout, Reload) the reader keeps the network busy for a moment, and the next request waited up to 30 seconds and then failed with "no answer". It is now asked again a moment later.
 
 ## Files
 
 | file | content |
 |---|---|
 | `delve.xtapp` | Delve 1.1.0 |
+| `rss.xtapp` | RSS 1.9.0 |
+| `hackernews.xtapp` | Hacker News 1.8.0 |
+| `instapaper.xtapp` | Instapaper 1.7.0 |
+| `wallabag.xtapp` | wallabag 1.8.0 |
+| `readwise.xtapp` | Readwise 1.7.0 |
+| `wikipedia.xtapp` | Wikipedia 1.2.0 |
+| `xkcd.xtapp` | xkcd 1.2.0 |
+| `web.xtapp` | Web Browser 1.1.0 |
 | all other packages | unchanged since v0.29.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.

@@ -129,6 +129,14 @@ def run(ns, menu_label, app):
     assert longest in sysm and 'Title: ' in sysm, (longest, sysm[:400])
     t = texts()
     assert '» Summarize' in t and 'Gist' in t and '• one' in t and 'More' in t and 'Ask' not in t, t
+    # asleep on the answer (the session ends, a new one opens): the answer comes back, no request;
+    # Back still goes to the article
+    n0 = len(sent)
+    L.execute('on_leave()')
+    g = restart(str(L.globals().store['config.txt']))
+    t = texts()
+    assert '» Summarize' in t and 'Gist' in t and len(sent) == n0, (t, sent[n0:])
+    L.globals().store['resume.txt'] = None              # the later checks start the app afresh
     key('back')
     t = texts()
     assert 'AI' in t and longest in t, t

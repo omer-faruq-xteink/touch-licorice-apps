@@ -17,6 +17,8 @@ Read Wikipedia on the reader over Wi-Fi.
 - **Read before**: the last 30 articles are kept on the reader and open without Wi-Fi.
 - Wi-Fi is kept up while the app is in use (as in the RSS app) and let go when you leave it.
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the article on its page, Back to the results or the articles read before. Away more than an hour, it starts as before.
+
 ## Highlights
 
 Mark passages while reading, online, in an article read before or from a pack.

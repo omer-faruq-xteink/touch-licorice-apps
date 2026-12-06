@@ -9,6 +9,7 @@ local kit = (function()
 --   kit.font(name), kit.width(f, s), kit.line_h(name)
 --   kit.short(s, n), kit.drop_last(s), kit.wrap(s, fname, maxw)
 --   kit.read(name), kit.write(name, s), kit.kv(s)   ctx.storage helpers ("key=value" lines)
+--   kit.files_dir(fallback), kit.storage_dir(fallback)   the real folder names (store copies: u-xxxxxxxx)
 --   kit.now_ms(), kit.refresh()
 --   kit.moved()                       count a move (a hook for a periodic full refresh; see below)
 --   kit.key_accepted(ev)              side buttons send several events per press: keep one
@@ -22,14 +23,24 @@ local kit = (function()
 local kit = {}
 kit.W, kit.H = 480, 800
 
-function kit.font(name) return ctx.fonts and ctx.fonts[name] end
+-- a font by name ('small' / 'medium' / 'large'), or a number: that many pixels (ctx.fonts:size,
+-- API 2.3: the reader's .ttf font, or the nearest system font when there is none)
+function kit.font(name)
+  local F = ctx.fonts
+  if not F then return nil end
+  if type(name) == 'number' then
+    local ok, f = pcall(function() return F:size(name) end)
+    return ok and f or F.medium
+  end
+  return F[name]
+end
 function kit.width(f, s)
   local ok, w = pcall(function() return f:measure(s) end)
   return (ok and type(w) == 'number') and w or #s * 11
 end
 function kit.line_h(name)
   local ok, h = pcall(function() return kit.font(name).line_height end)
-  return (ok and tonumber(h)) or (name == 'large' and 30 or name == 'small' and 20 or 24)
+  return (ok and tonumber(h)) or (type(name) == 'number' and name * 5 // 4) or (name == 'large' and 30 or name == 'small' and 20 or 24)
 end
 
 -- drop the last character (a whole UTF-8 sequence)
@@ -60,6 +71,19 @@ function kit.read(name)
   return (ok and type(s) == 'string') and s or nil
 end
 function kit.write(name, s) pcall(function() ctx.storage:write(name, s) end) end
+-- the folders to name to the user, as seen on the card: a copy from the Xteink store has a
+-- store-issued app_id (u-xxxxxxxx), so never write "AppFiles/<name>" by hand.
+-- files_dir: the user's folder (ctx.files, API 2.9: "/AppFiles/<app_id>"), without the leading /;
+-- storage_dir: ctx.storage's files (XTApps/<app_id>/files). fallback when the host gives no path.
+function kit.files_dir(fallback)
+  local ok, p = pcall(function() return ctx.files and ctx.files.path end)
+  if ok and type(p) == 'string' and p ~= '' then return (p:gsub('^/', '')) end
+  return fallback
+end
+function kit.storage_dir(fallback)
+  local id = (kit.files_dir('') or ''):match('^AppFiles/([^/]+)$')
+  return id and ('XTApps/' .. id .. '/files') or fallback
+end
 function kit.kv(s)
   local t = {}
   for k, v in (s or ''):gmatch('([%w_]+)=([^\n]*)') do t[k] = (v:gsub('%s+$', '')) end
@@ -298,6 +322,7 @@ local latest = nil              -- the latest number, once known
 local loading, status, ERR = nil, nil, nil
 local offline = false           -- the last fetch failed for want of a network, with nothing to show
 local job = nil                 -- the request out
+local retry = nil               -- the timer that asks again while the host is busy (get)
 local qr = nil                  -- { url, img } the QR code drawn
 local zoom = nil                -- the comic at full size: { img, sx, sy, vw, vh } (the part shown)
 local down = nil                -- where the finger went down (a move over 20 px is a drag)
@@ -386,8 +411,11 @@ end
 local function turn(landscape)
   local want = landscape and 'landscape' or 'portrait'
   if (W > H) ~= landscape then
-    pcall(function() ctx.screen:set_orientation(want) end)
-    sync_screen()
+    -- the turn takes effect after this callback (contract section 3): ctx.screen keeps the old
+    -- size until then, so the comic decoded now (on_load coming back, a saved comic) is laid out
+    -- for the new shape here; the next callback's sync_screen reads the same size from the host
+    local ok, r = pcall(function() return ctx.screen:set_orientation(want) end)
+    if ok and r then W, H = H, W; kit.W, kit.H = W, H end
   end
 end
 local function btn_y() return H - BTN_H - 8 end
@@ -414,7 +442,8 @@ end
 
 local function drop()
   if job then pcall(function() job:cancel() end) end
-  job, loading = nil, nil
+  if retry then pcall(function() retry:cancel() end) end
+  job, loading, retry = nil, nil, nil
 end
 -- res as one of: ok (2xx), 'net' (no network or no answer), or an error text
 local function failed(res)
@@ -424,13 +453,16 @@ local function failed(res)
   if code >= 400 then return 'HTTP ' .. code end
   return nil
 end
-local function get(url, save, label, fn, headers)
+-- One request at a time, and a cancelled one holds the host's slot for a second or two
+-- (contract section 14): a request started then is "busy". It is asked again every 600 ms for
+-- up to about 9 s (zoom right after the sleep screen's copy was asked said "needs Wi-Fi").
+local function get(url, save, label, fn, headers, tries)
   drop()
   loading = label
   local req = { url = url, method = 'GET', timeout_ms = 30000, headers = { ['User-Agent'] = UA } }
   for k, v in pairs(headers or {}) do req.headers[k] = v end
   if save then req.save = { to = 'storage', name = save } end
-  local ok, j = pcall(function()
+  local ok, j, why = pcall(function()
     return ctx.net:request(req, function(c, res)
       job, loading = nil, nil
       local okc, e = pcall(fn, res)
@@ -439,6 +471,16 @@ local function get(url, save, label, fn, headers)
     end)
   end)
   if ok and j then job = j; return end
+  if ok and why == 'busy' and (tries or 0) < 15 then
+    local okt, t = pcall(function()
+      return ctx:after(600, function()
+        retry = nil
+        get(url, save, label, fn, headers, (tries or 0) + 1)
+        kit.refresh()
+      end)
+    end)
+    if okt and t then retry = t; return end
+  end
   loading = nil
   local okc, e = pcall(fn, nil)
   if not okc then ERR = tostring(e) end
@@ -983,16 +1025,95 @@ function on_input(c, ev)
   return handled
 end
 
+------------------------------------------------------------------ coming back where it was left
+
+-- The lock screen, the Home key or power-off end the session, and the host opens the app again
+-- as a new one (contract section 15, "Power key"). on_leave keeps a snapshot in resume.txt: the
+-- comic shown, the latest number, the screen (the Alt page, the favourites and their page) and the
+-- zoomed part. on_load puts the comic back from its saved picture (cache.txt, c_<n>.png) without
+-- the network; a picture no longer saved is fetched again. The zoomed part comes back from
+-- zoom.png. Settings and boxes come back as the comic beneath. Left more than an hour ago: the
+-- latest comic, as before. Without a valid clock on either side the time away is unknown, and it
+-- comes back.
+local RES = { FILE = 'resume.txt', SEC = 3600 }
+function RES.epoch()
+  local ok, t = pcall(function() return ctx.clock:now() end)
+  if ok and type(t) == 'table' and t.valid ~= false then return tonumber(t.epoch_sec) end
+  return nil
+end
+function RES.snapshot()
+  if not (cur and cur.c) then pcall(function() ctx.storage:remove(RES.FILE) end); return end
+  local s = (screen == 'alt' or screen == 'favs') and screen or 'comic'
+  local d = { v = 1, t = RES.epoch(), screen = s, num = cur.c.num, c = cur.c, latest = latest, fav_page = fav_page }
+  if zoom and s == 'comic' then d.zoom = { sx = zoom.sx, sy = zoom.sy, fw = zoom.fw, fh = zoom.fh } end
+  local function enc() local ok, j = pcall(function() return ctx.json:encode(d) end); return ok and type(j) == 'string' and j or nil end
+  local j = enc()
+  if not j then d.c = nil; j = enc() end                -- too big: the comic only from cache.txt
+  if j then kit.write(RES.FILE, j) else pcall(function() ctx.storage:remove(RES.FILE) end) end
+end
+-- the zoomed part again, from zoom.png when it is still the one zoomed (the same size)
+function RES.zoom(z)
+  local b = kit.read('zoom.png')
+  if not b then return end
+  pcall(function() ctx.budget:extend() end)
+  local ok, im = pcall(function() return ctx.image:decode(b, { max_w = X.MAX_SIDE, max_h = X.MAX_SIDE }) end)
+  if not ok or not im then return end
+  local fw, fh = tonumber(im.width), tonumber(im.height)
+  if fw ~= math.floor(tonumber(z.fw) or -1) or fh ~= math.floor(tonumber(z.fh) or -1) then pcall(function() im:release() end); return end
+  local _zx, _zy, zw, zh = zoom_area()
+  local vw, vh = math.min(zw, fw), math.min(zh, fh)
+  zoom = { img = im, fw = fw, fh = fh, vw = vw, vh = vh }
+  zoom.sx, zoom.sy = clamp(tonumber(z.sx) or 0, fw - vw), clamp(tonumber(z.sy) or 0, fh - vh)
+end
+-- true when it came back (or its picture is on the way); false: the start as before
+function RES.resume()
+  local raw = kit.read(RES.FILE)
+  if not raw then return false end
+  local ok, d = pcall(function() return ctx.json:decode(raw) end)
+  if not ok or type(d) ~= 'table' or d.v ~= 1 then return false end
+  local num = tonumber(d.num)
+  if not num or num < 1 or num ~= math.floor(num) then return false end
+  num = math.floor(num)
+  local now, t = RES.epoch(), tonumber(d.t)
+  if now and t and (now - t > RES.SEC or now < t) then return false end
+  pcall(function() ctx.budget:extend() end)
+  latest = tonumber(d.latest)
+  local e, c = cache_get(num), nil
+  if e then c = e.c
+  elseif type(d.c) == 'table' then
+    c = { num = num, title = tostring(d.c.title or ''), alt = tostring(d.c.alt or ''), img = tostring(d.c.img or ''),
+          date = tostring(d.c.date or ''), interactive = d.c.interactive == true }
+  end
+  if not c then return false end
+  if e then display(e.c, e.kind, e.sw, e.sh) end
+  local gone = e and e.kind ~= 'none' and cur and not cur.img and cur.err ~= NO_DECODE
+  if not e or gone then                                 -- not saved, or its picture is gone: fetched again
+    if c.interactive then display(c, 'none')
+    else release(); cur = nil; fetch_picture(c); return true end
+  end
+  if d.screen == 'alt' or d.screen == 'favs' then screen = d.screen end
+  fav_page = math.max(1, math.floor(tonumber(d.fav_page) or 1))
+  if screen == 'comic' and type(d.zoom) == 'table' and cur and cur.img then RES.zoom(d.zoom) end
+  return true
+end
+
 function on_load(c)
   local ok, e = pcall(function()
     sync_screen()
     load_cfg()
-    show(nil)
+    local okr, r = pcall(RES.resume)
+    if not okr or not r then
+      if not okr then ERR = tostring(r) end
+      drop(); release()
+      cur, zoom, latest, screen, fav_page, status = nil, nil, nil, 'comic', 1, nil
+      show(nil)
+    end
   end)
   if not ok then ERR = tostring(e) end
 end
 function on_resume() kit.refresh() end
 function on_leave()
+  pcall(RES.snapshot)
   drop()
   release()
   if qr and qr.img then pcall(function() qr.img:release() end) end

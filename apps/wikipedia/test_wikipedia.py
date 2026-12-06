@@ -112,7 +112,7 @@ g.tap(40, 400); assert int(A().art().page) == 2           # the left third: back
 # highlights (tools/gamekit/highlights.lua): long press, drag, lift; the clipping; the underline;
 # a note from the box (no Ask AI: the app has none); Back closes the box, not the article
 man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
-assert man['api'] == '2.33' and 'folders' in man['permissions'] and man['version'] == '1.1.0', man
+assert man['api'] == '2.33' and 'folders' in man['permissions'] and man['version'] == '1.2.0', man
 L.execute(r"""
 hpublic = {}
 ctx.files = ctx.files or {}

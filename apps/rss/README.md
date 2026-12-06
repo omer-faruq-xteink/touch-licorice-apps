@@ -15,6 +15,8 @@ Reads RSS and Atom feeds on the device, as text, in one of two ways (or both sid
 OpenRouter, Groq, Mistral, DeepSeek, Ollama or any OpenAI-compatible server, with your own key). It is **off by default**, and while it is off nothing of it
 shows anywhere: the app works exactly as without it. See [AI questions (optional)](#ai-questions-optional).
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the article on its page, Back to its list at the same place, then the feeds. Away more than an hour, it starts as before.
+
 ## Setup
 
 Feeds on the reader: install `rss.xtapp`, open it, tap **Add feed** (see below).

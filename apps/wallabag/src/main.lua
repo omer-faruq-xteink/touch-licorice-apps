@@ -62,6 +62,7 @@ local function net_finish(job, resp, err)
 end
 
 net_pump = function()
+  if net_queue.waiting then return end
   if net_active or #net_queue == 0 then return end
   local job = table.remove(net_queue, 1)
   if net_queue.hold and net_queue.hold(job) then     -- the offline articles: it waits, Wi-Fi stays off
@@ -72,10 +73,36 @@ net_pump = function()
   net_active = job
   job.since = now_ms()
   loading = job.label
+  local why
   local ok, err = pcall(function()
-    job.handle = ctx.net:request(job.opts, function(c, resp) net_finish(job, resp, nil) end)
+    local h, w = ctx.net:request(job.opts, function(c, resp) net_finish(job, resp, nil) end)
+    job.handle, why = h, w
   end)
-  if not ok then net_finish(job, nil, tostring(err):sub(1, 60)) end
+  if not ok then net_finish(job, nil, tostring(err):sub(1, 60)); return end
+  if not job.handle then net_queue.refused(job, why) end
+end
+
+-- One request at a time, and a cancelled one holds the host's slot for a second or two (contract
+-- section 14): a request started then is "busy". It waits first in the queue and is asked again
+-- every 600 ms, up to 15 times; any other refusal fails at once.
+net_queue.refused = function(job, why)
+  net_active = nil
+  if why == 'busy' and (job.tries or 0) < 15 then
+    local okt, t = pcall(function()
+      return ctx:after(600, function()
+        net_queue.waiting = nil
+        net_pump()
+        pcall(function() ctx:invalidate() end)
+      end)
+    end)
+    if okt and t then
+      job.tries = (job.tries or 0) + 1
+      table.insert(net_queue, 1, job)
+      net_queue.waiting = true
+      return
+    end
+  end
+  net_finish(job, nil, tostring(why or 'could not ask'))
 end
 
 -- drop the request in flight: cancel it in the host and report it as failed
@@ -2200,6 +2227,100 @@ function OFF.from_settings()
   if OFF.awake then warm_up('signing in') else OFF.wake() end
 end
 
+-- Coming back where it was left: the lock screen, the Home key or power-off end the session, and
+-- the host opens the app again as a new one (contract section 15, "Power key"). on_leave keeps a
+-- snapshot in resume.txt: the screen, the list with its rows and position, the tags, and the
+-- article with its text and page. on_load puts it back without asking the network. Screens over
+-- those (Settings, Text size) come back as the one below them; a preview comes
+-- back as its list on the preview's screen. Left more than an hour ago: it opens on the menu as
+-- before. Without a valid clock on either side the time away is unknown, and it comes back.
+OFF.RESUME, OFF.RESUME_SEC = 'resume.txt', 3600
+function OFF.epoch()
+  local ok, t = pcall(function() return ctx.clock:now() end)
+  if ok and type(t) == 'table' and t.valid ~= false then return tonumber(t.epoch_sec) end
+  return nil
+end
+function OFF.snapshot()
+  local s = screen
+  local ai = UI.snapshot(screen)                     -- the AI question screens, with the conversation
+  if s == 'settings' or s == 'textsize' or s == 'aiset' or s == 'aiprov' or s == 'aibtns' then s = 'menu'
+  elseif UI.handles(s) then s = 'article' end            -- the AI questions: the article, then UI.restore
+  if s ~= 'menu' and s ~= 'feeds' and s ~= 'list' and s ~= 'article' then s = 'menu' end
+  if s == 'article' and not (art.data and #art.lines > 0) then s = 'list' end   -- still loading: its list
+  local d = { v = 1, t = OFF.epoch(), screen = s, three = three_at_a_time or nil }
+  if s == 'list' or s == 'article' then
+    local top = list.top
+    if preview then top = window_of(index_of(preview.item) or top) end
+    d.list = { kind = list.kind, id = list.id, title = list.title, page = list.page, has_more = list.has_more,
+               cached = list.cached, top = top }
+    if list.kind ~= 'offline' then d.list.items = list.items end   -- the offline rows come from the card
+  end
+  if s == 'feeds' then d.feeds = { top = feeds.top, items = feeds.items } end
+  if s == 'article' then
+    d.art = { data = art.data, id = art.id, feed = art.feed, date = art.date, cached = art.cached,
+              page = art.page, pages = art.pages, start = art.start_page, item = art.item, at = art.item and index_of(art.item) or nil,
+              from = art.from_preview and true or nil }
+    d.ai = ai
+  end
+  local function enc() local ok, j = pcall(function() return ctx.json:encode(d) end); return ok and type(j) == 'string' and j or nil end
+  local j = enc()
+  if not j and d.list then d.list.items = nil; j = enc() end   -- too big: the list is asked again
+  if not j and d.ai then d.ai = nil; j = enc() end             -- then without the AI conversation
+  if j then cache_write(OFF.RESUME, j) else cache_remove(OFF.RESUME) end
+end
+
+function OFF.resume()
+  local raw = cache_read(OFF.RESUME)
+  if not raw or not configured() then return end
+  local okj, d = pcall(function() return ctx.json:decode(raw) end)
+  if not okj or type(d) ~= 'table' or d.v ~= 1 or type(d.screen) ~= 'string' then return end
+  local now, t = OFF.epoch(), tonumber(d.t)
+  if now and t and (now - t > OFF.RESUME_SEC or now < t) then return end
+  local function int(v, dflt) v = tonumber(v); return v and math.floor(v) or dflt end
+  local function rows(r)                               -- saved rows, or nil when damaged
+    if type(r) ~= 'table' then return nil end
+    for _, it in ipairs(r) do if type(it) ~= 'table' or it.id == nil then return nil end end
+    return r
+  end
+  pcall(function() ctx.budget:extend() end)
+  sync_screen()
+  local s, l, a = d.screen, d.list, d.art
+  if s == 'feeds' then
+    local f = type(d.feeds) == 'table' and rows(d.feeds.items)
+    if f and #f > 0 then feeds.items, feeds.top, feeds.err, screen = f, window_of(int(d.feeds.top, 1)), nil, 'feeds'
+    else fetch_feeds() end
+    return
+  end
+  if (s ~= 'list' and s ~= 'article') or type(l) ~= 'table' then return end
+  local items = rows(l.items)
+  if l.items ~= nil and not items then return end
+  if s == 'article' and (type(a) ~= 'table' or type(a.data) ~= 'table' or type(a.data.text or '') ~= 'string') then return end
+  three_at_a_time = d.three == true                    -- the page size the rows were asked with
+  open_list(type(l.kind) == 'string' and l.kind or 'unread', l.id and tostring(l.id) or nil, l.title)
+  list.page, list.has_more, list.cached = int(l.page, 1), l.has_more == true, l.cached == true
+  list.top = window_of(math.max(1, int(l.top, 1)))
+  if list.kind == 'offline' then OFF.show_offline()
+  elseif items and #items > 0 then list.items = items
+  else list.top = 1; fetch_list() end
+  if list.top > #list.items then list.top = window_of(math.max(1, #list.items)) end
+  if s ~= 'article' then return end
+  local item = list.items[int(a.at, 0)]
+  if not (item and tostring(item.id) == tostring(a.id)) then item = rows({ a.item }) and a.item or nil end
+  art.id, art.title, art.feed, art.date = tostring(a.id or ''), a.data.title or '', a.feed or '', a.date or ''
+  art.item, art.cached, art.from_preview = item, a.cached == true, a.from and item or nil
+  screen = 'article'
+  release_images()
+  layout_article(a.data)
+  local p, n = int(a.page, 1), int(a.pages, 1)
+  if n ~= art.pages then p = math.floor((p - 1) / math.max(1, n) * art.pages + 0.5) + 1 end   -- laid out at another size
+  art.page = math.max(1, math.min(art.pages, p))
+  -- the page it was opened on, so Back still keeps the position reached (kept already at on_leave
+  -- when it was left from the article itself)
+  art.start_page = (n == art.pages and tonumber(a.start)) and int(a.start) or art.page
+  load_page_images()
+  if type(d.ai) == 'table' then UI.restore(d.ai) end      -- the AI screen it was left on
+end
+
 function on_load(c)
   load_cfg()
   A.normalize(cfg)                 -- aion: a boolean
@@ -2209,11 +2330,14 @@ function on_load(c)
   load_positions()
   -- no Wi-Fi at start (OFF.wake): what waited goes once the network answers (net_queue.online)
   OFF.deferred = true
-  if not configured() then screen = 'settings' end
+  if not configured() then screen = 'settings'; return end
+  local ok, e = pcall(OFF.resume)
+  if not ok then screen, preview = 'menu', nil; ERR = tostring(e) end
 end
 
 function on_leave()
   pcall(keep_progress)
+  pcall(OFF.snapshot)
   -- release: a very short keep lets Wi-Fi go down soon after the app is left
   pcall(function() ctx.net:keep_wifi(1) end)
 end

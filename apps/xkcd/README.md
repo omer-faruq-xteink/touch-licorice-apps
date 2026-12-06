@@ -39,6 +39,8 @@ Private files (`XTApps/xkcd/files/` on the card): `cache.txt` and `c_<n>.png` (t
 `favourites.txt`, `settings.txt`, `lock.txt` and `lock.png` (the sleep screen's comic), `lock_next.txt` and `lock_next.png` (the next random one), `wakes.txt`
 (a log of the sleep screen's last 20 wakes).
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the comic you were on (with its Alt text, favourites page or zoom). Away more than an hour, it starts as before.
+
 ## Files
 
 `src/xk.lua` (addresses, a comic from its JSON, a PNG's size, fitting, saved lines, Random),

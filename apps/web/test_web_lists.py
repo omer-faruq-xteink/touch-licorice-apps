@@ -107,6 +107,21 @@ g.tap_label('Ask AI')
 check('the AI menu', screen() == 'aimenu', screen())
 c = L.eval("function() return __TEST.api.AI_content() end")()
 check('the AI gets the page as a web page, no marks', 'web page' in str(c.what) and 'Tea is a drink' in str(c.text) and '[[url' not in str(c.text), c and c.text)
+# asleep on the AI screens (the session ends, a new one opens): they come back with the conversation
+g.store['settings.txt'] = str(g.store['settings.txt'] or '') + '\naion=1\naiprov=deepseek\naikey=sk-test'   # AI on, as saved
+L.execute('on_leave()'); g.restart()
+check('asleep on the AI menu: the AI menu', screen() == 'aimenu', screen())
+g.key('back')
+L.execute("local c = __TEST.api.P.test.chat(); c.msgs = { { role = 'user', label = 'Summarize', text = 'Summarize it.' }, "
+          "{ role = 'assistant', text = 'Tea is about leaves.' } }")
+g.tap_label('Menu'); g.tap_label('Ask AI')
+check('the conversation open', screen() == 'chat' and 'Tea is about leaves.' in texts(), (screen(), texts()))
+L.execute('on_leave()'); g.restart()
+check('asleep on the answer: the answer', screen() == 'chat' and 'Tea is about leaves.' in texts() and '» Summarize' in texts(), (screen(), texts()))
+g.key('back')
+check('Back from the restored answer: the page', screen() == 'page', screen())
+g.store['resume.txt'] = None
+g.tap_label('Menu'); g.tap_label('Ask AI')
 g.key('back')
 check('Back from the AI: the page', screen() == 'page', screen())
 

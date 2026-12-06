@@ -9,6 +9,7 @@ local kit = (function()
 --   kit.font(name), kit.width(f, s), kit.line_h(name)
 --   kit.short(s, n), kit.drop_last(s), kit.wrap(s, fname, maxw)
 --   kit.read(name), kit.write(name, s), kit.kv(s)   ctx.storage helpers ("key=value" lines)
+--   kit.files_dir(fallback), kit.storage_dir(fallback)   the real folder names (store copies: u-xxxxxxxx)
 --   kit.now_ms(), kit.refresh()
 --   kit.moved()                       count a move (a hook for a periodic full refresh; see below)
 --   kit.key_accepted(ev)              side buttons send several events per press: keep one
@@ -70,6 +71,19 @@ function kit.read(name)
   return (ok and type(s) == 'string') and s or nil
 end
 function kit.write(name, s) pcall(function() ctx.storage:write(name, s) end) end
+-- the folders to name to the user, as seen on the card: a copy from the Xteink store has a
+-- store-issued app_id (u-xxxxxxxx), so never write "AppFiles/<name>" by hand.
+-- files_dir: the user's folder (ctx.files, API 2.9: "/AppFiles/<app_id>"), without the leading /;
+-- storage_dir: ctx.storage's files (XTApps/<app_id>/files). fallback when the host gives no path.
+function kit.files_dir(fallback)
+  local ok, p = pcall(function() return ctx.files and ctx.files.path end)
+  if ok and type(p) == 'string' and p ~= '' then return (p:gsub('^/', '')) end
+  return fallback
+end
+function kit.storage_dir(fallback)
+  local id = (kit.files_dir('') or ''):match('^AppFiles/([^/]+)$')
+  return id and ('XTApps/' .. id .. '/files') or fallback
+end
 function kit.kv(s)
   local t = {}
   for k, v in (s or ''):gmatch('([%w_]+)=([^\n]*)') do t[k] = (v:gsub('%s+$', '')) end
@@ -1647,9 +1661,10 @@ __mods['links'] = function()
 --   LK.prepare(text, links) -> shown, hl, at   at[byte of "[URL]" in shown] = link
 --   LK.word(at, off) -> link | nil
 --   LK.hash(s) -> 8 hex digits (a document key for a page opened from a link)
---   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh()
+--   local B = LK.new(E)   E: font(k), small, measure(k, s), line_h(k), dims(), qr(url), refresh(),
+--                         links (optional, true: a Links button too, Web)
 --   B.draw_line(gg, ln, x, y); B.hit(rows, x, y) -> link
---   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'close'|nil,
+--   B.open(link), B.close(), B.is_open(), B.qr_open(), B.draw(gg), B.tap(x, y) -> 'open'|'links'|'close'|nil,
 --   B.key(k) -> 'close'|nil, B.link() -> the open link
 local M = {}
 
@@ -1824,7 +1839,10 @@ function M.new(E)
     local tl = wrap(l.t or '', 'medium', pw - 32, 3)
     local al = wrap(l.u or '', 'small', pw - 32, 5)
     local th, ah = E.line_h('medium') or 24, E.line_h('small') or 20
-    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + 56 + 20
+    -- E.links (Web): Open | Links above QR code | Close; otherwise one row of three
+    local rows_ = E.links and { { { 'Open', 'open' }, { 'Links', 'links' } }, { { 'QR code', 'qr' }, { 'Close', 'close' } } }
+      or { { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } } }
+    local ph = 20 + #tl * (th + 4) + 8 + #al * (ah + 2) + 20 + #rows_ * 68 - 12 + 20
     local py = math.max(8, (H - ph) // 2)
     gg:rect(px, py, pw, ph, { fill = true, color = 0 })
     gg:rect(px, py, pw, ph)
@@ -1835,14 +1853,16 @@ function M.new(E)
     for _, t in ipairs(al) do gg:text(px + 16, y, t, { font = E.font('small') }); y = y + ah + 2 end
     y = y + 20
     hits = {}
-    local labels = { { 'Open', 'open' }, { 'QR code', 'qr' }, { 'Close', 'close' } }
-    local bw = (pw - 32 - 2 * 12) // 3
-    for i, b in ipairs(labels) do
-      local bx = px + 16 + (i - 1) * (bw + 12)
-      gg:rect(bx, y, bw, 56)
-      local lw = m('medium', b[1])
-      gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
-      hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+    for _, labels in ipairs(rows_) do
+      local bw = (pw - 32 - (#labels - 1) * 12) // #labels
+      for i, b in ipairs(labels) do
+        local bx = px + 16 + (i - 1) * (bw + 12)
+        gg:rect(bx, y, bw, 56)
+        local lw = m('medium', b[1])
+        gg:text(bx + math.max(4, (bw - lw) // 2), y + (56 - th) // 2, b[1], { font = E.font('medium') })
+        hits[#hits + 1] = { x = bx, y = y, w = bw, h = 56, act = b[2] }
+      end
+      y = y + 68
     end
   end
 
@@ -1853,7 +1873,7 @@ function M.new(E)
       if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then
         if h.act == 'qr' then box.qr = true; E.refresh(); return nil end
         if h.act == 'close' then B.close(); E.refresh(); return 'close' end
-        return 'open'
+        return h.act                                  -- 'open', or 'links' (E.links)
       end
     end
     return nil
@@ -2332,12 +2352,13 @@ pump = function()
   if inflight and kit.now_ms() and inflight.since and kit.now_ms() - inflight.since > inflight.timeout + 10000 then
     inflight = nil                                         -- never answered
   end
+  if queue.waiting then return end
   if inflight or #queue == 0 then return end
   local job = table.remove(queue, 1)
   inflight, job.since = job, kit.now_ms()
   keep_wifi()
   local ok, err = pcall(function()
-    ctx.net:request({ url = job.url, method = job.method or 'GET', headers = job.headers, body = job.body, timeout_ms = job.timeout }, function(c, resp)
+    job.handle, job.why = ctx.net:request({ url = job.url, method = job.method or 'GET', headers = job.headers, body = job.body, timeout_ms = job.timeout }, function(c, resp)
       if inflight ~= job then return end
       inflight = nil
       if not job.dropped then
@@ -2348,11 +2369,35 @@ pump = function()
       kit.refresh()
     end)
   end)
+  if ok and not job.handle then
+    if queue.refused(job) then return end
+    ok, err = false, job.why or 'no request'
+  end
   if not ok then
     inflight = nil
     pcall(job.on_done, nil, 'could not ask: ' .. tostring(err))
     pump()
   end
+end
+
+-- One request at a time, and a cancelled one holds the host's slot for a second or two (contract
+-- section 14): a request started then is "busy". It waits first in the queue and is asked again
+-- every 600 ms, up to 15 times; false: it fails as any other refusal.
+queue.refused = function(job)
+  if job.why ~= 'busy' or (job.tries or 0) >= 15 then return false end
+  local okt, t = pcall(function()
+    return ctx:after(600, function()
+      queue.waiting = nil
+      pump()
+      kit.refresh()
+    end)
+  end)
+  if not (okt and t) then return false end
+  job.tries = (job.tries or 0) + 1
+  inflight = nil
+  table.insert(queue, 1, job)
+  queue.waiting = true
+  return true
 end
 
 local function get(url, label, on_done, headers, timeout, raw)
@@ -2372,7 +2417,7 @@ local function post(opts, label, on_done)
 end
 local function drop_all()
   for _k, j in ipairs(queue) do j.dropped = true end
-  queue = {}
+  queue = { refused = queue.refused, waiting = queue.waiting }   -- a busy host still waits
   if inflight then inflight.dropped = true end
 end
 local function busy_label() return inflight and not inflight.dropped and inflight.label or nil end
@@ -2724,12 +2769,15 @@ local function build_story()
   load_pics()
 end
 
-local function open_story(row)
+-- keep (coming back, HLX.RS.resume): the story as it was kept; only what it lacks is asked
+local function open_story(row, keep)
   drop_all()
   screen, status = 'story', nil
-  S = { row = row, page = 1 }
+  S = keep or { row = row, page = 1 }
   build_story()
   local story = S
+  if keep and not keep.reading and (keep.item or row.page) then return end
+  if keep and (keep.item or row.page) then LX.read(story); return end
   get(N.item_url(row.id), 'Opening the story...', function(d, err, code, body)
     if S ~= story then return end
     if not d then status = 'Story failed: ' .. err; return end
@@ -2739,7 +2787,7 @@ local function open_story(row)
     if d.descendants then row.comments = tonumber(d.descendants) or row.comments end
     build_story()
   end)
-  LX.read(story)
+  if not keep or keep.reading then LX.read(story) end
 end
 
 -- the article of a story (or of a page opened from a link) as text through the Worker
@@ -4113,17 +4161,211 @@ function on_input(c, ev)
   return not left
 end
 
+------------------------------------------------------------------ coming back where it was left
+-- The lock screen, the Home key or power-off end the session, and the host opens the app again
+-- as a new one (contract section 15, "Power key"). on_leave keeps a snapshot in resume.txt: the
+-- list with its rows and position, the story with its article and page, the comment levels with
+-- the comments read. on_load puts it back without asking the network (only what had not come yet
+-- is asked again). Screens over those come back as the one below them: Settings and its pages as
+-- the list, the AI questions with their conversation (HLX.RS.ai_snap); a page opened from a link comes
+-- back without the pages Back went through. Left more than an hour ago: a new start, as before.
+-- Without a valid clock on either side the time away is unknown, and it comes back.
+-- (Fields of HLX: the main chunk has no room for more locals.)
+HLX.RS = { FILE = 'resume.txt', SEC = 3600 }
+function HLX.RS.epoch()
+  local ok, t = pcall(function() return ctx.clock:now() end)
+  if ok and type(t) == 'table' and t.valid ~= false then return tonumber(t.epoch_sec) end
+  return nil
+end
+function HLX.RS.snapshot()
+  if not L then error('no list') end
+  local s = screen
+  if s == 'chat' or s == 'aimenu' or s == 'aiask' then s = ai_from end
+  if s ~= 'story' and s ~= 'thread' then s = 'list' end
+  if s == 'thread' and #levels == 0 then s = thread_from == 'story' and 'story' or 'list' end
+  if s ~= 'list' and not (S and S.row) then s = 'list' end
+  local d = { v = 1, t = HLX.RS.epoch(), screen = s, thread_from = thread_from, fy_changed = fy_changed or nil,
+              list = { tab = L.tab, query = L.query, top = L.top, page = L.page, more = L.more and true or false,
+                       stale = L.stale or nil, ids = L.ids, next = L.next, rows = L.rows } }
+  if s ~= 'list' then
+    local from, ims = nil, {}
+    for i, r in ipairs(L.rows) do if r == S.row then from = i; break end end
+    for _k, im in pairs(S.images or {}) do ims[#ims + 1] = im end
+    d.story = { row = S.row, from = from, item = S.item, article = S.article, article_err = S.article_err, links = S.links,
+                images = ims, reading = S.reading or nil, page = S.page, pages = S.pages and #S.pages or nil }
+  end
+  if s == 'thread' then
+    local lvs = {}
+    for k, lv in ipairs(levels) do
+      local got, p = {}, lv.parent
+      for j, cm in ipairs(lv.got) do got[j] = { by = cm.by, time = cm.time, text = cm.text, links = cm.links, kids = cm.kids, id = cm.id } end
+      lvs[k] = { item = (S.item ~= nil and p == S.item) or nil, kids = lv.kids, got = got, next = lv.next, page = lv.page,
+                 pages = lv.pages and #lv.pages or nil,
+                 parent = p ~= S.item and { type = p.type, by = p.by, text = p.text, title = p.title, descendants = p.descendants } or nil }
+    end
+    d.levels = lvs
+  end
+  if s ~= 'list' then d.ai = HLX.RS.ai_snap() end
+  local function enc() local ok, j = pcall(function() return ctx.json:encode(d) end); return ok and type(j) == 'string' and j or nil end
+  local j = enc()
+  if not j then d.list.rows, d.list.ids = nil, nil; j = enc() end   -- too big: the list is asked again
+  if not j and d.ai then d.ai = nil; j = enc() end                  -- then without the AI conversation
+  if not j then error('snapshot too big') end
+  kit.write(HLX.RS.FILE, j)
+end
+-- the page of a document laid out again: the same page, or the same share of them at another size
+function HLX.RS.page(p, n, pages)
+  p, n = tonumber(p) or 1, tonumber(n) or #pages
+  if n ~= #pages then p = math.floor((p - 1) / math.max(1, n) * #pages + 0.5) + 1 end
+  return math.max(1, math.min(#pages, p))
+end
+-- the AI screen it was left on, with its conversation: a question still waiting for its answer is
+-- left out (ask it again), one being typed comes back as the screen it was typed from
+function HLX.RS.ai_snap()
+  if screen ~= 'chat' and screen ~= 'aimenu' and screen ~= 'aiask' then return nil end
+  local back = screen == 'aiask' and (AI.asking and AI.asking.back or 'aimenu') or screen
+  local msgs = {}
+  for i, m in ipairs(chat.msgs) do msgs[i] = { role = m.role, label = m.label, text = m.text } end
+  if chat.waiting and #msgs > 0 and msgs[#msgs].role == 'user' then msgs[#msgs] = nil end
+  return { screen = back == 'chat' and 'chat' or 'aimenu', id = chat.id, passage = chat.passage, only = chat.only or nil,
+           msgs = msgs, page = chat.page, pages = #chat.pages, web = chat.web or nil,
+           comments = S and S.ai_comments or nil }       -- the comments sent (at most 52 KB): not fetched again
+end
+-- put it back over the story or comments just restored (the same story only)
+function HLX.RS.ai_back(a)
+  if type(a) ~= 'table' or not AI.on() or not (S and S.row) or (screen ~= 'story' and screen ~= 'thread') then return end
+  local sid = tostring(S.row.id)
+  if type(a.id) ~= 'string' or a.id:sub(1, #sid) ~= sid then return end
+  local msgs = {}
+  for _k, m in ipairs(type(a.msgs) == 'table' and a.msgs or {}) do
+    if type(m) == 'table' and (m.role == 'user' or m.role == 'assistant') and type(m.text) == 'string' then
+      msgs[#msgs + 1] = { role = m.role, label = type(m.label) == 'string' and m.label or nil, text = m.text }
+    end
+  end
+  chat = { id = a.id, passage = type(a.passage) == 'string' and a.passage or nil, only = a.only == true, msgs = msgs,
+           lines = {}, pages = { 1 }, page = 1, web = a.web == true or nil }
+  if type(a.comments) == 'table' and type(a.comments.text) == 'string' then
+    S.ai_comments = { text = a.comments.text, n = tonumber(a.comments.n) or 0 }
+  end
+  ai_from = screen
+  A.buttons(true)
+  if a.screen == 'chat' and #msgs > 0 then
+    AI.layout(false)
+    chat.page = HLX.RS.page(a.page, a.pages, chat.pages)
+    screen = 'chat'
+  else
+    screen = 'aimenu'
+  end
+end
+-- true when it came back; false (or an error) for a new start
+function HLX.RS.resume()
+  local raw = kit.read(HLX.RS.FILE)
+  if not raw or raw == '' then return false end
+  local ok, d = pcall(function() return ctx.json:decode(raw) end)
+  if not ok or type(d) ~= 'table' or d.v ~= 1 or type(d.screen) ~= 'string' or type(d.list) ~= 'table' then return false end
+  local back = HLX.RS.restore(d)
+  if back then HLX.RS.ai_back(d.ai) end
+  return back
+end
+function HLX.RS.restore(d)
+  local now, t = HLX.RS.epoch(), tonumber(d.t)
+  if now and t and (now - t > HLX.RS.SEC or now < t) then return false end
+  local l, st, s = d.list, d.story, d.screen
+  if type(l.tab) ~= 'string' or not (N.LISTS[l.tab] or l.tab == 'foryou' or l.tab == 'find') then return false end
+  if s ~= 'list' and (type(st) ~= 'table' or type(st.row) ~= 'table' or st.row.id == nil) then return false end
+  pcall(function() ctx.budget:extend() end)
+  sync_screen()
+  local function strs(v) return type(v) == 'table' and v or nil end
+  -- the list: its rows as they were, or (too big for the snapshot) the last one kept, asked again
+  if type(l.rows) == 'table' then
+    L = { tab = l.tab, query = l.query, rows = l.rows, top = tonumber(l.top) or 1, page = tonumber(l.page) or 0,
+          more = l.more == true, stale = l.stale == true or nil, ids = strs(l.ids), next = tonumber(l.next) }
+    if L.ids and not L.next then L.ids = nil end
+  else
+    L = { tab = l.tab, query = l.query, rows = {}, top = 1, page = 0, more = true }
+    if l.tab ~= 'find' then
+      for line in (kit.read('list_' .. l.tab .. '.txt') or ''):gmatch('[^\n]+') do
+        local r = N.row_parse(line)
+        if r then L.rows[#L.rows + 1] = r end
+      end
+    end
+    L.stale = #L.rows > 0
+  end
+  if L.top > #L.rows then L.top = math.max(1, #L.rows - (#L.rows - 1) % ROWS) end
+  thread_from = d.thread_from == 'story' and 'story' or 'list'
+  fy_changed = d.fy_changed == true
+  status, LX.stack, levels = nil, {}, {}
+  if s ~= 'story' and s ~= 'thread' then
+    screen = 'list'
+    if fy_changed and L.tab == 'foryou' then fy_changed = false; open_tab('foryou')
+    elseif L.stale or (#L.rows == 0 and L.more) then load_more() end
+    return true
+  end
+  -- the story: the row it was opened from (shared with the list, as when opened), its text again
+  local row = L.rows[tonumber(st.from) or 0]
+  if not (row and tostring(row.id) == tostring(st.row.id)) then row = st.row end
+  local ims = {}
+  for _k, im in ipairs(strs(st.images) or {}) do
+    local n, w, h = tonumber(im.n), tonumber(im.w), tonumber(im.h)
+    if n and w and h and type(im.src) == 'string' then ims[n] = { n = n, w = w, h = h, src = im.src } end
+  end
+  S = { row = row, page = 1, item = strs(st.item), article = type(st.article) == 'string' and st.article or nil,
+        article_err = st.article_err and tostring(st.article_err) or nil, links = strs(st.links), images = ims }
+  if S.item then S.item.kids = strs(S.item.kids) or {} end
+  S.reading = st.reading == true or nil
+  S.page = tonumber(st.page) or 1
+  open_story(row, S)                               -- laid out again; what had not come is asked again
+  S.page = HLX.RS.page(st.page, st.pages, S.pages)
+  load_pics()
+  if s == 'story' then return true end
+  -- the comments: each level with the comments read; the deepest laid out now, the others on Back
+  local lvs = strs(d.levels) or {}
+  if not S.item or #lvs == 0 or not lvs[1].item then   -- the story's comments had not come
+    screen = thread_from
+    open_thread(row)
+    return true
+  end
+  for k, x in ipairs(lvs) do
+    local got = {}
+    for j, cm in ipairs(strs(x.got) or {}) do
+      got[j] = { by = tostring(cm.by or '?'), time = tonumber(cm.time) or 0, text = tostring(cm.text or ''),
+                 links = strs(cm.links) or {}, kids = strs(cm.kids) or {}, id = cm.id and tostring(cm.id) or nil }
+    end
+    local p = (k == 1 or x.item) and S.item or strs(x.parent) or { type = 'comment', by = '?', text = '' }
+    levels[k] = { parent = p, kids = strs(x.kids) or {}, got = got, next = tonumber(x.next) or 1, page = tonumber(x.page) or 1,
+                  pages_was = tonumber(x.pages) }
+  end
+  screen = 'thread'
+  local lv = level()
+  build_thread(lv)
+  lv.page = HLX.RS.page(lv.page, lv.pages_was, lv.pages)
+  thread_pump()
+  return true
+end
+
 function on_load(c)
   local ok, e = pcall(function()
     load_cfg()
     AI.import()
     load_foryou()
     if cfg.screen == 'landscape' then apply_orientation() end   -- the first frame is already turned
-    open_tab(#fy.topics > 0 and 'foryou' or 'top')            -- with topics, For you first
   end)
   if not ok then ERR = tostring(e) end
+  local rok, back_again = pcall(HLX.RS.resume)
+  if rok and back_again then return end
+  -- a new start: with topics, For you first
+  drop_all()
+  S, levels, LX.stack, thread_from, fy_changed = nil, {}, {}, 'list', false
+  local ok2, e2 = pcall(function() open_tab(#fy.topics > 0 and 'foryou' or 'top') end)
+  if not ok2 then ERR = tostring(e2) end
 end
 function on_leave()
+  -- one encode and one write (on_leave has 1000 ms); a snapshot that failed leaves none behind
+  if not pcall(HLX.RS.snapshot) then
+    if not pcall(function() local r, why = ctx.storage:remove(HLX.RS.FILE); assert(r or why == 'not_found') end) then
+      kit.write(HLX.RS.FILE, '')
+    end
+  end
   drop_all()
   release_pics()
   if qr and qr.img then pcall(function() qr.img:release() end) end

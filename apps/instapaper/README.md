@@ -14,6 +14,8 @@ OpenRouter, Groq, Mistral, DeepSeek, Ollama or any OpenAI-compatible server, wit
 It is **off by default**, and while it is off nothing of it shows anywhere. See
 [AI questions (optional)](#ai-questions-optional).
 
+**Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the article on its page, Back to its list at the same place. Away more than an hour, it starts as before.
+
 ## Setup
 
 The app needs an **access token**, a long code from Instapaper that lets it read your list. You make

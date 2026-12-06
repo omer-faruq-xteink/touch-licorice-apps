@@ -207,6 +207,14 @@ assert 'a Hacker News story and its comments' in sysm and 'Lisp is a family of l
 assert 'bob: Lisp forever.\nalice: It\'s good. Really.\n  dave: Not quite.\n  carol: Agreed.\neve: An orphan.' in sysm, sysm
 t = g.texts()
 assert '» The discussion' in t and 'Gist: Lisp.' in t and '• one' in t and 'More' in t and 'Ask' not in t, t
+# asleep on the answer (the session ends, a new one opens): the answer comes back, nothing asked
+n0 = len(sent)
+L.execute('on_leave()')
+g.restart(); answer_all()
+t = g.texts()
+assert screen() == 'chat' and '» The discussion' in t and 'Gist: Lisp.' in t and len(sent) == n0, (screen(), t, sent[n0:])
+g.store['resume.txt'] = None                       # the later checks start the app afresh
+print('hn AI: the answer comes back after sleep OK')
 
 # a follow-up: no second fetch of the comments, the whole conversation goes along
 ai_answers.append(json.dumps({'choices': [{'message': {'content': 'Because.'}}]}))

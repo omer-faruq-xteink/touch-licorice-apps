@@ -244,13 +244,40 @@ local function net_finish(job, resp, err)
   refresh()
 end
 net_pump = function()
+  if net_queue.waiting then return end
   if net_active or #net_queue == 0 then return end
   local job = table.remove(net_queue, 1)
   net_active, job.since, loading = job, kit.now_ms(), job.label
+  local why
   local ok, err = pcall(function()
-    job.handle = ctx.net:request(job.opts, function(c, resp) net_finish(job, resp, nil) end)
+    local h, w = ctx.net:request(job.opts, function(c, resp) net_finish(job, resp, nil) end)
+    job.handle, why = h, w
   end)
-  if not ok then net_finish(job, nil, short(err, 60)) end
+  if not ok then net_finish(job, nil, short(err, 60)); return end
+  if not job.handle then net_queue.refused(job, why) end
+end
+
+-- One request at a time, and a cancelled one holds the host's slot for a second or two (contract
+-- section 14): a request started then is "busy". It waits first in the queue and is asked again
+-- every 600 ms, up to 15 times; any other refusal fails at once.
+net_queue.refused = function(job, why)
+  net_active = nil
+  if why == 'busy' and (job.tries or 0) < 15 then
+    local okt, t = pcall(function()
+      return ctx:after(600, function()
+        net_queue.waiting = nil
+        net_pump()
+        refresh()
+      end)
+    end)
+    if okt and t then
+      job.tries = (job.tries or 0) + 1
+      table.insert(net_queue, 1, job)
+      net_queue.waiting = true
+      return
+    end
+  end
+  net_finish(job, nil, tostring(why or 'could not ask'))
 end
 local function busy()
   if net_active then
@@ -367,7 +394,7 @@ local function layout(title, text, part)
       site = pk and pk.name or ('Wikipedia ' .. where),
       pct = function(o) return #text > 0 and math.floor((o - 1) * 100 / #text) or 0 end })
   end
-  art.title, art.lines, art.starts = title, out, { 1 }
+  art.title, art.lines, art.starts, art.text = title, out, { 1 }, text   -- the text: for the snapshot (RES)
   local avail, used = H - TOP - 60, 0
   for i, ln in ipairs(out) do
     if used + ln.h > avail and used > 0 then art.starts[#art.starts + 1] = i; used = 0 end
@@ -896,18 +923,104 @@ function on_input(c, ev)
   return handled
 end
 
+------------------------------------------------------------------ coming back where it was left
+
+-- The lock screen, the Home key or power-off end the session, and the host opens the app again
+-- as a new one (contract section 15, "Power key"). on_leave keeps a snapshot in resume.txt: the
+-- screen, the source, the results with their position, and the article with the text it was laid
+-- out from, its part, page and where Back goes. on_load puts it back without asking the network.
+-- Boxes and the keyboard over a screen come back as that screen. Left more than an hour ago: the
+-- start as before. Without a valid clock on either side the time away is unknown, and it comes back.
+local RES = { FILE = 'resume.txt', SEC = 3600 }
+function RES.epoch()
+  local ok, t = pcall(function() return ctx.clock:now() end)
+  if ok and type(t) == 'table' and t.valid ~= false then return tonumber(t.epoch_sec) end
+  return nil
+end
+-- the start without a snapshot: with packs on the card, the source chosen last, else the list of sources
+function RES.start()
+  local last = kit.read('source.txt')
+  source = last and pack_by_key(last) or nil
+  screen = (#packs > 0 and not source and last ~= 'online') and 'sources' or 'home'
+end
+function RES.snapshot()
+  local s = screen
+  if s == 'article' and type(art.text) ~= 'string' then s = art.back or 'home' end
+  if s ~= 'home' and s ~= 'sources' and s ~= 'results' and s ~= 'history' and s ~= 'article' then s = 'home' end
+  local below = s == 'article' and art.back or s
+  local d = { v = 1, t = RES.epoch(), screen = s, src = source and source.key or nil, q = results_q, top = results_top }
+  if below == 'results' then d.results = results end
+  if s == 'article' then
+    d.art = { title = art.title, text = art.text, lang = art.lang, part = art.part, more = art.more and true or false,
+              offs = art.offs, page = art.page, pages = art.pages, back = art.back }
+  end
+  local function enc() local ok, j = pcall(function() return ctx.json:encode(d) end); return ok and type(j) == 'string' and j or nil end
+  local j = enc()
+  if not j and d.art then                               -- too big: the list it was opened from
+    d.art, d.screen = nil, (below == 'results' or below == 'history') and below or 'home'
+    j = enc()
+  end
+  if j then kit.write(RES.FILE, j) else pcall(function() ctx.storage:remove(RES.FILE) end) end
+end
+function RES.resume()
+  local raw = kit.read(RES.FILE)
+  if not raw then return end
+  local ok, d = pcall(function() return ctx.json:decode(raw) end)
+  if not ok or type(d) ~= 'table' or d.v ~= 1 or type(d.screen) ~= 'string' then return end
+  local now, t = RES.epoch(), tonumber(d.t)
+  if now and t and (now - t > RES.SEC or now < t) then return end
+  local s, a = d.screen, d.art
+  if s == 'article' and (type(a) ~= 'table' or type(a.text) ~= 'string') then return end
+  if d.src ~= nil then
+    source = pack_by_key(tostring(d.src))
+    if not source then RES.start(); return end            -- the pack is gone: the start
+  else source = nil end
+  results_q = type(d.q) == 'string' and d.q or ''
+  results_top = math.max(1, math.floor(tonumber(d.top) or 1))
+  if type(d.results) == 'table' then
+    results = {}
+    for _k, r in ipairs(d.results) do
+      if type(r) == 'table' and r.title ~= nil then
+        results[#results + 1] = { title = tostring(r.title), snippet = tostring(r.snippet or ''), file = type(r.file) == 'string' and r.file or nil }
+      end
+    end
+  end
+  if s == 'home' or s == 'history' or s == 'results' then screen = s
+  elseif s == 'sources' then screen = #packs > 0 and 'sources' or 'home'
+  elseif s == 'article' then
+    pcall(function() ctx.budget:extend() end)
+    local part = math.max(1, math.floor(tonumber(a.part) or 1))
+    art.lang = type(a.lang) == 'string' and a.lang or nil
+    layout(tostring(a.title or ''), a.text, part)
+    art.part, art.more, art.offs = part, a.more == true, {}
+    for k, o in ipairs(type(a.offs) == 'table' and a.offs or {}) do art.offs[k] = tonumber(o) end
+    if not art.offs[1] then art.offs = { 0 } end
+    art.back = (a.back == 'results' or a.back == 'history') and a.back or 'home'
+    local p, n = tonumber(a.page) or 1, tonumber(a.pages) or 1
+    if n ~= art.pages then p = math.floor((p - 1) / math.max(1, n) * art.pages + 0.5) + 1 end   -- laid out at another size
+    art.page = math.max(1, math.min(art.pages, math.floor(p)))
+    screen, status = 'article', nil
+  end
+end
+
 function on_load(c)
   math.randomseed(kit.now_ms() or 1)
   load_cfg()
   load_history()
   find_packs()
-  -- with packs on the card: the source chosen last, else the list of sources
-  local last = kit.read('source.txt')
-  source = last and pack_by_key(last) or nil
-  screen = (#packs > 0 and not source and last ~= 'online') and 'sources' or 'home'
+  RES.start()
   keep_wifi(true)
+  local ok, e = pcall(RES.resume)
+  if not ok then
+    results, results_q, results_top = {}, '', 1
+    RES.start()
+    ERR = tostring(e)
+  end
 end
-function on_leave() pcall(function() ctx.net:keep_wifi(1) end) end
+function on_leave()
+  pcall(RES.snapshot)
+  pcall(function() ctx.net:keep_wifi(1) end)
+end
 
 if rawget(_G, '__TEST') then
   __TEST.api = { screen = function() return screen end, art = function() return art end, cfg = cfg,
