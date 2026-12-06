@@ -37,7 +37,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `anki` | Anki | `anki` | 1.1.0 | published | 1.1.0 | 2026-11-04 | `d5ba24db-e60d-4be6-a0d8-2ed2a7896d48` |
 | `backgammon` | Backgammon | `backgammon` | 1.0.0 | published | 1.0.0 | 2026-11-04 | `eca078ae-b008-4f88-bc03-92f201b1714c` |
 | `bookworm` | Bookworm | `bookworm` | 1.1.0 | published | 1.1.0 | 2026-11-08 | `3c24e555-c442-42a7-bcc9-05ab60b1e975` |
-| `calculator` | Calculator | `calculator` | 1.1.0 | published | 1.1.0 | 2026-11-09 | `8b27ba9e-0825-46f4-a8b1-dc6f545f1cc3` |
 | `calendar` | Calendar | `calendar` | 1.2.1 | published | 1.2.1 | 2026-11-30 | `ac2744ef-3e9d-494c-8ee4-3a9ca918932f` |
 | `casefiles` | Case Files | `casefiles` | 1.0.0 | published | 1.0.0 | 2026-11-06 | `42efc232-ad42-47d2-8b09-71fe89051741` |
 | `checkers` | Checkers | `checkers` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `6cea5da4-eaf2-42fe-b5ea-35632a8f74b9` |
@@ -84,6 +83,7 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wordclock` | Word Clock | `wordclock` | 1.0.0 | published | 1.0.0 | 2026-11-15 | `cbe64711-6b8e-455e-8394-4a12e4435fbe` |
 | `wordhive` | Word Hive | `wordhive` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `7e35f8f2-a168-4c3c-b22a-492b83ef84ac` |
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
+| `calculator` | Calculator | `calculator` | 1.2.0 | in review | 1.1.0 | 2026-12-06 | `8b27ba9e-0825-46f4-a8b1-dc6f545f1cc3` |
 | `hackernews` | Hacker News | `hackernews` | 1.8.0 | in review | 1.7.0 | 2026-12-06 | `70abf652-40aa-4091-ac58-9dfa81e818a5` |
 | `instapaper` | Instapaper | `instapaper` | 1.7.0 | in review | 1.6.2 | 2026-12-06 | `900b4ce0-352d-4960-98d6-2e8c46978cd9` |
 | `readwise` | Readwise | `readwise` | 1.7.0 | in review | 1.6.2 | 2026-12-06 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
@@ -93,4 +93,4 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wikipedia` | Wikipedia | `wikipedia` | 1.2.0 | in review | 1.1.0 | 2026-12-06 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 | `xkcd` | xkcd | `xkcd` | 1.2.0 | in review | 1.1.0 | 2026-12-06 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
 
-51 published, 8 in review or draft, 59 in all.
+50 published, 9 in review or draft, 59 in all.
