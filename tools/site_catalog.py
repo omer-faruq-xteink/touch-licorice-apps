@@ -28,7 +28,7 @@ CATEGORIES = [
     ('learn', 'Learning', ['pianofollow', 'anki', 'dict', 'tarot']),
     ('stories', 'Stories', ['gamebook', 'textadv']),
     ('daily', 'Daily puzzles', ['wordhive', 'cryptogram', 'wordladder']),
-    ('puzzles', 'Puzzles', ['sudoku', 'queens', 'casefiles', 'lamplighter', 'nonogram', 'kakuro', 'hashi', 'suguru', 'minesweeper', 'lightsout',
+    ('puzzles', 'Puzzles', ['sudoku', 'queens', 'casefiles', 'lastseen', 'lamplighter', 'nonogram', 'kakuro', 'hashi', 'suguru', 'minesweeper', 'lightsout',
                             'knightstour', 'pegsolitaire', 'slidepuzzle', 'sokoban', 'chess', 'tsumego']),
     ('games', 'Games', ['chessplay', 'checkers', 'backgammon', 'delve', 'portwren', 'riverstead', 'icebound', 'game2048', 'klondike', 'freecell', 'mahjong', 'merchant']),
 ]

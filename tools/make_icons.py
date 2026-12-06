@@ -458,6 +458,23 @@ def timekeeper(p):
     p.ellipse((44, 50, 52, 58), fill=True)
 
 
+def lastseen(p):
+    # a corner of a floor plan: thick walls, the victim (a filled circle with a V) and suspect A
+    # alone with them in one room, crosses and a table in the others
+    p.rect((8, 8, 88, 88), w=5)
+    p.line([(60, 8), (60, 62)], 6)                         # walls
+    p.line([(8, 62), (88, 62)], 6)
+    p.ellipse((16, 16, 39, 39), fill=True)                 # the victim
+    p.white_line([(22, 22), (27.5, 33), (33, 22)], 3)
+    p.white_ellipse((31, 34, 56, 59))                      # suspect A
+    p.ellipse((31, 34, 56, 59), w=3)
+    p.text((43.5, 46.5), 'A', font('arialbd.ttf', 16))
+    for cx, cy in ((74, 34), (32, 76)):                    # crosses
+        p.line([(cx - 6, cy - 6), (cx + 6, cy + 6)], 3)
+        p.line([(cx + 6, cy - 6), (cx - 6, cy + 6)], 3)
+    p.rect((66, 70, 84, 84), w=4)                          # a table
+
+
 def queens(p):
     # a corner of a Queens board: a crown, crosses where no queen can go, a thick region border
     p.rect((8, 8, 88, 88), w=4)
@@ -860,7 +877,7 @@ ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': 
          'wordclock': wordclock, 'skytonight': skytonight, 'gamebook': gamebook,
          'tsumego': tsumego, 'textadv': textadv, 'wordhive': wordhive,
          'cryptogram': cryptogram, 'tarot': tarot, 'wordladder': wordladder,
-         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound}
+         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen}
 
 if __name__ == '__main__':
     for app in sys.argv[1:] or ICONS:

@@ -1,0 +1,10 @@
+{
+  "app_id": "lastseen",
+  "display_name": "Last Seen",
+  "version": "1.0.0",
+  "author": "omer-faruq",
+  "description": "Floor-plan murder mysteries: place every suspect and the victim on the plan of a house from the clues, one to a row and column, and find who was alone with the victim. 600 cases in three sizes, each with one answer reached by reasoning.",
+  "entry": "index.lua",
+  "api": "2.0",
+  "permissions": []
+}

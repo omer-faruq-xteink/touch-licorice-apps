@@ -6,6 +6,9 @@ Catches what 5.4 lets through and the device rejects at compile time:
   - assignment to a for-loop control variable (const in Lua 5.5). Observed: an API 2.9 app with
     `para = para:gsub(...)` inside `for para in ...` died with "App error, closed" at launch;
     the same pattern had compiled on the API 0.8 host, so treat it as forbidden everywhere.
+Also compiles each file with a real Lua 5.5 (lupa.lua55, when installed): that catches every
+compile-time error the device would give, such as `for v in s:gmatch(...) do v = tonumber(v)` on
+one line, which the regex check above missed (Last Seen, 2026-12-06: Studio's checker found it).
 Exit code 1 when something is found.
 """
 import re, sys
@@ -37,10 +40,29 @@ def check(path):
     return problems
 
 
+_L55 = None
+
+
+def compile55(path):
+    """compile errors of the file under a real Lua 5.5 (nothing is run); [] when lupa.lua55 is missing"""
+    global _L55
+    if _L55 is None:
+        try:
+            import lupa.lua55 as l55
+            _L55 = l55.LuaRuntime().eval('function(s, name) local _f, err = load(s, name); return err end')
+        except ImportError:
+            _L55 = False
+    if not _L55:
+        return []
+    err = _L55(open(path, encoding='utf-8').read(), '@' + path)
+    return [f'{err} (Lua 5.5 compile)'] if err else []
+
+
 if __name__ == '__main__':
     all_problems = []
     for p in sys.argv[1:]:
         all_problems += check(p)
+        all_problems += compile55(p)
     for p in all_problems:
         print(p)
     print('lualint55:', 'no problems' if not all_problems else f'{len(all_problems)} problem(s)')

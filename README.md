@@ -50,6 +50,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Hashi** | Bridges: join the numbered islands, no crossings; 600 puzzles in three levels |
 | **Queens** | Queens and Star Battle: one queen (or two stars) in every row, column and region, none touching; dots for ruled-out cells; 1200 puzzles |
 | **Case Files** | logic-grid mysteries: read the clues, cross and tick the grids, work out who had what; six settings, 600 cases in three levels |
+| **Last Seen** | floor-plan murder mysteries: place every suspect and the victim on the plan of a house from the clues, one to a row and column, and find who was alone with the victim; six houses, 600 cases in three sizes |
 | **Lamplighter** | turn the tiles until power from the source reaches every lamp: one network, no loose ends; lock mode; 600 puzzles in three sizes |
 | **Kakuro** | Cross sums: runs that add up to their clues, no digit twice; the ways to make each run shown; 600 puzzles |
 | **Delve** | a small roguelike: ten depths, a new dungeon every run or today's dungeon, one torch burning down, a dragon guarding the Amulet; backgrounds with special moves, perks, achievements and reward boxes |
@@ -252,6 +253,15 @@ Logic-grid mysteries: at a hotel, on a night train, at a bake-off... each person
 every group, and the clues settle who has what. Tap a cell for a cross, again for a tick; a grid
 for each pair of groups, chosen by tabs; tap a clue to cross it out. Undo, Hint, Check. 600 cases
 (Easy, Medium, Hard), each with one answer reached by reasoning. [More](apps/casefiles/README.md)
+
+### Last Seen
+
+Floor-plan murder mysteries: in a manor, a lighthouse, a ski lodge, a theatre, a museum after hours
+or on a riverboat. Place every suspect and the victim on the plan of the house from the clues: one
+person in each row and column, nobody on a table, bookshelf or other blocking furniture. The
+culprit is the one suspect alone in a room with the victim. Choose a person or the cross and tap a
+cell; tap a clue to cross it out. Undo, Accuse, show the answer. 600 cases (Easy 5x5, Medium 6x6,
+Hard 7x7), each with one answer reached by reasoning. [More](apps/lastseen/README.md)
 
 ### Lamplighter
 
@@ -675,6 +685,8 @@ python -I apps/hashi/test_hashi.py
 python -I apps/kakuro/test_kakuro.py
 python -I apps/queens/test_queens.py
 python -I apps/casefiles/test_casefiles.py
+python -I apps/lastseen/test_make_bank.py
+python -I apps/lastseen/test_lastseen.py
 python -I apps/lamplighter/test_lamplighter.py
 python -I apps/timekeeper/test_timekeeper.py
 python -I apps/delve/test_delve.py

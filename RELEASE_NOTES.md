@@ -5,6 +5,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 ## Changed
 
 - **Delve 1.1.0: heroes that grow.** Each run starts with a background: the Soldier (Shove), the Thief (Backstab) or the Apprentice (Spark), each with its own start and a special move on a fifth button. Every level gained offers three perks to pick one from (15 in all). 14 achievements, each with a dry note and a bronze, silver or gold box to open now or later from the Bag; the title counts them, Menu lists them. A narrator comments on each new depth. Today's dungeon stays the same for everyone whatever you pick; old saves still load.
+- **New: Last Seen: a floor-plan murder mystery.** The board is the plan of a house: place every suspect and the victim, one person in each row and each column, nobody on a table, bookshelf, piano, plant or wine rack, as the clues say ("Bram sat on a sofa", "Anya was next to a plant", "Emre was somewhere south of Chen"). The culprit is the one suspect alone in a room with the victim: Accuse when everyone is placed. 600 cases in three levels (5 × 5 to 7 × 7) in six houses of our own (a manor, a lighthouse, a ski lodge, a theatre, a museum, a riverboat), each with one answer reached by reasoning; crosses, Undo, clues to cross out, your progress kept.
 - **RSS 1.9.0, Hacker News 1.8.0, Instapaper 1.7.0, wallabag 1.8.0, Readwise 1.7.0, Wikipedia 1.2.0, xkcd 1.2.0 and Web Browser 1.1.0: back where you left off.** After the reader sleeps, the Home key or a power-off, the app opens again where you were: the article (or story, comments, comic or page) on its page, or the AI answer you were reading, and Back goes to its list at the same place, then on as before. Nothing is downloaded again for that. Away more than an hour, it starts as before.
 - **xkcd 1.2.0: zoom right after a comic opens.** Zoom no longer says it needs Wi-Fi while the latest comic's copy for the sleep screen is still downloading: it waits for it.
 - **RSS 1.9.0, Hacker News 1.8.0, Instapaper 1.7.0, wallabag 1.8.0, Readwise 1.7.0, Wikipedia 1.2.0 and Web Browser 1.1.0: no long wait after a request is given up.** Right after a request is cancelled (a timeout, Reload) the reader keeps the network busy for a moment, and the next request waited up to 30 seconds and then failed with "no answer". It is now asked again a moment later.
@@ -24,6 +25,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 | `xkcd.xtapp` | xkcd 1.2.0 |
 | `web.xtapp` | Web Browser 1.1.0 |
 | `calculator.xtapp` | Calculator 1.2.0 |
+| `lastseen.xtapp` | Last Seen 1.0.0 (new) |
 | all other packages | unchanged since v0.29.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
