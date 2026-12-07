@@ -6,7 +6,7 @@
   "description": "Flashcards with spaced repetition: a built-in English deck (B2-C1 words with examples), your own cards, words added from the reader, and Anki decks converted with apkg2cards.py.",
   "entry": "index.lua",
   "api": "2.39",
-  "permissions": [],
+  "permissions": ["folders"],
   "lockscreen": {
     "enabled": true,
     "entry": "lockscreen.lua",

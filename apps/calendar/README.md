@@ -1,4 +1,4 @@
-# Calendar — XTOS Licorice mini app (API 2.26)
+# Calendar — XTOS Licorice mini app (API 2.39)
 
 Your Google Calendar (or any calendar with an iCal address), read-only, and **My calendar** for
 events you add on the reader, in **Day**, **Week**, **Month** and **Agenda** views, and on the
@@ -88,7 +88,7 @@ others, can be hidden or renamed in More, and is never synced.
   screen fetches the calendars that are switched on and older than the sync interval while the
   reader is locked (My calendar is on the reader and never fetched; with nothing to fetch it does
   not connect; of a big calendar only the events it can show are read, so years of history fit) and says when they were synced ("synced 14:05"). It wakes once an hour, on the
-  hour (the Day view moves on, midnight brings the new day). Needs firmware 26111201 or later (API 2.26).
+  hour (the Day view moves on, midnight brings the new day). Needs firmware with API 2.39 or later (the app now writes to the card for Reading Home).
 
 ## Good to know
 
@@ -106,6 +106,7 @@ others, can be hidden or renamed in More, and is never synced.
   Tuesday"), yearly, with intervals, counts, end dates, skipped days and single changed or
   cancelled occurrences. Rarer rules show only their first occurrence.
 - An event in two calendars (an invitation) shows once.
+- For **Reading Home**'s "From your apps" it writes the events of today and the next 13 days to `Public/Reading Home/calendar.txt`.
 
 Files: `src/cal.lua` (dates, the iCal reader, repeats, the cache), `src/views.lua` (the four views,
 shared with the lock screen), `src/main.lua` (on `tools/gamekit`), `src/lock/lock.lua` (the lock

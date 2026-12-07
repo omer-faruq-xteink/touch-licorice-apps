@@ -1,4 +1,5 @@
-"""Bundle Calendar: index.lua (tools/gamekit/gamekit.lua + src/cal.lua + src/views.lua + src/main.lua)
+"""Bundle Calendar: index.lua (tools/gamekit/gamekit.lua + tools/gamekit/today.lua + src/cal.lua + src/views.lua
++ src/main.lua)
 and lockscreen.lua (src/cal.lua and src/views.lua as modules + src/lock/lock.lua: a lock entry
 loads alone, without the app).
 
@@ -41,5 +42,5 @@ def bundle_lock():
 
 
 if __name__ == '__main__':
-    bundle.bundle(HERE)
+    bundle.bundle(HERE, shared=('today',))
     bundle_lock()

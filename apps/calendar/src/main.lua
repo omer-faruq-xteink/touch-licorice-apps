@@ -11,9 +11,14 @@
 -- deleted from their box. They live in an iCalendar file the user can see and take,
 -- AppFiles/calendar/My calendar.ics (ctx.files), read again at every start (so it can be edited
 -- elsewhere too) and written after every change, with its c<hash>.txt for the lock screen.
+--
+-- For Reading Home ("From your apps") the events of today and the next 13 days go to
+-- Public/Reading Home/calendar.txt (tools/gamekit/today.lua) whenever they change: at the start,
+-- after a sync and after a change to My calendar (never in on_leave).
 
 local C = require('cal')
 local V = require('views')
+local TD = require('today')
 local W, H = kit.W, kit.H
 local DAY = 86400
 local TAB_H, TOP, BODY_H = 52, 104, 584
@@ -97,6 +102,24 @@ local function load_local(c)
   kit.write(C.cache_name(c.url), C.cache_text(c.events, e, OFF, c.bytes, 0))
 end
 
+-- Reading Home's file: the shown events of today and the next 13 days, at most 60, by start
+local function write_today()
+  pcall(function()
+    pcall(function() ctx.budget:extend() end)
+    local _e, _w, today = clock()
+    local rows = {}
+    for _k, it in ipairs(C.between(cals, today * DAY, (today + 14) * DAY, OFF)) do
+      if #rows >= 60 then break end
+      local day = it.s // DAY
+      if it.ad and day < today then day = today end      -- all day since before today: today too
+      if day >= today then
+        rows[#rows + 1] = 'event\t' .. TD.ymd(day) .. ' ' .. (it.ad and 'all-day' or C.hm(it.s)) .. '\t' .. TD.clean(it.sum)
+      end
+    end
+    TD.write('calendar', 'Calendar', rows)
+  end)
+end
+
 local function save_local(c)
   local e = clock()
   local text = C.ics_text(c.events, e)
@@ -106,6 +129,7 @@ local function save_local(c)
   c.updated, c.bytes = e, #text
   kit.write(C.cache_name(c.url), C.cache_text(c.events, e, OFF, #text, 0))
   data_ver = data_ver + 1
+  write_today()
 end
 local function load_all()
   local t = kit.kv(kit.read('settings.txt'))
@@ -138,6 +162,7 @@ local function after_sync()
   for _k, c in ipairs(cals) do if c.on and c.err then bad[#bad + 1] = c.name .. ': ' .. c.err end end
   status = #bad > 0 and table.concat(bad, '; ') or (sync_done > 0 and 'Synced.' or nil)
   data_ver = data_ver + 1
+  write_today()
 end
 
 -- -> 'again' when the calendar should be asked once more, as it is (gzip could not be unpacked)
@@ -554,7 +579,7 @@ local function calendar_box(c)
     title = c.name, lines = info, cancel = kit.close,
     rows = {
       { { c.on and 'Hide' or 'Show', function()
-          c.on = not c.on; save_list(); data_ver = data_ver + 1; kit.close()
+          c.on = not c.on; save_list(); data_ver = data_ver + 1; write_today(); kit.close()
           if c.on and not c.events then sync(false, c) end
         end },
         { 'Rename', function()
@@ -570,7 +595,7 @@ local function calendar_box(c)
                      cancel = kit.close, rows = { { { 'Delete', function()
                        for k, x in ipairs(cals) do if x == c then table.remove(cals, k); break end end
                        if not is_local(c) then pcall(function() ctx.storage:remove(C.cache_name(c.url)) end) end
-                       save_list(); data_ver = data_ver + 1; kit.close()
+                       save_list(); data_ver = data_ver + 1; write_today(); kit.close()
                      end }, { 'Cancel', kit.close } } } })
         end },
         { 'Close', kit.close } },
@@ -900,6 +925,7 @@ function on_load(c)
   local ok, e = pcall(function()
     load_all()
     go_today()
+    write_today()                       -- from the cache; again after a sync
     -- the reader closed the app during the last sync: say where, don't start one at once, and
     -- when it was unpacking, ask for the file as it is from now on
     local last = kit.read('sync_step.txt')

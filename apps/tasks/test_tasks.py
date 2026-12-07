@@ -205,5 +205,23 @@ g.tap_label('Prev')
 assert '1-8 of 14' in g.texts()
 g.tap(200, row(8))                                        # the last row of the page still opens its list
 assert str(A().screen()) == 'list' and str(A().lists()[A().cur()]['name']) == 'List 8'
+# Reading Home's "From your apps": Public/Reading Home/tasks.txt, rewritten when the lists are saved
+g.L.execute("""pubw = {}
+ctx.files = { path = '/AppFiles/tasks', list = function() return {} end, exists = function() return false end,
+  folder = function(self, name) if name ~= 'Public' then return nil end
+    return { mkdir = function() return true end, write = function(self, n, d) pubw[n] = d; return true end } end }
+fake_day = 20429; ctx.clock.now = function(self) return { epoch_sec = fake_day * 86400 + 43200, hour = 12, minute = 0, second = 0 } end""")
+g.store['lists.txt'] = ('# Home\n[ ] Buy milk\n[ ] Water plants {every 4 days, done 2025-12-03}\n'
+                        '[x] Change filter {every 3 months, done 2025-11-10}\n[x] Done once\n')
+g.restart()
+tf = str(g.L.globals().pubw['Reading Home/tasks.txt'] or '')
+assert tf.startswith('app\tTasks\nid\ttasks\n'), tf
+assert 'task\t2025-12-07\tWater plants' in tf, tf               # due again today
+assert 'task\t2026-02-10\tChange filter' in tf, tf              # ticked, back on its day
+assert 'task\t-\tBuy milk' in tf and 'Done once' not in tf, tf   # undated; a done one left out
+g.tap(200, row(1))                                                # open Home, tick Water plants
+g.tap(30, row(2))
+tf = str(g.L.globals().pubw['Reading Home/tasks.txt'] or '')
+assert 'task\t2025-12-11\tWater plants' in tf, tf                # ticked today: due in 4 days
 g.no_err()
 print('tasks tests passed')

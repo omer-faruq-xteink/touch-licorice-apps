@@ -9,6 +9,7 @@
 
 local C = require('clip')
 local X = require('export')         -- the reader's Export highlight button
+local TD = require('today')         -- what is due, for Reading Home (tools/gamekit/today.lua)
 local W, H = kit.W, kit.H
 local NAME = 'MyClippings.txt'
 local DAILY = { 3, 5, 10, 20 }
@@ -288,6 +289,24 @@ local function open_card()
   screen = 'review'
 end
 
+-- Reading Home's "From your apps": the highlights left today, then for the next 30 days how many
+-- come due (seen ones due that day, topped up with new ones, up to the daily count)
+local function write_today()
+  local rows = {}
+  local left = remaining()
+  if left > 0 then rows[#rows + 1] = 'due\t' .. TD.ymd(today) .. '\t' .. left end
+  local per, new = {}, 0
+  for _, it in ipairs(ix.items) do
+    if it.state == 'seen' and it.due > today and it.due <= today + 30 then per[it.due] = (per[it.due] or 0) + 1
+    elseif it.state == 'new' then new = new + 1 end
+  end
+  for d = today + 1, today + 30 do
+    local n = math.min(cfg.daily, (per[d] or 0) + new)
+    if n > 0 then rows[#rows + 1] = 'due\t' .. TD.ymd(d) .. '\t' .. n end
+  end
+  TD.write('hlreview', 'Highlight Review', rows)
+end
+
 local function grade(answer)
   local it = card and ix.byid[card.id]
   if not it then return end
@@ -295,6 +314,7 @@ local function grade(answer)
   set.pos = set.pos + 1
   save_index()
   save_set()
+  pcall(write_today)
   open_card()
 end
 
@@ -594,9 +614,14 @@ function on_load(c)
     if sent > 0 then status = sent .. (sent == 1 and ' highlight' or ' highlights') .. ' exported from your books' end
     ensure_day(true)
     refresh_outside()
+    pcall(write_today)
     -- opened from the desk widget: straight to the review
     local okl, l = pcall(function() return ctx.launch end)
     if okl and type(l) == 'table' and type(l.open) == 'table' and l.open.page == 'review' and remaining() > 0 then open_card() end
+    -- opened from Reading Home's highlight of the day: that highlight's page (Back: All highlights)
+    if okl and type(l) == 'table' and type(l.open) == 'table' and l.open.page == 'highlight' and ix.byid[l.open.id] then
+      cur, screen = l.open.id, 'item'
+    end
   end)
   if not ok then ERR = tostring(e) end
 end

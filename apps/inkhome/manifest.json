@@ -3,9 +3,14 @@
   "display_name": "Reading Home",
   "version": "1.0.0",
   "author": "omer-faruq",
-  "description": "A home screen about reading: the book you are reading with its cover and progress, today's reading against a goal and your streak, recent books, a highlight of the day, pinned apps, and the shelf, files and settings a tap away.",
+  "description": "A home screen about reading: the book you are reading with its cover and progress, today's reading against a goal and your streak, a week chart with reading stats, recent books, a highlight of the day, pinned apps. Also a sleep screen with the book and your own text.",
   "entry": "index.lua",
   "api": "2.34",
   "permissions": ["reader", "apps", "folders"],
-  "home": true
+  "home": true,
+  "lockscreen": {
+    "enabled": true,
+    "entry": "lockscreen.lua",
+    "interval_sec": 3600
+  }
 }

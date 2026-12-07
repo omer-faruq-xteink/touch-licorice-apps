@@ -1,0 +1,121 @@
+-- Reading Home's sleep screen (bundled with tools/gamekit as `kit` into lockscreen.lua): drawn
+-- when the reader sleeps and once an hour while it sleeps (manifest interval_sec). Nothing on it
+-- can be tapped: the book being read with a large cover, its progress and the time left; today's
+-- reading against the goal and the streak; the day's highlight (hl.txt, picked by the app); and
+-- the user's own text in a frame at the bottom ("If found, please call ..."). A lock session has
+-- 15 s (2 s on older firmware), no timers and no extending: one cover, small files.
+
+local W, H = 480, 800
+local snap = nil
+
+local function F(n) return kit.font(n) end
+local function try(fn) local ok, r = pcall(fn); if ok then return r end end
+local function read(n) return try(function() return ctx.storage:read(n) end) end
+
+local DAYS = { 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' }
+local MONTHS = { 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+                 'October', 'November', 'December' }
+
+function on_load(c)
+  pcall(function()
+    local cfg = kit.kv(read('settings.txt') or '')
+    snap = { goal = tonumber(cfg.goal) or 30, text = read('sleeptext.txt') or '' }
+    snap.book = try(function() return ctx.reader:current() end)
+    snap.sum = try(function() return ctx.reader:summary() end)
+    local _, title, text = (read('hl.txt') or ''):match('^(%-?%d+)\t([^\t]*)\t(.*)$')
+    if text and text ~= '' then snap.hl = { title = title, text = text } end
+    if snap.book then snap.cover = try(function() return ctx.reader:cover(snap.book.id) end) end
+    snap.now = try(function() return ctx.clock:now() end)
+  end)
+end
+
+local function center(gg, y, s, fname)
+  local f = F(fname)
+  gg:text((W - kit.width(f, s)) // 2, y, s, { font = f })
+end
+local function fit(s, fname, maxw)
+  local f = F(fname)
+  if kit.width(f, s) <= maxw then return s end
+  while #s > 1 and kit.width(f, s .. '...') > maxw do s = kit.drop_last(s) end
+  return s .. '...'
+end
+
+-- the user's text in a frame at the bottom; its top, or H when there is none
+local function draw_text(gg)
+  local t = (snap.text or ''):gsub('^%s+', ''):gsub('%s+$', '')
+  if t == '' then return H end
+  local lines = kit.wrap(t, 'medium', W - 72)
+  local lh = kit.line_h('medium') + 4
+  local h = #lines * lh + 24
+  local y = H - 16 - h
+  gg:rect(16, y, W - 32, h, { line_width = 3 })
+  for i, l in ipairs(lines) do center(gg, y + 12 + (i - 1) * lh, l, 'medium') end
+  return y
+end
+
+function on_draw(c, gg)
+  if not gg then return end
+  pcall(function()
+    gg:clear(0)
+    if not snap then return end
+    local bottom = draw_text(gg) - 12
+    local n = snap.now
+    if type(n) == 'table' and n.valid then
+      center(gg, 18, (DAYS[(n.weekday or 0) + 1] or '') .. ', ' .. (n.day or '') .. ' ' .. (MONTHS[n.month or 1] or ''), 'small')
+    end
+    local y = 52
+    local b = snap.book
+    if b then
+      local cw, ch = 220, 330
+      if bottom < 640 then cw, ch = 160, 240 end         -- a long text: a smaller cover
+      local m = snap.cover
+      if m then
+        local iw, ih = tonumber(m.width) or cw, tonumber(m.height) or ch
+        local s = math.min(cw / iw, ch / ih)
+        local dw, dh = math.floor(iw * s), math.floor(ih * s)
+        local gray = try(function() return ctx.screen.gray_still end) == 4
+        gg:image(m, (W - dw) // 2, y + (ch - dh) // 2, { w = dw, h = dh, gray = gray or nil })
+      else
+        gg:rect((W - cw) // 2, y, cw, ch, { line_width = 3 })
+        local lines = kit.wrap(b.title or '', 'large', cw - 24)
+        for i = 1, math.min(4, #lines) do center(gg, y + 40 + (i - 1) * 36, lines[i], 'large') end
+      end
+      y = y + ch + 14
+      center(gg, y, fit(b.title or '', 'large', W - 40), 'large'); y = y + kit.line_h('large') + 4
+      if (b.author or '') ~= '' then center(gg, y, fit(b.author, 'small', W - 40), 'small'); y = y + 26 end
+      local pct = tonumber(b.percent) or 0
+      local bw = 260
+      local bx = (W - bw - 60) // 2
+      gg:rect(bx, y + 4, bw, 16, { line_width = 2 })
+      local fw = math.floor((bw - 4) * pct / 100)
+      if fw > 0 then gg:rect(bx + 2, y + 6, fw, 12, { fill = true }) end
+      gg:text(bx + bw + 12, y, pct .. '%', { font = F('small') })
+      y = y + 28
+      local spent = tonumber(b.read_sec) or 0
+      if pct >= 1 and pct < 100 and spent > 0 then
+        local mins = (spent * (100 - pct) // pct) // 60
+        local left = mins >= 60 and ((mins // 60) .. ' h ' .. (mins % 60) .. ' min') or (math.max(1, mins) .. ' min')
+        center(gg, y, 'about ' .. left .. ' left' .. (pct < 5 and ' (rough)' or ''), 'small'); y = y + 26
+      end
+    end
+    local s = snap.sum
+    if type(s) == 'table' and y + 30 < bottom then
+      y = y + 10
+      gg:line(40, y, W - 40, y)
+      local t = 'Today ' .. math.floor((tonumber(s.today_sec) or 0) / 60) .. ' / ' .. snap.goal .. ' min'
+      if (tonumber(s.streak_days) or 0) > 0 then t = t .. '  ·  ' .. s.streak_days .. '-day streak' end
+      center(gg, y + 10, t, 'small')
+      y = y + 40
+    end
+    if snap.hl and y + 60 < bottom then
+      local lines = kit.wrap('"' .. snap.hl.text .. '"', 'small', W - 64)
+      local room = (bottom - y - 28) // (kit.line_h('small') + 2)
+      for i = 1, math.min(room, #lines) do
+        local l = lines[i]
+        if i == room and #lines > room then l = fit(l, 'small', W - 80) end
+        center(gg, y, l, 'small'); y = y + kit.line_h('small') + 2
+      end
+      center(gg, y + 2, fit('- ' .. (snap.hl.title or ''), 'small', W - 64), 'small')
+    end
+  end)
+end

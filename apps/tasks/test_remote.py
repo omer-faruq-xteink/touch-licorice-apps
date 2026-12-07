@@ -421,7 +421,7 @@ g.key('back')
 # the lock screen syncs that list while locked (API 2.26: lockscreen "net": true gives the lock session
 # ctx.net; ctx.lock:done() ends it); only its account, only when due; a local list never connects
 man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
-assert man['api'] == '2.26' and man['lockscreen'].get('net') is True and 'net' in man['permissions'], man
+assert tuple(map(int, man['api'].split('.'))) >= (2, 26) and man['lockscreen'].get('net') is True and 'net' in man['permissions'], man
 # 900: the shortest interval offered; the lock screen gets the network only as often as interval_sec
 assert man['lockscreen']['interval_sec'] == 900, man
 LOCKSCREEN = os.path.join(HERE, 'lockscreen.lua').replace(os.sep, '/')

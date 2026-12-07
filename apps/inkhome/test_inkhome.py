@@ -49,7 +49,7 @@ fail_summary = false
 ctx.reader = {
   current = function(self) return BOOKS[1] end,
   books = function(self) return BOOKS end,
-  summary = function(self) if fail_summary then error('boom') end return { today_sec = 24 * 60, streak_days = 12, best_streak_days = 41, books_finished = 7, books_read = 31, days_read = 340, total_sec = 212 * 3600, first_date = '2024-03-03' } end,
+  summary = function(self) if fail_summary then error('boom') end return { today_sec = TODAY_SEC or 24 * 60, streak_days = 12, best_streak_days = 41, books_finished = 7, books_read = 31, days_read = 340, total_sec = 212 * 3600, first_date = '2024-03-03' } end,
   cover = function(self, id, o) n_cover = n_cover + 1; if id == 'b4' then return nil, 'not_found' end return img(200, 300) end,
 }
 APPS = { { id = 'inkhome', name = 'Reading Home', home = true }, { id = 'rss', name = 'RSS' }, { id = 'anki', name = 'Anki' },
@@ -101,7 +101,7 @@ ctx.apps = {
   icon = function(self, id) n_icon = n_icon + 1; if id == 'tasks' then return nil end return img(48, 48) end,
 }
 ctx.system = {
-  open = function(self, what, o) opened[#opened + 1] = what .. (o and (':' .. tostring(o.id)) or ''); return true end,
+  open = function(self, what, o) opened[#opened + 1] = what .. (o and (':' .. tostring(o.id)) or '') .. ((o and type(o.open) == 'table') and ('#' .. tostring(o.open.page) .. '=' .. tostring(o.open.id)) or ''); return true end,
   can_open = function(self) return true end,
   is_home = function(self) return home end,
   set_home = function(self, fn) home = true; fn(ctx, true); return true end,
@@ -115,7 +115,7 @@ PUB = {}
 ctx.files = { folder = function(self, name)
   if name ~= 'Public' then return nil end
   return { size = function(self, n) if PUB[n] then return #PUB[n] end return nil, 'not_found' end,
-           read = function(self, n, off, len) pub_reads = pub_reads + 1; return PUB[n] and PUB[n]:sub(off + 1, off + len) or nil end }
+           read = function(self, n, off, len) if n == 'MyClippings.txt' then pub_reads = pub_reads + 1 end; return PUB[n] and PUB[n]:sub(off + 1, off + len) or nil end }
 end }
 '''
 
@@ -167,8 +167,23 @@ check('Continue reading' in t and 'Dune' in t and 'Frank Herbert' in t and any('
 check(any('about 3 h 31 min left' in x for x in t), f'time left from the pace so far: {[x for x in t if "left" in x]}')
 L.execute('BOOKS[1].percent, BOOKS[1].read_sec = 1, 600')
 t1 = texts()
-check(any(x == 'about 16 h 30 min left (rough)' for x in t1), f'at 1% too, marked rough: {[x for x in t1 if "left" in x]}')
+check(any(x.startswith('about 16 h 30 min left (rough)') for x in t1), f'at 1% too, marked rough: {[x for x in t1 if "left" in x]}')
 L.execute('BOOKS[1].percent, BOOKS[1].read_sec = 63, 6 * 3600')
+# the finish forecast: the time left at this week's pace (154 min in 7 days: 22 a day; 211 min left)
+tf = texts()
+check(any('about 3 h 31 min left' in x for x in tf) and 'done in about 10 days' in tf, f'finish forecast: {[x for x in tf if "left" in x or "done" in x]}')
+# since last time: after reading, the home screen says what changed
+g.restart()
+L.execute('BOOKS[1].page, BOOKS[1].percent, TODAY_SEC = 443, 66, 48 * 60')
+g.restart()
+tr = texts()
+check(any(x == 'Since last time: +24 min, 31 pages' for x in tr), f'since last time: {[x for x in tr if "Since" in x]}')
+g.restart()
+check(any(x == 'Since last time: +24 min, 31 pages' for x in texts()), 'kept on the next returns that day')
+L.execute('BOOKS[1].page, BOOKS[1].percent, TODAY_SEC = 412, 63, nil')
+g.store['recap.txt'] = None
+g.store['last.txt'] = None
+g.restart()
 check(any('24 / 30 min' in x for x in t) and any('12-day streak' in x for x in t) and any('7 books finished' in x for x in t), 'Today: minutes against the goal, streak, finished')
 check('Middlemarch' in t and 'Emma' in t and 'Persuasion' in t and 'Ulysses' not in t, 'three recent books after the current one')
 check(any('worth remembering' in x for x in t), 'a highlight of the day')
@@ -189,6 +204,15 @@ check(next(x for x in texts() if 'worth remembering' in x) == hl and int(L.globa
 L.execute('clock_local = clock_local + 86400')
 g.restart()
 check(int(L.globals().pub_reads) > reads, 'a new day reads a new one')
+hl1 = next(x for x in texts() if 'worth remembering' in x)
+L.execute("ctx.launch = { source = 'home', reason = 'wake' }")
+g.restart()
+hl2 = next(x for x in texts() if 'worth remembering' in x)
+check(hl2 != hl1, f'waking the reader brings a new highlight: {hl1} -> {hl2}')
+L.execute("ctx.launch = { source = 'home', reason = 'return' }")
+g.restart()
+check(next(x for x in texts() if 'worth remembering' in x) == hl2, 'back from an app: the same one')
+L.execute("ctx.launch = nil")
 
 # taps
 g.tap_label('Dune')
@@ -196,7 +220,16 @@ check(opened()[-1] == 'book:b1', 'a tap on the book opens it')
 g.tap_label('Emma')
 check(opened()[-1] == 'book:b3', 'a recent book opens')
 g.tap_label(next(x for x in texts() if 'worth remembering' in x))
-check(opened()[-1] == 'app:u-5e1f00aa', f'a tap on the highlight opens Highlight Review (a store copy found by its name): {opened()[-1]}')
+check(opened()[-1].startswith('app:u-5e1f00aa'), f'a tap on the highlight opens Highlight Review (a store copy found by its name): {opened()[-1]}')
+def clip_id(head, text):
+    a, b = 1, 0
+    for c in (head + '\n' + text).encode('utf-8'):
+        a = (a * 31 + c) % 65521
+        b = (b * 37 + c + a) % 65519
+    return '%04x%04x' % (a, b)
+shown_hl = A().hl()
+want = clip_id(str(shown_hl.title), str(shown_hl.text))
+check(opened()[-1] == 'app:u-5e1f00aa#highlight=' + want, f'with that highlight, by Highlight Review\'s own id: {opened()[-1]} ({want})')
 g.tap_label('Shelf')
 check(opened()[-1] == 'shelf', 'Shelf opens the bookshelf')
 g.tap_label('Settings')
@@ -213,9 +246,12 @@ t = texts()
 check(t.count('Clear home screen') == 1 and any(x.startswith('Daily goal: 30') for x in t), f'Options: Clear first, the goal: {t[:6]}')
 g.tap_label('Yearly goal: 24 books')
 check(any(x.startswith('Yearly goal: 36') for x in texts()), 'the yearly goal steps on')
+g.tap_label('Sections')
+check(A().screen() == 'sections' and 'Continue reading: on' in texts(), 'Options > Sections: the sections, on / off')
 g.tap_label('This week: on')
 check('This week: off' in texts(), 'the week chart can be turned off')
 g.tap_label('This week: off')
+back()
 g.tap_label('Daily goal: 30 min')
 check(any(x.startswith('Daily goal: 45') for x in texts()), 'the goal steps on')
 g.tap_label('Pinned apps (0)')
@@ -231,7 +267,9 @@ for name in ('RSS', 'Anki', 'Tasks', 'AI Chat', 'Notebook'):
 check(int(L.globals().heavy) == 0, f'picking apps is quick: no covers, icons or app list read per tap ({int(L.globals().heavy)})')
 check(sum(1 for x in texts() if x.startswith('[x]')) == 4, 'at most four pinned')
 back()
+g.tap_label('Sections')
 g.tap_label('Recent books: on')
+back()
 back()
 L.execute('run_timers()')
 t = texts()
@@ -275,6 +313,93 @@ t = texts()
 check('2025' in t and any('Total 8 h 4 min' in x for x in t) and 'J' in t and 'D' in t, f'Year: 2025 by month ({[x for x in t if "Total" in x]})')
 check(any('2 finished' in x for x in t), 'books finished in the year')
 check(back() is True and A().screen() == 'home', 'Back returns to the home screen')
+
+# from your apps: Public/Reading Home/<app>.txt, written by our apps, worked out for today
+L.execute("clock_local = 20429 * 86400 + 21 * 3600 + 40 * 60; ctx.reader.current = function() return BOOKS[1] end")
+PUBF = L.globals().PUB
+PUBF['MyClippings.txt'] = CLIPS
+PUBF['Reading Home/anki.txt'] = 'app\tAnki\nid\tanki\nupdated\t2025-12-06\ndue\t2025-12-06\t5\ndue\t2025-12-07\t7\ndue\t2025-12-09\t4\nnew\t15\n'
+PUBF['Reading Home/tasks.txt'] = ('app\tTasks\nid\tu-7a7a7a7a\nupdated\t2025-12-06\ntask\t2025-12-06\tPay rent\ntask\t2025-12-07\tCall the bank\n'
+                                  'task\t2025-12-07\tBuy milk\ntask\t2025-12-10\tDentist\ntask\t-\tSomeday\n')
+PUBF['Reading Home/calendar.txt'] = ('app\tCalendar\nid\tcalendar\nupdated\t2025-12-07\nevent\t2025-12-07 09:00\tStandup\n'
+                                     'event\t2025-12-07 22:30\tMovie night\nevent\t2025-12-08 all-day\tHoliday\n')
+PUBF['Reading Home/hlreview.txt'] = 'app\tHighlight Review\nid\thlreview\nupdated\t2025-12-05\ndue\t2025-12-05\t2\ndue\t2025-12-07\t3\ndue\t2025-12-12\t9\n'
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide=week,recent'
+g.restart()
+t = texts()
+check('Anki: 12 cards due' in t, f'Anki: the cards due by today (past days too): {[x for x in t if ":" in x][:8]}')
+check('Tasks: 2 for today, 1 late' in t, 'Tasks: today and late, a later and an undated one not counted')
+check('Calendar: 22:30 Movie night' in t, 'Calendar: the next event today')
+check('Highlight Review: 5 to review' in t, 'Highlight Review: due by today')
+g.tap_label('Tasks: 2 for today, 1 late')
+check(opened()[-1] == 'app:u-7a7a7a7a', f'a line opens its app (a store copy by its id): {opened()[-1]}')
+L.execute("clock_local = 20429 * 86400 + 23 * 3600")
+g.restart()
+check('Calendar: tomorrow, Holiday' in texts(), f'after the last one today: tomorrow\'s first: {[x for x in texts() if "Calendar" in x]}')
+cached = str(g.store['apps_today.txt'] or '')
+check('Anki: 12 cards due' in cached, 'the lines are kept for the next first frame')
+for k in list(PUBF.keys()):
+    if str(k).startswith('Reading Home/'):
+        PUBF[k] = None
+L.execute("clock_local = 20429 * 86400 + 21 * 3600 + 40 * 60")
+g.store['apps_today.txt'] = None
+g.restart()
+check(not any(x.startswith(('Anki:', 'Tasks:')) for x in texts()), 'no files: no section')
+
+# the sleep screen: on / off and its own text in Options; lockscreen.lua alone, as a lock session runs it
+L.execute('''lock_default = false
+ctx.lockscreen = { is_default = function(self) return lock_default end,
+  set_default = function(self) lock_default = true end, clear_default = function(self) lock_default = false end }''')
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide='
+g.restart()
+g.tap_label('Options')
+g.tap_label('Sleep screen: off')
+check(L.globals().lock_default is True and 'Sleep screen: on' in texts(), 'Sleep screen: on asks the host to make it the lock screen')
+g.tap_label('Sleep screen text')
+L.eval('inputs[#inputs]')(L.eval('ctx'), 'If found, please call 0555 123 45 67. Thank you!')
+check(str(g.store['sleeptext.txt']) == 'If found, please call 0555 123 45 67. Thank you!', 'the text is kept')
+back()
+lock_src = os.path.join(HERE, 'lockscreen.lua').replace(os.sep, '/')
+L.execute("ctx.reader.current = function() return BOOKS[1] end")
+L.execute(f"dofile([[{lock_src}]]); on_load(ctx)")
+L.execute("drawn, rects, commands = {}, {}, 0; on_draw(ctx, gg)")
+lt = [str(v.s) for v in L.globals().drawn.values()]
+check('Dune' in lt and 'Frank Herbert' in lt and any('63%' in x for x in lt) and any('left' in x for x in lt), f'the sleep screen: the book, its progress, the time left: {lt[:8]}')
+check(any('24 / 30 min' in x for x in lt), 'today against the goal')
+check(any('If found, please call' in x for x in lt) and any('Thank you!' in x for x in lt), 'your own text, wrapped')
+check(not any(x in ('Options', 'Shelf') for x in lt), 'no buttons on the sleep screen')
+check(int(L.globals().commands) < 200, f'draw commands: {int(L.globals().commands)}')
+L.execute("ctx.reader.current = function() return nil end")
+L.execute(f"dofile([[{lock_src}]]); on_load(ctx); drawn, rects, commands = {{}}, {{}}, 0; on_draw(ctx, gg)")
+lt = [str(v.s) for v in L.globals().drawn.values()]
+check(any('If found' in x for x in lt) and 'Dune' not in lt, f'no book: the rest still drawn: {lt[:5]}')
+L.execute("ctx.reader.current = function() return BOOKS[1] end")
+g.store['sleeptext.txt'] = None
+g.restart()                                          # the app again (the lock entry replaced its callbacks)
+
+# the order of the sections: Options > Sections, Up / Down, Reset to default
+L.execute("ctx.reader.current = function() return BOOKS[1] end")
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=\norder=apps,book,today,week,recent,hl'
+g.restart()
+r = g.recs()
+check(r['RSS'][1] < r['Continue reading'][1], f'Pinned apps put above Continue reading: {r["RSS"]}, {r["Continue reading"]}')
+g.tap_label('Options')
+g.tap_label('Sections')
+t = texts()
+check(t.index('Pinned apps: on') < t.index('Continue reading: on'), 'the Sections page lists them in that order')
+g.tap(420, 66 + 30)                                  # Down on the first row
+check('order=book,apps,today' in str(g.store['settings.txt']), f'Down moves it one place: {g.store["settings.txt"]}')
+g.tap(310, 66 + 80 + 30)                             # Up on the second row
+check('order=apps,book,today' in str(g.store['settings.txt']), 'Up moves it back')
+g.tap_label('Reset to default')
+check('order=book,today,fromapps,week,recent,hl,apps' in str(g.store['settings.txt']), 'Reset to default')
+back()
+back()
+r = g.recs()
+check(r['Continue reading'][1] < r['RSS'][1], 'and the home screen follows')
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=\norder=hl,bogus,book'
+g.restart()
+check('order=hl,apps,book,today,fromapps,week,recent' in str(A().order_text()), f'an unknown name dropped, missing ones added: {A().order_text()}')
 
 # a slow frame: the time is extended at its start, and each part's time is written to perf.txt
 L.execute("extends = 0; ctx.budget = { extend = function() extends = extends + 1; return true end }")

@@ -183,6 +183,73 @@ end
 return kit
 end)()
 
+local __mods, __loaded = {}, {}
+local function require(n)
+  local v = __loaded[n]
+  if v ~= nil then return v end
+  local f = __mods[n]
+  if not f then error('module not found: ' .. tostring(n)) end
+  v = f()
+  if v == nil then v = true end
+  __loaded[n] = v
+  return v
+end
+
+__mods['today'] = function()
+-- What an app has for today, for Reading Home (apps/inkhome, "From your apps"): written to
+-- Public/Reading Home/<file>.txt (permission folders, api 2.31 or later) when the app's data
+-- changes, never in on_leave (1 s there, not extendable).
+--
+--   app      Anki                    the name shown
+--   id       u-1a2b3c4d              this app's id (from ctx.files.path), to open it
+--   updated  2026-12-07
+--   then the schedule rows the app gives, e.g. "due <date> <n>", "task <date|-> <text>",
+--   "event <date> <HH:MM|all-day> <text>" (tab separated)
+--
+-- A schedule rather than a count, so Reading Home can work out today without the app running.
+
+local T = {}
+
+-- days since 1970-01-01 (a local day number) to "YYYY-MM-DD" (H. Hinnant's civil_from_days)
+function T.ymd(z)
+  z = z + 719468
+  local era = (z >= 0 and z or z - 146096) // 146097
+  local doe = z - era * 146097
+  local yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+  local doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+  local mp = (5 * doy + 2) // 153
+  local d = doy - (153 * mp + 2) // 5 + 1
+  local m = mp < 10 and mp + 3 or mp - 9
+  return string.format('%04d-%02d-%02d', yoe + era * 400 + (m <= 2 and 1 or 0), m, d)
+end
+
+-- a text for one tab-separated field
+function T.clean(s) return (tostring(s or ''):gsub('[\t\r\n]+', ' '):gsub('^%s+', ''):gsub('%s+$', '')) end
+
+-- write the file; rows are tab-separated lines. True when written
+function T.write(file, app, rows)
+  local ok, done = pcall(function()
+    if not (ctx.files and ctx.files.folder) then return false end
+    local pub = ctx.files:folder('Public')
+    if not pub then return false end
+    local id = tostring(ctx.files.path or ''):match('([^/]+)$') or file
+    local upd = ''
+    pcall(function()
+      local n = ctx.clock:now()
+      if n and n.valid and n.year then upd = string.format('%04d-%02d-%02d', n.year, n.month, n.day) end
+    end)
+    local text = 'app\t' .. app .. '\nid\t' .. id .. '\nupdated\t' .. upd .. '\n'
+      .. table.concat(rows, '\n') .. (#rows > 0 and '\n' or '')
+    pcall(function() pub:mkdir('Reading Home') end)
+    local r = pub:write('Reading Home/' .. file .. '.txt', text)
+    return r ~= nil and r ~= false
+  end)
+  return ok and done
+end
+
+return T
+end
+
 -- Tasks for XTOS Licorice, API 2.9 (uses tools/gamekit).
 --
 -- Lists of things to do, ticked off with a tap. Everything lives in one plain text file in the
@@ -230,6 +297,7 @@ local function every_text(m)
 end
 local msg, ERR = nil, nil
 local R = nil                   -- lib/remote.lua once loaded
+local TD = require('today')     -- for Reading Home (tools/gamekit/today.lua)
 
 -- every list on the screen: the local ones, then Todoist's and Google's
 local function all()
@@ -383,10 +451,37 @@ local function write_lock()
   end
 end
 
-local function save()
+-- Reading Home's "From your apps" (Public/Reading Home/tasks.txt): every open item with the day
+-- it is due ("-" for none), and a ticked repeating item from the day it comes back, so today's and
+-- late ones can be counted there without this app running; the services' items with their dates
+local function write_today()
+  local rows = {}
+  local function add(day, text) rows[#rows + 1] = 'task\t' .. day .. '\t' .. TD.clean(text) end
+  for _k, l in ipairs(lists) do
+    for _j, it in ipairs(l.items) do
+      local d = due(it)
+      if not it.done then add(d and iso(d) or '-', it.text)
+      elseif d then add(iso(d), it.text) end
+    end
+  end
+  if R then
+    for _k, l in ipairs(R.lists()) do
+      for _j, it in ipairs(l.items or {}) do
+        if not it.done then add(type(it.due) == 'string' and it.due:match('^%d%d%d%d%-%d%d%-%d%d') or '-', it.text) end
+      end
+    end
+  end
+  while #rows > 200 do table.remove(rows) end
+  TD.write('tasks', 'Tasks', rows)
+end
+
+-- leaving: on_leave has 1 s and cannot extend it, so the file for Reading Home is left out there
+-- (it was written when the change was made)
+local function save(leaving)
   kit.write('lists.txt', serialize())
   kit.write('settings.txt', 'lock=' .. (lock_name or '') .. '\nopen=' .. cur .. '\nevery=' .. lock_every)
   write_lock()
+  if not leaving then pcall(write_today) end
 end
 
 -- the services' code, loaded the first time it is needed
@@ -400,6 +495,7 @@ local function remote()
       if cur > #all() then cur, screen = 1, 'lists' end
     end
     write_lock()
+    pcall(write_today)
   end })
   R.load()
   return R
@@ -427,7 +523,7 @@ end
 
 local function tick(it)
   local l = current()
-  if l.src then remote().tick(l, it); write_lock(); return end
+  if l.src then remote().tick(l, it); write_lock(); pcall(write_today); return end
   it.done = not it.done
   if it.done and it.every then it.last = local_day() end
   save()
@@ -880,6 +976,7 @@ function on_load(c)
   local ok, e = pcall(function()
     load()
     refresh_due()
+    pcall(write_today)
     -- the services' code only when one is set up (or its file was just put on the card)
     -- an account file just put in AppFiles/tasks: todoist.txt, google-work.txt, ...
     local function card()
@@ -898,7 +995,7 @@ function on_load(c)
   end)
   if not ok then ERR = tostring(e) end
 end
-function on_leave() pcall(save) end
+function on_leave() pcall(save, true) end
 
 if rawget(_G, '__TEST') then
   __TEST.api = { lists = function() return all() end, screen = function() return screen end, cur = function() return cur end,

@@ -1,4 +1,4 @@
-# Tasks — XTOS Licorice mini app (API 2.26)
+# Tasks — XTOS Licorice mini app (API 2.39)
 
 Lists of things to do, ticked off with a tap, and your Todoist, Google Tasks and TickTick lists.
 
@@ -16,6 +16,9 @@ Lists of things to do, ticked off with a tap, and your Todoist, Google Tasks and
   large font. The firmware asks once to make the app the lock screen; it shows the list as it was
   when you last changed it, and a ticked repeating item appears on it again on the day it is due.
   Only one app can be the lock screen at a time (Notes, Anki, Weather).
+- **For Reading Home:** whenever the lists change (and after a service sync) it writes
+  `Public/Reading Home/tasks.txt`: the open items with their days, so Reading Home's "From your
+  apps" shows today's and late ones ("Tasks: 2 for today, 1 late") without this app open.
 - Everything is kept in one plain text file, `XTApps/tasks/files/lists.txt`, which you can also
   write or edit on a computer:
 

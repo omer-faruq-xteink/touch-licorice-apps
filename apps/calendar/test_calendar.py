@@ -3,8 +3,8 @@ calendars in Settings, the iCal reader (UTC and TZID times, all-day spans, DURAT
 HTML notes, alarms, cancelled and old events dropped), recurrence (weekly BYDAY with EXDATE and a
 moved instance, daily COUNT, monthly last Friday and day 1, yearly), one event shared by two
 calendars shown once, the four views and paging, the event box, the cache after a restart,
-errors, the lock screen (the firmware's question and lockscreen.lua drawing each view) and the
-draw-command count.
+errors, the lock screen (the firmware's question and lockscreen.lua drawing each view), the
+draw-command count, and Reading Home's file (Public/Reading Home/calendar.txt).
 
   python -I apps/calendar/test_calendar.py
 """
@@ -389,7 +389,7 @@ assert not any(s.startswith('Earlier') for s in t), t
 # an old cache, the first session (drawn at once): the lock screen fetches again (once, from on_load),
 # draws the old data saying when it was synced, then the new data, and only then ends the session
 man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
-assert man['api'] == '2.26' and man['lockscreen'].get('net') is True and 'net' in man['permissions'], man
+assert tuple(map(int, man['api'].split('.'))) >= (2, 26) and man['lockscreen'].get('net') is True and 'net' in man['permissions'], man
 t, n, L = lock_texts('agenda', f'now_sec = {NOW + 15 * 3600}')   # the caches are from NOW + 7 h (19:00)
 fetch = L.eval('function() local f, r = pending_fn, pending_resp; pending_fn = nil; if f then f(ctx, r) end; return f ~= nil end')
 assert 'synced yesterday 19:00' in t and int(L.globals().done_calls) == 0, t
@@ -597,10 +597,45 @@ ctx.files = {
     off = off or 0; return s:sub(off + 1, off + (len or 65536)) end,
   write = function(self, n, d) files[n] = d; return true end,
   list = function(self) local t = {} for k, v in pairs(files) do t[#t + 1] = { name = k, size = #v } end return t end,
+  -- the Public folder (permission folders): Reading Home's file
+  folder = function(self, name)
+    if name ~= 'Public' then return nil, 'invalid_argument' end
+    return { write = function(self, n, d) pub[n] = d; return true end,
+             mkdir = function(self, n) pub_dirs[#pub_dirs + 1] = n; return true end }
+  end,
 }
+pub, pub_dirs = pub or {}, pub_dirs or {}
 '''
 g.L.execute(FILES_STUB)
 files = g.L.globals().files
+man = json.load(open(os.path.join(HERE, 'manifest.json'), encoding='utf-8'))
+assert man['api'] == '2.39' and 'folders' in man['permissions'] and 'net' in man['permissions'], man
+
+
+def reading_home():
+    """the event rows of Public/Reading Home/calendar.txt as (when, text)"""
+    rh = g.L.globals().pub['Reading Home/calendar.txt']
+    assert rh and rh.startswith('app\tCalendar\n'), rh
+    return [tuple(l.split('\t')[1:]) for l in rh.split('\n') if l.startswith('event\t')]
+
+
+# ---- Reading Home: on_load writes the events of today and the next 13 days from the cache
+g.restart()
+assert 'Reading Home' in list(g.L.globals().pub_dirs.values())
+rows = reading_home()
+assert ('2026-10-27 14:00', 'Dentist') in rows and ('2026-10-29 all-day', 'Holiday') in rows, rows
+assert ('2026-10-27 09:00', 'Standup') in rows and ('2026-11-02 all-day', 'Birthday Ana') in rows, rows
+assert sum(t == 'Dentist' for _w, t in rows) == 1, rows
+assert all('2026-10-27' <= w[:10] <= '2026-11-09' for w, _t in rows), rows      # nothing past 14 days
+assert ('2026-11-01 all-day', 'Pay rent') in rows and not any(w[:10] == '2026-10-26' for w, _t in rows), rows
+key = lambda w: w.replace('all-day', '00:00')
+assert [key(w) for w, _t in rows] == sorted(key(w) for w, _t in rows), rows
+assert len(rows) <= 60
+# a sync writes it again
+g.L.execute("pub['Reading Home/calendar.txt'] = nil")
+g.tap_label('Sync'); answer_all()
+assert ('2026-10-27 14:00', 'Dentist') in reading_home()
+g.tap_label('More')
 P = A().parse_date
 assert P('2026-10-27') == C.days(2026, 10, 27) and P('27.10.2026') == C.days(2026, 10, 27) and P('3/1/2027') == C.days(2027, 1, 3)
 assert P('2026-02-30') is None and P('tomorrow') is None
@@ -642,6 +677,8 @@ for want in ('DTSTART:20261027T161500', 'DTEND:20261027T174500', 'RRULE:FREQ=WEE
     assert want in ics, (want, ics)
 assert 'My calendar|local://My calendar.ics|on' in store['calendars.txt'], store['calendars.txt']
 assert has('16:15 - 17:45') and has('Piano lesson'), texts()
+# adding an event rewrites Reading Home's file
+assert ('2026-10-27 16:15', 'Piano lesson') in reading_home() and ('2026-11-03 16:15', 'Piano lesson') in reading_home()
 n_req = len(requests)
 g.tap_label('Sync')
 answer_all()
@@ -675,12 +712,16 @@ assert has('Edit event') and has('16:15') and has('Every week') and has('Music s
 row_tap(2, '>')
 g.tap_label('Save')
 assert 'DTSTART:20261028T161500' in files['My calendar.ics'] and has('Wednesday 28 October 2026'), texts()
+rows = reading_home()
+assert ('2026-10-28 16:15', 'Piano class') in rows and not any(w == '2026-10-27 16:15' for w, _t in rows), rows
 # delete one week of it, then the whole series
 g.tap(*event_hit('Piano class'))
 g.tap_label('Delete')
 assert has('It repeats: delete this one or all of') and has('This one'), texts()
 g.tap_label('This one')
 assert 'EXDATE:20261028T161500' in files['My calendar.ics'] and not has('Piano class'), files['My calendar.ics']
+rows = reading_home()
+assert ('2026-10-28 16:15', 'Piano class') not in rows and ('2026-11-04 16:15', 'Piano class') in rows, rows
 for _ in range(7):
     g.tap_label('>')
 assert has('Wednesday 4 November 2026') and has('Piano class'), texts()
@@ -688,6 +729,7 @@ g.tap(*event_hit('Piano class'))
 g.tap_label('Delete')
 g.tap_label('All')
 assert 'BEGIN:VEVENT' not in files['My calendar.ics'] and not has('Piano class'), files['My calendar.ics']
+assert not any(t == 'Piano class' for _w, t in reading_home())
 
 # an all-day event over two days, with a long title in Turkish: folded lines, read back the same
 g.tap_label('+')

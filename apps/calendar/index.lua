@@ -195,6 +195,61 @@ local function require(n)
   return v
 end
 
+__mods['today'] = function()
+-- What an app has for today, for Reading Home (apps/inkhome, "From your apps"): written to
+-- Public/Reading Home/<file>.txt (permission folders, api 2.31 or later) when the app's data
+-- changes, never in on_leave (1 s there, not extendable).
+--
+--   app      Anki                    the name shown
+--   id       u-1a2b3c4d              this app's id (from ctx.files.path), to open it
+--   updated  2026-12-07
+--   then the schedule rows the app gives, e.g. "due <date> <n>", "task <date|-> <text>",
+--   "event <date> <HH:MM|all-day> <text>" (tab separated)
+--
+-- A schedule rather than a count, so Reading Home can work out today without the app running.
+
+local T = {}
+
+-- days since 1970-01-01 (a local day number) to "YYYY-MM-DD" (H. Hinnant's civil_from_days)
+function T.ymd(z)
+  z = z + 719468
+  local era = (z >= 0 and z or z - 146096) // 146097
+  local doe = z - era * 146097
+  local yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+  local doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+  local mp = (5 * doy + 2) // 153
+  local d = doy - (153 * mp + 2) // 5 + 1
+  local m = mp < 10 and mp + 3 or mp - 9
+  return string.format('%04d-%02d-%02d', yoe + era * 400 + (m <= 2 and 1 or 0), m, d)
+end
+
+-- a text for one tab-separated field
+function T.clean(s) return (tostring(s or ''):gsub('[\t\r\n]+', ' '):gsub('^%s+', ''):gsub('%s+$', '')) end
+
+-- write the file; rows are tab-separated lines. True when written
+function T.write(file, app, rows)
+  local ok, done = pcall(function()
+    if not (ctx.files and ctx.files.folder) then return false end
+    local pub = ctx.files:folder('Public')
+    if not pub then return false end
+    local id = tostring(ctx.files.path or ''):match('([^/]+)$') or file
+    local upd = ''
+    pcall(function()
+      local n = ctx.clock:now()
+      if n and n.valid and n.year then upd = string.format('%04d-%02d-%02d', n.year, n.month, n.day) end
+    end)
+    local text = 'app\t' .. app .. '\nid\t' .. id .. '\nupdated\t' .. upd .. '\n'
+      .. table.concat(rows, '\n') .. (#rows > 0 and '\n' or '')
+    pcall(function() pub:mkdir('Reading Home') end)
+    local r = pub:write('Reading Home/' .. file .. '.txt', text)
+    return r ~= nil and r ~= false
+  end)
+  return ok and done
+end
+
+return T
+end
+
 __mods['cal'] = function()
 -- Calendar pieces shared by the app (src/main.lua) and the lock screen (lockscreen.lua, which
 -- carries its own copy: lock entries load alone): dates without `os`, an iCalendar (RFC 5545
@@ -1440,9 +1495,14 @@ end
 -- deleted from their box. They live in an iCalendar file the user can see and take,
 -- AppFiles/calendar/My calendar.ics (ctx.files), read again at every start (so it can be edited
 -- elsewhere too) and written after every change, with its c<hash>.txt for the lock screen.
+--
+-- For Reading Home ("From your apps") the events of today and the next 13 days go to
+-- Public/Reading Home/calendar.txt (tools/gamekit/today.lua) whenever they change: at the start,
+-- after a sync and after a change to My calendar (never in on_leave).
 
 local C = require('cal')
 local V = require('views')
+local TD = require('today')
 local W, H = kit.W, kit.H
 local DAY = 86400
 local TAB_H, TOP, BODY_H = 52, 104, 584
@@ -1526,6 +1586,24 @@ local function load_local(c)
   kit.write(C.cache_name(c.url), C.cache_text(c.events, e, OFF, c.bytes, 0))
 end
 
+-- Reading Home's file: the shown events of today and the next 13 days, at most 60, by start
+local function write_today()
+  pcall(function()
+    pcall(function() ctx.budget:extend() end)
+    local _e, _w, today = clock()
+    local rows = {}
+    for _k, it in ipairs(C.between(cals, today * DAY, (today + 14) * DAY, OFF)) do
+      if #rows >= 60 then break end
+      local day = it.s // DAY
+      if it.ad and day < today then day = today end      -- all day since before today: today too
+      if day >= today then
+        rows[#rows + 1] = 'event\t' .. TD.ymd(day) .. ' ' .. (it.ad and 'all-day' or C.hm(it.s)) .. '\t' .. TD.clean(it.sum)
+      end
+    end
+    TD.write('calendar', 'Calendar', rows)
+  end)
+end
+
 local function save_local(c)
   local e = clock()
   local text = C.ics_text(c.events, e)
@@ -1535,6 +1613,7 @@ local function save_local(c)
   c.updated, c.bytes = e, #text
   kit.write(C.cache_name(c.url), C.cache_text(c.events, e, OFF, #text, 0))
   data_ver = data_ver + 1
+  write_today()
 end
 local function load_all()
   local t = kit.kv(kit.read('settings.txt'))
@@ -1567,6 +1646,7 @@ local function after_sync()
   for _k, c in ipairs(cals) do if c.on and c.err then bad[#bad + 1] = c.name .. ': ' .. c.err end end
   status = #bad > 0 and table.concat(bad, '; ') or (sync_done > 0 and 'Synced.' or nil)
   data_ver = data_ver + 1
+  write_today()
 end
 
 -- -> 'again' when the calendar should be asked once more, as it is (gzip could not be unpacked)
@@ -1983,7 +2063,7 @@ local function calendar_box(c)
     title = c.name, lines = info, cancel = kit.close,
     rows = {
       { { c.on and 'Hide' or 'Show', function()
-          c.on = not c.on; save_list(); data_ver = data_ver + 1; kit.close()
+          c.on = not c.on; save_list(); data_ver = data_ver + 1; write_today(); kit.close()
           if c.on and not c.events then sync(false, c) end
         end },
         { 'Rename', function()
@@ -1999,7 +2079,7 @@ local function calendar_box(c)
                      cancel = kit.close, rows = { { { 'Delete', function()
                        for k, x in ipairs(cals) do if x == c then table.remove(cals, k); break end end
                        if not is_local(c) then pcall(function() ctx.storage:remove(C.cache_name(c.url)) end) end
-                       save_list(); data_ver = data_ver + 1; kit.close()
+                       save_list(); data_ver = data_ver + 1; write_today(); kit.close()
                      end }, { 'Cancel', kit.close } } } })
         end },
         { 'Close', kit.close } },
@@ -2329,6 +2409,7 @@ function on_load(c)
   local ok, e = pcall(function()
     load_all()
     go_today()
+    write_today()                       -- from the cache; again after a sync
     -- the reader closed the app during the last sync: say where, don't start one at once, and
     -- when it was unpacking, ask for the file as it is from now on
     local last = kit.read('sync_step.txt')

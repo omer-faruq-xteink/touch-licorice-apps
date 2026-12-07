@@ -45,6 +45,7 @@ local function every_text(m)
 end
 local msg, ERR = nil, nil
 local R = nil                   -- lib/remote.lua once loaded
+local TD = require('today')     -- for Reading Home (tools/gamekit/today.lua)
 
 -- every list on the screen: the local ones, then Todoist's and Google's
 local function all()
@@ -198,10 +199,37 @@ local function write_lock()
   end
 end
 
-local function save()
+-- Reading Home's "From your apps" (Public/Reading Home/tasks.txt): every open item with the day
+-- it is due ("-" for none), and a ticked repeating item from the day it comes back, so today's and
+-- late ones can be counted there without this app running; the services' items with their dates
+local function write_today()
+  local rows = {}
+  local function add(day, text) rows[#rows + 1] = 'task\t' .. day .. '\t' .. TD.clean(text) end
+  for _k, l in ipairs(lists) do
+    for _j, it in ipairs(l.items) do
+      local d = due(it)
+      if not it.done then add(d and iso(d) or '-', it.text)
+      elseif d then add(iso(d), it.text) end
+    end
+  end
+  if R then
+    for _k, l in ipairs(R.lists()) do
+      for _j, it in ipairs(l.items or {}) do
+        if not it.done then add(type(it.due) == 'string' and it.due:match('^%d%d%d%d%-%d%d%-%d%d') or '-', it.text) end
+      end
+    end
+  end
+  while #rows > 200 do table.remove(rows) end
+  TD.write('tasks', 'Tasks', rows)
+end
+
+-- leaving: on_leave has 1 s and cannot extend it, so the file for Reading Home is left out there
+-- (it was written when the change was made)
+local function save(leaving)
   kit.write('lists.txt', serialize())
   kit.write('settings.txt', 'lock=' .. (lock_name or '') .. '\nopen=' .. cur .. '\nevery=' .. lock_every)
   write_lock()
+  if not leaving then pcall(write_today) end
 end
 
 -- the services' code, loaded the first time it is needed
@@ -215,6 +243,7 @@ local function remote()
       if cur > #all() then cur, screen = 1, 'lists' end
     end
     write_lock()
+    pcall(write_today)
   end })
   R.load()
   return R
@@ -242,7 +271,7 @@ end
 
 local function tick(it)
   local l = current()
-  if l.src then remote().tick(l, it); write_lock(); return end
+  if l.src then remote().tick(l, it); write_lock(); pcall(write_today); return end
   it.done = not it.done
   if it.done and it.every then it.last = local_day() end
   save()
@@ -695,6 +724,7 @@ function on_load(c)
   local ok, e = pcall(function()
     load()
     refresh_due()
+    pcall(write_today)
     -- the services' code only when one is set up (or its file was just put on the card)
     -- an account file just put in AppFiles/tasks: todoist.txt, google-work.txt, ...
     local function card()
@@ -713,7 +743,7 @@ function on_load(c)
   end)
   if not ok then ERR = tostring(e) end
 end
-function on_leave() pcall(save) end
+function on_leave() pcall(save, true) end
 
 if rawget(_G, '__TEST') then
   __TEST.api = { lists = function() return all() end, screen = function() return screen end, cur = function() return cur end,

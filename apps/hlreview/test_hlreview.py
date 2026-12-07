@@ -21,7 +21,8 @@ ctx.files = { folder = function(self, name)
     size = function(self, n) if pub[n] then return #pub[n] end return nil, 'not_found' end,
     read = function(self, n, off, len) pub_reads[#pub_reads + 1] = off; local s = pub[n]; if not s then return nil, 'not_found' end
       return s:sub(off + 1, off + len) end,
-    write = function() error('MyClippings.txt must never be written') end,
+    write = function(self, n, d) if n:match('^Reading Home/') then pub[n] = d; return true end error('MyClippings.txt must never be written') end,
+    mkdir = function() return true end,
     append = function() error('MyClippings.txt must never be written') end }
 end }
 ctx.budget = { extend = function() return true end }
@@ -54,6 +55,8 @@ L.globals().pub['MyClippings.txt'] = ''.join(hl(i) for i in range(7))
 g.restart()
 t = g.texts()
 assert 'Highlight Review' in t and 'Today: 5 highlights' in t and 'Start' in t, t
+today_file = str(L.globals().pub['Reading Home/hlreview.txt'] or '')
+assert 'app	Highlight Review' in today_file and 'due	2025-11-29	5' in today_file, today_file
 assert str(g.store['read.txt']) == str(len(L.globals().pub['MyClippings.txt'].encode() if isinstance(L.globals().pub['MyClippings.txt'], str) else L.globals().pub['MyClippings.txt'])), g.store['read.txt']
 first_size = int(str(g.store['read.txt']))
 L.globals().pub['MyClippings.txt'] = L.globals().pub['MyClippings.txt'] + hl(7) + hl(8)
@@ -399,5 +402,14 @@ g.restart()
 assert int(L.globals().appends) == 2 and int(L.eval('#inbox_recs')) == 0, 'the app acknowledges it without exporting it again'
 assert len(A().ix()['items']) == items_before + 2
 g.no_err()
+# opened from Reading Home with one highlight: its page at once
+some = next(iter(A().ix()['byid'].keys()))
+L.execute(f"ctx.launch = {{ source = 'app', open = {{ page = 'highlight', id = '{some}' }} }}")
+g.restart()
+assert A().screen() == 'item' and str(A().current()) == str(some), (A().screen(), A().current(), some)
+L.execute("ctx.launch = { source = 'app', open = { page = 'highlight', id = 'ffffffff' } }")
+g.restart()
+assert A().screen() == 'home', 'an unknown highlight: the app opens as usual'
+L.execute("ctx.launch = nil")
 print('hlreview: reader actions OK')
 print('hlreview tests passed')

@@ -26,5 +26,5 @@ def bundle_lock():
 
 
 if __name__ == '__main__':
-    bundle.bundle(HERE)
+    bundle.bundle(HERE, shared=('today',))
     bundle_lock()

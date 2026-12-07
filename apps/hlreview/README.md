@@ -32,6 +32,8 @@ often, the ones you forget sooner. No network, no account.
   opens ("2 highlights exported from your books"), and so does its lock screen when it is on; a
   passage exported twice is written once. To hide the button, turn Highlight Review's actions off
   in the reader's settings (the app cannot do it).
+- **From Reading Home:** a tap on its highlight of the day opens that highlight's page here (Review
+  now, Hide); Back goes to All highlights.
 - MyClippings.txt is never rewritten or shortened: the reading apps and Export highlight only add
   to its end, and each start reads only what was added since. A Kindle's own `My Clippings.txt`
   is not read.

@@ -183,6 +183,73 @@ end
 return kit
 end)()
 
+local __mods, __loaded = {}, {}
+local function require(n)
+  local v = __loaded[n]
+  if v ~= nil then return v end
+  local f = __mods[n]
+  if not f then error('module not found: ' .. tostring(n)) end
+  v = f()
+  if v == nil then v = true end
+  __loaded[n] = v
+  return v
+end
+
+__mods['today'] = function()
+-- What an app has for today, for Reading Home (apps/inkhome, "From your apps"): written to
+-- Public/Reading Home/<file>.txt (permission folders, api 2.31 or later) when the app's data
+-- changes, never in on_leave (1 s there, not extendable).
+--
+--   app      Anki                    the name shown
+--   id       u-1a2b3c4d              this app's id (from ctx.files.path), to open it
+--   updated  2026-12-07
+--   then the schedule rows the app gives, e.g. "due <date> <n>", "task <date|-> <text>",
+--   "event <date> <HH:MM|all-day> <text>" (tab separated)
+--
+-- A schedule rather than a count, so Reading Home can work out today without the app running.
+
+local T = {}
+
+-- days since 1970-01-01 (a local day number) to "YYYY-MM-DD" (H. Hinnant's civil_from_days)
+function T.ymd(z)
+  z = z + 719468
+  local era = (z >= 0 and z or z - 146096) // 146097
+  local doe = z - era * 146097
+  local yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+  local doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+  local mp = (5 * doy + 2) // 153
+  local d = doy - (153 * mp + 2) // 5 + 1
+  local m = mp < 10 and mp + 3 or mp - 9
+  return string.format('%04d-%02d-%02d', yoe + era * 400 + (m <= 2 and 1 or 0), m, d)
+end
+
+-- a text for one tab-separated field
+function T.clean(s) return (tostring(s or ''):gsub('[\t\r\n]+', ' '):gsub('^%s+', ''):gsub('%s+$', '')) end
+
+-- write the file; rows are tab-separated lines. True when written
+function T.write(file, app, rows)
+  local ok, done = pcall(function()
+    if not (ctx.files and ctx.files.folder) then return false end
+    local pub = ctx.files:folder('Public')
+    if not pub then return false end
+    local id = tostring(ctx.files.path or ''):match('([^/]+)$') or file
+    local upd = ''
+    pcall(function()
+      local n = ctx.clock:now()
+      if n and n.valid and n.year then upd = string.format('%04d-%02d-%02d', n.year, n.month, n.day) end
+    end)
+    local text = 'app\t' .. app .. '\nid\t' .. id .. '\nupdated\t' .. upd .. '\n'
+      .. table.concat(rows, '\n') .. (#rows > 0 and '\n' or '')
+    pcall(function() pub:mkdir('Reading Home') end)
+    local r = pub:write('Reading Home/' .. file .. '.txt', text)
+    return r ~= nil and r ~= false
+  end)
+  return ok and done
+end
+
+return T
+end
+
 -- Anki flashcards for XTOS Licorice, API 2.9 (uses tools/gamekit).
 --
 -- Decks: the built-in English deck (this package's data section: en_info.txt, en_c000.txt ...),
@@ -205,6 +272,11 @@ end)()
 --
 -- Lock screen: long-press a deck, Lock screen. lockscreen.lua then shows its next cards from
 -- lock_cards.txt, which this app rewrites when the deck list shows and when it is left.
+--
+-- Reading Home: Public/Reading Home/anki.txt (tools/gamekit/today.lua) holds the cards due on each
+-- of the next days over all decks and today's new cards, rewritten when the deck list shows.
+
+local TD = require('today')            -- what is due, for Reading Home (tools/gamekit/today.lua)
 
 local W, H = kit.W, kit.H
 local BTN_Y, BTN_H = 704, 72
@@ -319,19 +391,20 @@ local function now_sec()
   return (okm and tonumber(ms)) and math.floor(tonumber(ms) / 1000) or 0
 end
 
--- today's number in local time: the offset from the wall clock, rounded to a quarter hour
-local function today()
+-- the local time's offset from UTC in seconds: from the wall clock, rounded to a quarter hour
+local function local_off()
   local ok, t = pcall(function() return ctx.clock:now() end)
-  local e = now_sec()
   if ok and type(t) == 'table' and tonumber(t.hour) then
     local wall = tonumber(t.hour) * 3600 + (tonumber(t.minute) or 0) * 60 + (tonumber(t.second) or 0)
-    local off = (wall - e % 86400) % 86400
+    local off = (wall - now_sec() % 86400) % 86400
     if off > 14 * 3600 then off = off - 86400 end
-    off = math.floor(off / 900 + 0.5) * 900
-    return (e + off) // 86400
+    return math.floor(off / 900 + 0.5) * 900
   end
-  return e // 86400
+  return 0
 end
+
+-- today's number in local time
+local function today() return (now_sec() + local_off()) // 86400 end
 
 ------------------------------------------------------------------ decks
 
@@ -627,29 +700,62 @@ local function open_deck(d)
   save_state(d)
 end
 
--- due and new counts for the deck list, without opening the deck
-local function summary(d)
+-- due and new counts for the deck list, without opening the deck. It also adds the cards due on
+-- each local day from today (td, offset off) to today + AHEAD into days[0 .. AHEAD] (overdue ones
+-- on today): every progress file whose earliest due falls in those days is read once, only the
+-- due times taken from it (no records kept)
+local AHEAD = 30
+local function summary(d, days, td, off)
   local s = load_state(d)
   local now, due = now_sec(), 0
+  local stop = (td + AHEAD + 1) * 86400 - off    -- the end of the last day, in epoch seconds
   for k, m in pairs(s.mins) do
-    if m <= now then
-      local t = k == 'own' and load_prog(d, 'own') or load_prog(d, k)
-      for _j, r in pairs(t) do if r.due <= now then due = due + 1 end end
+    if m < stop then
+      pcall(function() ctx.budget:extend() end)
+      for line in lines(sread(pname(d, k)) or '') do
+        local u = tonumber(line:match('^%S+ (%-?%d+) '))
+        if u then
+          if u <= now then due = due + 1 end
+          if u < stop then
+            local i = math.max(0, (u + off) // 86400 - td)
+            days[i] = days[i] + 1
+          end
+        end
+      end
     end
   end
   local left = d.source == 'own' and 0 or math.max(0, d.cards - s.next)
   return due, math.min(math.max(0, settings.new_per_day - s.new), left)
 end
 
--- the deck list's numbers, worked out when the list is shown, not on every redraw
+-- Reading Home's "From your apps" (Public/Reading Home/anki.txt): the review cards due on each
+-- day ahead over all decks, so its count stays right while Anki is not opened, and the new cards
+-- still allowed today. Days without cards are left out
+local function write_today(days, td, new)
+  local rows = {}
+  for i = 0, AHEAD do
+    if days[i] > 0 then rows[#rows + 1] = 'due\t' .. TD.ymd(td + i) .. '\t' .. days[i] end
+  end
+  rows[#rows + 1] = 'new\t' .. new
+  TD.write('anki', 'Anki', rows)
+end
+
+-- the deck list's numbers, worked out when the list is shown, not on every redraw; then the
+-- file for Reading Home
 local function refresh_summaries()
+  local off = local_off()
+  local td = (now_sec() + off) // 86400
+  local days, new = {}, 0
+  for i = 0, AHEAD do days[i] = 0 end
   for _k, d in ipairs(decks) do
-    d.due, d.new = summary(d)
+    d.due, d.new = summary(d, days, td, off)
+    new = new + d.new
     if d.source == 'own' then
       d.cards = 0
       for l in lines(sread('my_own.txt') or '') do if l ~= '' then d.cards = d.cards + 1 end end
     end
   end
+  write_today(days, td, new)
 end
 ------------------------------------------------------------------ lock screen
 

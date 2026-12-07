@@ -16,14 +16,23 @@ EXTRA = r'''
 ctx.storage.list = function(self) local t = {} for k in pairs(store) do t[#t + 1] = k end return t end
 ctx.storage.remove = function(self, n) store[n] = nil end
 fake_epoch = 1761480000 + 9 * 3600         -- a morning, UTC
+fake_off = 0                               -- the local time's offset from UTC
 ctx.clock.now = function(self)
-  local d = fake_epoch % 86400
+  local d = (fake_epoch + fake_off) % 86400
   return { epoch_sec = fake_epoch, hour = d // 3600, minute = (d % 3600) // 60, second = d % 60 }
 end
 ctx.package = { open_text = function(self, name, opts)
   local f = io.open(DATA .. name, 'rb')
   if not f then return nil end
   return { read_line = function(self) return f:read('l') end, close = function(self) f:close() end }
+end }
+-- the Public folder (permission folders), for Reading Home's file
+pub, pub_dirs, pub_writes = {}, {}, 0
+ctx.files = { folder = function(self, name)
+  if name ~= 'Public' then return nil, 'invalid_argument' end
+  return { path = '/Public',
+    write = function(self, n, d) pub[n] = d; pub_writes = pub_writes + 1; return true end,
+    mkdir = function(self, n) pub_dirs[n] = true; return true end }
 end }
 '''
 g = Game(HERE)
@@ -62,6 +71,62 @@ t = g.texts()
 assert 'Anki' in t and 'English words B2-C1' in t and 'My cards' in t, t
 assert '1438 cards    due 0    new 15' in t, t
 assert 'New/day 15' in t and 'Help' in t
+
+# Reading Home's "From your apps": Public/Reading Home/anki.txt, the review cards due on each day
+# ahead (overdue ones on today) over all decks and the new cards still allowed today
+import datetime
+
+
+def ymd(day):
+    return (datetime.date(1970, 1, 1) + datetime.timedelta(days=day)).isoformat()
+
+
+def home():
+    text = str(g.g.pub['Reading Home/anki.txt'] or '')
+    rows = [l.split('\t') for l in text.split('\n') if l]
+    return text, {r[1]: int(r[2]) for r in rows if r[0] == 'due'}, {r[0]: r[1] for r in rows if len(r) == 2}
+
+
+text, due, info = home()
+assert text.startswith('app\tAnki\n') and g.g.pub_dirs['Reading Home'], text
+assert due == {} and info['new'] == '15', text                 # nothing studied yet: the built-in deck's 15
+
+NOW = int(g.L.eval('fake_epoch'))
+DAY = NOW // 86400                                             # 21:00 UTC
+recs = [(0, NOW - 3 * 86400), (1, NOW - 3600), (2, NOW + 1800),  # overdue, overdue, later today
+        (3, NOW + 2 * 86400), (4, NOW + 2 * 86400 + 60),       # in two days
+        (5, NOW + 10 * 86400), (6, NOW + 40 * 86400)]          # in ten days; past the 30 days
+g.store['rh_info.txt'] = 'name=Home test\ncards=10\nshards=1\nper=100\n'
+g.store['rh_c000.txt'] = ''.join(f'{k}\tfront {k}\tback {k}\n' for k in range(10))
+g.store['rh_p000.txt'] = ''.join(f'{k} {u} 5 5 2 0 {u - 5 * 86400} r\n' for k, u in recs)
+g.store['rh_st.txt'] = f'next=7\nday={DAY}\nnew=0\nmins=0:{NOW - 3 * 86400}'
+g.restart()
+text, due, info = home()
+assert due == {ymd(DAY): 3, ymd(DAY + 2): 2, ymd(DAY + 10): 1}, text
+assert info['new'] == '18', text                               # 15 of the built-in deck, the 3 left here
+# study the two overdue cards (Easy) and one new card, then back to the deck list: rewritten
+g.tap(*deck_row('Home test'))
+for _ in range(3):
+    g.tap(240, 300); rate(4)
+writes = int(g.g.pub_writes)
+g.L.execute("on_input(ctx, {type='key', key='back', phase='up'})")
+assert str(A().screen()) == 'decks' and int(g.g.pub_writes) == writes + 1
+text, due, info = home()
+assert due[ymd(DAY)] == 1 and due[ymd(DAY + 2)] == 2 and info['new'] == '17', text
+assert due[ymd(DAY + 10)] == 1 and due[ymd(DAY + 14)] == 1, text  # the new card: Easy, 14 days
+g.L.execute('on_leave()')
+assert int(g.g.pub_writes) == writes + 1, 'never written in on_leave'
+# local days: four hours east of UTC it is already 01:00 tomorrow there
+g.L.execute(f'fake_off = 4 * 3600')
+g.restart()
+text, due, info = home()
+assert due[ymd(DAY + 1)] == 1 and due[ymd(DAY + 3)] == 2 and ymd(DAY) not in due, text
+g.L.execute('fake_off = 0')
+for k in [k for k in g.store if str(k).startswith('rh_')]:
+    g.store[k] = None
+g.restart()
+text, due, info = home()
+assert due == {} and info['new'] == '15', text
 
 # study the built-in deck: 15 new cards, the first word of the deck
 g.tap(*deck_row('English words B2-C1'))

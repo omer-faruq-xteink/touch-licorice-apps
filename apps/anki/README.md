@@ -22,6 +22,8 @@ Anki deck converted on a computer.
   30 minutes; the firmware asks once to make Anki the lock screen (it needs Settings > Display >
   Off wallpaper on *Default*, and replaces another app's lock screen such as Notes'). Long-press
   the deck again for **Lock screen off**.
+- **Reading Home**: Anki writes `Public/Reading Home/anki.txt` (the cards due on each of the next
+  30 days and today's new cards) for Reading Home's "From your apps" ("Anki: 12 cards due").
 
 ## Words from your books
 
