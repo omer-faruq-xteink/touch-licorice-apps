@@ -1,4 +1,14 @@
 {
+  "aichat": {
+    "name": "AI Chat",
+    "app_id": "aichat",
+    "listing_id": "",
+    "project_id": "ea07f546-a5ce-48ff-845e-b6cc9bf4415a",
+    "release_version": "1.0.0",
+    "status": "in review",
+    "live_version": "",
+    "submitted": "2026-12-08"
+  },
   "anki": {
     "name": "Anki",
     "app_id": "anki",
@@ -8,6 +18,26 @@
     "status": "in review",
     "live_version": "1.1.0",
     "submitted": "2026-12-07"
+  },
+  "backgammon": {
+    "name": "Backgammon",
+    "app_id": "backgammon",
+    "listing_id": "",
+    "project_id": "eca078ae-b008-4f88-bc03-92f201b1714c",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-04"
+  },
+  "bookworm": {
+    "name": "Bookworm",
+    "app_id": "bookworm",
+    "listing_id": "",
+    "project_id": "3c24e555-c442-42a7-bcc9-05ab60b1e975",
+    "release_version": "1.1.0",
+    "status": "published",
+    "live_version": "1.1.0",
+    "submitted": "2026-11-08"
   },
   "calculator": {
     "name": "Calculator",
@@ -29,11 +59,41 @@
     "live_version": "1.2.1",
     "submitted": "2026-12-07"
   },
+  "casefiles": {
+    "name": "Case Files",
+    "app_id": "casefiles",
+    "listing_id": "",
+    "project_id": "42efc232-ad42-47d2-8b09-71fe89051741",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-06"
+  },
+  "checkers": {
+    "name": "Checkers",
+    "app_id": "checkers",
+    "listing_id": "",
+    "project_id": "6cea5da4-eaf2-42fe-b5ea-35632a8f74b9",
+    "release_version": "1.0.1",
+    "status": "published",
+    "live_version": "1.0.1",
+    "submitted": "2026-11-15"
+  },
   "chess": {
     "name": "Chess puzzles",
     "app_id": "chess",
     "listing_id": "u_3d83a98143704c7a9ae504446dd50101",
     "project_id": "835f1944-5c56-492c-a83d-f0348e3844cd",
+    "release_version": "1.0.1",
+    "status": "published",
+    "live_version": "1.0.1",
+    "submitted": "2026-11-15"
+  },
+  "chessplay": {
+    "name": "Chess",
+    "app_id": "chessplay",
+    "listing_id": "",
+    "project_id": "eb70de48-11b6-4061-baca-04d77e071955",
     "release_version": "1.0.1",
     "status": "published",
     "live_version": "1.0.1",
@@ -48,6 +108,16 @@
     "status": "published",
     "live_version": "1.0.1",
     "submitted": "2026-11-15"
+  },
+  "delve": {
+    "name": "Delve",
+    "app_id": "delve",
+    "listing_id": "",
+    "project_id": "f48f0c06-c0cf-4cec-a8c9-8c0523c558e6",
+    "release_version": "1.1.0",
+    "status": "published",
+    "live_version": "1.1.0",
+    "submitted": "2026-12-04"
   },
   "dict": {
     "name": "Dictionary",
@@ -109,6 +179,36 @@
     "live_version": "1.0.2",
     "submitted": "2026-11-15"
   },
+  "hlreview": {
+    "name": "Highlight Review",
+    "app_id": "hlreview",
+    "listing_id": "u_27aea0bfcc2e45208f2d59895d8b067e",
+    "project_id": "44029e1d-cfad-420f-b621-a8ceed0a804c",
+    "release_version": "1.1.0",
+    "status": "in review",
+    "live_version": "1.0.0",
+    "submitted": "2026-12-07"
+  },
+  "icebound": {
+    "name": "Icebound",
+    "app_id": "icebound",
+    "listing_id": "",
+    "project_id": "40ecbc96-ad7d-42b3-83bb-0992d9ce21a5",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-14"
+  },
+  "inkhome": {
+    "name": "Reading Home",
+    "app_id": "inkhome",
+    "listing_id": "",
+    "project_id": "3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3",
+    "release_version": "1.0.0",
+    "status": "in review",
+    "live_version": "",
+    "submitted": "2026-12-08"
+  },
   "instapaper": {
     "name": "Instapaper",
     "app_id": "instapaper",
@@ -148,6 +248,16 @@
     "status": "published",
     "live_version": "1.0.1",
     "submitted": "2026-11-15"
+  },
+  "lamplighter": {
+    "name": "Lamplighter",
+    "app_id": "lamplighter",
+    "listing_id": "",
+    "project_id": "735ff7d3-4a31-4246-8daa-2473307dbe83",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-06"
   },
   "lightsout": {
     "name": "Lights Out",
@@ -209,6 +319,16 @@
     "live_version": "1.0.1",
     "submitted": "2026-11-15"
   },
+  "notebook": {
+    "name": "Notebook",
+    "app_id": "notebook",
+    "listing_id": "",
+    "project_id": "bfdb56a1-5848-4583-8085-63262ad00636",
+    "release_version": "1.1.0",
+    "status": "in review",
+    "live_version": "1.0.1",
+    "submitted": "2026-12-07"
+  },
   "notes": {
     "name": "Notes",
     "app_id": "notes",
@@ -218,6 +338,16 @@
     "status": "published",
     "live_version": "1.1.2",
     "submitted": "2026-11-15"
+  },
+  "offlinemap": {
+    "name": "Offline Map",
+    "app_id": "offlinemap",
+    "listing_id": "u_bd72b15b5cfc4dfaa808ab9e6958fb25",
+    "project_id": "7f57203c-f82e-4665-88e8-549f97c8cca2",
+    "release_version": "1.1.2",
+    "status": "published",
+    "live_version": "1.1.2",
+    "submitted": "2026-11-30"
   },
   "pegsolitaire": {
     "name": "Peg Solitaire",
@@ -229,6 +359,36 @@
     "live_version": "1.0.1",
     "submitted": "2026-11-15"
   },
+  "pianofollow": {
+    "name": "Piano Follow",
+    "app_id": "pianofollow",
+    "listing_id": "",
+    "project_id": "c4df4a87-1974-41e8-a519-54004eba26a0",
+    "release_version": "1.0.0",
+    "status": "published",
+    "submitted": "2026-11-12",
+    "live_version": "1.0.0"
+  },
+  "portwren": {
+    "name": "Port Wren",
+    "app_id": "portwren",
+    "listing_id": "",
+    "project_id": "b4065093-1a41-46a9-a686-083806b27f9c",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-14"
+  },
+  "queens": {
+    "name": "Queens",
+    "app_id": "queens",
+    "listing_id": "",
+    "project_id": "bf6810f5-1e65-4774-8cf2-4428f90b18d5",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-03"
+  },
   "readwise": {
     "name": "Readwise",
     "app_id": "readwise",
@@ -238,6 +398,16 @@
     "status": "published",
     "live_version": "1.7.0",
     "submitted": "2026-12-06"
+  },
+  "riverstead": {
+    "name": "Riverstead",
+    "app_id": "riverstead",
+    "listing_id": "",
+    "project_id": "298e583e-2292-44f7-837f-dc4a34d6440f",
+    "release_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.0.0",
+    "submitted": "2026-11-14"
   },
   "rss": {
     "name": "RSS",
@@ -339,6 +509,16 @@
     "live_version": "1.0.2",
     "submitted": "2026-11-30"
   },
+  "timekeeper": {
+    "name": "Timekeeper",
+    "app_id": "timekeeper",
+    "listing_id": "",
+    "project_id": "d80faaff-07e6-4c30-8d38-a15a1ee79e64",
+    "release_version": "1.0.1",
+    "status": "published",
+    "live_version": "1.0.1",
+    "submitted": "2026-11-10"
+  },
   "tsumego": {
     "name": "Go problems",
     "app_id": "tsumego",
@@ -368,6 +548,16 @@
     "status": "published",
     "live_version": "1.1.1",
     "submitted": "2026-11-14"
+  },
+  "web": {
+    "name": "Web Browser",
+    "app_id": "web",
+    "listing_id": "",
+    "project_id": "f5c8a90e-b066-4dc1-8bea-2865a2807bf5",
+    "release_version": "1.1.0",
+    "status": "published",
+    "live_version": "1.1.0",
+    "submitted": "2026-12-06"
   },
   "wikipedia": {
     "name": "Wikipedia",
@@ -409,116 +599,6 @@
     "live_version": "1.0.2",
     "submitted": "2026-11-15"
   },
-  "delve": {
-    "name": "Delve",
-    "app_id": "delve",
-    "listing_id": "",
-    "project_id": "f48f0c06-c0cf-4cec-a8c9-8c0523c558e6",
-    "release_version": "1.1.0",
-    "status": "published",
-    "live_version": "1.1.0",
-    "submitted": "2026-12-04"
-  },
-  "chessplay": {
-    "name": "Chess",
-    "app_id": "chessplay",
-    "listing_id": "",
-    "project_id": "eb70de48-11b6-4061-baca-04d77e071955",
-    "release_version": "1.0.1",
-    "status": "published",
-    "live_version": "1.0.1",
-    "submitted": "2026-11-15"
-  },
-  "checkers": {
-    "name": "Checkers",
-    "app_id": "checkers",
-    "listing_id": "",
-    "project_id": "6cea5da4-eaf2-42fe-b5ea-35632a8f74b9",
-    "release_version": "1.0.1",
-    "status": "published",
-    "live_version": "1.0.1",
-    "submitted": "2026-11-15"
-  },
-  "bookworm": {
-    "name": "Bookworm",
-    "app_id": "bookworm",
-    "listing_id": "",
-    "project_id": "3c24e555-c442-42a7-bcc9-05ab60b1e975",
-    "release_version": "1.1.0",
-    "status": "published",
-    "live_version": "1.1.0",
-    "submitted": "2026-11-08"
-  },
-  "queens": {
-    "name": "Queens",
-    "app_id": "queens",
-    "listing_id": "",
-    "project_id": "bf6810f5-1e65-4774-8cf2-4428f90b18d5",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-03"
-  },
-  "backgammon": {
-    "name": "Backgammon",
-    "app_id": "backgammon",
-    "listing_id": "",
-    "project_id": "eca078ae-b008-4f88-bc03-92f201b1714c",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-04"
-  },
-  "notebook": {
-    "name": "Notebook",
-    "app_id": "notebook",
-    "listing_id": "",
-    "project_id": "bfdb56a1-5848-4583-8085-63262ad00636",
-    "release_version": "1.1.0",
-    "status": "in review",
-    "live_version": "1.0.1",
-    "submitted": "2026-12-07"
-  },
-  "casefiles": {
-    "name": "Case Files",
-    "app_id": "casefiles",
-    "listing_id": "",
-    "project_id": "42efc232-ad42-47d2-8b09-71fe89051741",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-06"
-  },
-  "lamplighter": {
-    "name": "Lamplighter",
-    "app_id": "lamplighter",
-    "listing_id": "",
-    "project_id": "735ff7d3-4a31-4246-8daa-2473307dbe83",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-06"
-  },
-  "timekeeper": {
-    "name": "Timekeeper",
-    "app_id": "timekeeper",
-    "listing_id": "",
-    "project_id": "d80faaff-07e6-4c30-8d38-a15a1ee79e64",
-    "release_version": "1.0.1",
-    "status": "published",
-    "live_version": "1.0.1",
-    "submitted": "2026-11-10"
-  },
-  "pianofollow": {
-    "name": "Piano Follow",
-    "app_id": "pianofollow",
-    "listing_id": "",
-    "project_id": "c4df4a87-1974-41e8-a519-54004eba26a0",
-    "release_version": "1.0.0",
-    "status": "published",
-    "submitted": "2026-11-12",
-    "live_version": "1.0.0"
-  },
   "xkcd": {
     "name": "xkcd",
     "app_id": "xkcd",
@@ -528,65 +608,5 @@
     "status": "in review",
     "live_version": "1.2.0",
     "submitted": "2026-12-07"
-  },
-  "portwren": {
-    "name": "Port Wren",
-    "app_id": "portwren",
-    "listing_id": "",
-    "project_id": "b4065093-1a41-46a9-a686-083806b27f9c",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-14"
-  },
-  "riverstead": {
-    "name": "Riverstead",
-    "app_id": "riverstead",
-    "listing_id": "",
-    "project_id": "298e583e-2292-44f7-837f-dc4a34d6440f",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-14"
-  },
-  "icebound": {
-    "name": "Icebound",
-    "app_id": "icebound",
-    "listing_id": "",
-    "project_id": "40ecbc96-ad7d-42b3-83bb-0992d9ce21a5",
-    "release_version": "1.0.0",
-    "status": "published",
-    "live_version": "1.0.0",
-    "submitted": "2026-11-14"
-  },
-  "offlinemap": {
-    "name": "Offline Map",
-    "app_id": "offlinemap",
-    "listing_id": "u_bd72b15b5cfc4dfaa808ab9e6958fb25",
-    "project_id": "7f57203c-f82e-4665-88e8-549f97c8cca2",
-    "release_version": "1.1.2",
-    "status": "published",
-    "live_version": "1.1.2",
-    "submitted": "2026-11-30"
-  },
-  "hlreview": {
-    "name": "Highlight Review",
-    "app_id": "hlreview",
-    "listing_id": "u_27aea0bfcc2e45208f2d59895d8b067e",
-    "project_id": "44029e1d-cfad-420f-b621-a8ceed0a804c",
-    "release_version": "1.1.0",
-    "status": "in review",
-    "live_version": "1.0.0",
-    "submitted": "2026-12-07"
-  },
-  "web": {
-    "name": "Web Browser",
-    "app_id": "web",
-    "listing_id": "",
-    "project_id": "f5c8a90e-b066-4dc1-8bea-2865a2807bf5",
-    "release_version": "1.1.0",
-    "status": "published",
-    "live_version": "1.1.0",
-    "submitted": "2026-12-06"
   }
 }

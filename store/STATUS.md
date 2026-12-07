@@ -87,12 +87,14 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wordclock` | Word Clock | `wordclock` | 1.0.0 | published | 1.0.0 | 2026-11-15 | `cbe64711-6b8e-455e-8394-4a12e4435fbe` |
 | `wordhive` | Word Hive | `wordhive` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `7e35f8f2-a168-4c3c-b22a-492b83ef84ac` |
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
+| `aichat` | AI Chat | `aichat` | 1.0.0 | in review | - | 2026-12-08 | `ea07f546-a5ce-48ff-845e-b6cc9bf4415a` |
 | `anki` | Anki | `anki` | 1.2.0 | in review | 1.1.0 | 2026-12-07 | `d5ba24db-e60d-4be6-a0d8-2ed2a7896d48` |
 | `calendar` | Calendar | `calendar` | 1.3.0 | in review | 1.2.1 | 2026-12-07 | `ac2744ef-3e9d-494c-8ee4-3a9ca918932f` |
 | `hlreview` | Highlight Review | `hlreview` | 1.1.0 | in review | 1.0.0 | 2026-12-07 | `44029e1d-cfad-420f-b621-a8ceed0a804c` |
 | `skytonight` | Ink Sky | `skytonight` | 1.1.2 | in review | 1.1.1 | 2026-12-07 | `f17ef4eb-59be-469b-9ad7-796b984cab58` |
 | `notebook` | Notebook | `notebook` | 1.1.0 | in review | 1.0.1 | 2026-12-07 | `bfdb56a1-5848-4583-8085-63262ad00636` |
+| `inkhome` | Reading Home | `inkhome` | 1.0.0 | in review | - | 2026-12-08 | `3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3` |
 | `tasks` | Tasks | `tasks` | 1.4.0 | in review | 1.3.1 | 2026-12-07 | `547d9981-6d6c-43a4-878d-612452ce57f0` |
 | `xkcd` | xkcd | `xkcd` | 1.2.1 | in review | 1.2.0 | 2026-12-07 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
 
-52 published, 7 in review or draft, 59 in all.
+52 published, 9 in review or draft, 61 in all.
