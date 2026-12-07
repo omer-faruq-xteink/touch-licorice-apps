@@ -1,9 +1,10 @@
 # v0.31.0
 
-Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120501**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26). The reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
+Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120501**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
 
 ## Changed
 
+- **New: AI Chat.** Chat with an AI on the reader with your own key, straight to the service (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama or any OpenAI-compatible server), set up like the reading apps' AI questions. Chats are saved as text files: the newest 50, each with its last 100 messages, and Clear all in Settings. In a book, long-press a word or select a passage and tap **Ask AI**: a new chat about it with ready questions (Explain, Summarize, Translate, Examples ...); Back returns to the page. Ask AI needs firmware with API 2.39.
 - **Highlight Review 1.1.0: Export highlight.** Select a passage in a book (or open one from the reader's excerpts list) and tap **Export highlight**: it goes into Public/MyClippings.txt under the book's title, so it joins the review with your other highlights and can be copied off the card. The app (and its lock screen, when on) adds what came in; a passage exported twice is written once. Needs firmware with API 2.39.
 - **Anki 1.2.0: Add to Anki.** Long-press a word in a book and tap **Add to Anki** on the word panel: it becomes a card in My cards with the dictionary's definition, the sentence it was in and the book's title on the back. Words already in My cards are skipped. Needs firmware with API 2.39.
 - **Notebook 1.1.0: passages from your books.** Select a passage in a book (or open one from the reader's excerpts list) and the reader offers **Save to notebook**, which keeps it and leaves you reading, and **Note on this**, which opens Notebook on it with the keyboard ready for your thought; Back returns to the same page. Each book gets one note in the folder From books, each passage quoted with the time it was saved, none twice. Turn the buttons off in the reader's settings. Needs firmware with API 2.39.
@@ -12,6 +13,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 | file | content |
 |---|---|
+| `aichat.xtapp` | AI Chat 1.0.0 (new) |
 | `hlreview.xtapp` | Highlight Review 1.1.0 |
 | `anki.xtapp` | Anki 1.2.0 |
 | `notebook.xtapp` | Notebook 1.1.0 |

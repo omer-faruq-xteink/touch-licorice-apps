@@ -1,0 +1,18 @@
+{
+  "app_id": "aichat",
+  "display_name": "AI Chat",
+  "version": "1.0.0",
+  "author": "omer-faruq",
+  "description": "Chat with an AI using your own key (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama), straight to the service. Saved chats, and Ask AI on a word or passage in the reader.",
+  "entry": "index.lua",
+  "api": "2.39",
+  "permissions": ["net"],
+  "reader_actions": [
+    {
+      "id": "ask",
+      "on": ["word", "text"],
+      "name": "Ask AI",
+      "open": true
+    }
+  ]
+}

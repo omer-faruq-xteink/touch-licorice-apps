@@ -197,7 +197,7 @@ function U.new(E)
     local function send()
       local text, what = a.text, E.what
       if c.only then text, what = c.passage, 'a passage of ' .. (E.what or 'an article') end
-      local opts, err = A.request(cfg, { title = a.title, feed = a.feed, date = a.date, url = a.url, text = text, what = what }, c.msgs, j)
+      local opts, err = A.request(cfg, { title = a.title, feed = a.feed, date = a.date, url = a.url, text = text, what = what, system = a.system }, c.msgs, j)
       if not opts then fail(err); return end
       c.waiting = 'Asking ' .. name .. (j.web and ', searching the web…' or '…')
       if c == chat then M.layout(true) end
@@ -208,6 +208,7 @@ function U.new(E)
         c.waiting = false
         c.msgs[#c.msgs + 1] = { role = 'assistant', text = text }
         E.note('')
+        if E.answered then E.answered(c) end            -- optional: the app keeps the conversation
         if c == chat then M.layout(true) end
       end)
     end
@@ -215,7 +216,7 @@ function U.new(E)
     E.keep_wifi()
     if web and A.web_first(cfg) then
       -- DeepSeek: the model writes the search query, the app searches, the results go with the question
-      local art = { title = a.title, feed = a.feed, date = a.date, url = a.url, text = a.text, what = E.what }   -- as send() gives it
+      local art = { title = a.title, feed = a.feed, date = a.date, url = a.url, text = a.text, what = E.what, system = a.system }   -- as send() gives it
       local function search(query)
         local opts, err = A.search_request(cfg, query, enc, prompt)
         if not opts then fail(err); return end
@@ -283,7 +284,11 @@ function U.new(E)
     end
   end
 
-  local function items() return A.items(cfg, #chat.msgs > 0, nil, nil, web) end
+  -- E.items(has_chat, web) (optional): the app's own ready questions in A.items' form
+  local function items()
+    if E.items then return E.items(#chat.msgs > 0, web) end
+    return A.items(cfg, #chat.msgs > 0, nil, nil, web)
+  end
   function M.web() return web end
 
   -- the connection test on the AI page: a one-word question, the answer in the status line
@@ -439,7 +444,7 @@ function U.new(E)
       local _, rows = grid()
       local y = TOP + 20 + rows * 96
       local path = (ctx.files and type(ctx.files.path) == 'string' and ctx.files.path ~= '') and ctx.files.path or E.folder
-      for _, l in ipairs({ 'Off: no AI button anywhere. On: one in articles.', 'A long key: put ai.txt in ' .. path .. '/',
+      for _, l in ipairs(E.set_help and E.set_help(path) or { 'Off: no AI button anywhere. On: one in articles.', 'A long key: put ai.txt in ' .. path .. '/',
         'with lines service=deepseek, key=..., model=...;', 'the app takes it in and deletes the file.' }) do
         gg:text(16, y, l, { font = f and f.small }); y = y + 22
       end

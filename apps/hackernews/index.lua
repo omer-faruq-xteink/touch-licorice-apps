@@ -293,6 +293,10 @@ end
 -- only its link is given); comments a discussion already written out as text (Hacker News);
 -- what names the thing read ('an article' by default).
 function A.system(cfg, art)
+  -- an app's own system text (AI Chat: a free chat, or a book's passage or word)
+  if type(art.system) == 'string' then
+    return art.system .. (((cfg.ailang or '') ~= '') and ('\nAnswer in ' .. cfg.ailang .. '.') or '')
+  end
   local text = (art.text or ''):gsub('%[%[img:%d+%]%]', ''):gsub('\n\n\n+', '\n\n')
   local short = #text > ARTICLE_MAX
   text = cut(text, ARTICLE_MAX)

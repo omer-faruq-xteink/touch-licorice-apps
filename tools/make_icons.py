@@ -458,6 +458,17 @@ def timekeeper(p):
     p.ellipse((44, 50, 52, 58), fill=True)
 
 
+def aichat(p):
+    # two speech bubbles: yours with lines of writing, the AI's (filled) answering with "AI"
+    p.rect((8, 10, 62, 50), w=4, r=8)                      # your question
+    p.poly([(18, 48), (14, 62), (30, 48)])
+    for y, x1 in ((24, 52), (36, 44)):
+        p.line([(18, y), (x1, y)], 3)
+    p.rect((34, 40, 88, 80), fill=True, r=8)               # the answer
+    p.poly([(74, 78), (80, 90), (64, 78)])
+    p.text((61, 60), 'AI', font('arialbd.ttf', 22), white=True)
+
+
 def lastseen(p):
     # a corner of a floor plan: thick walls, the victim (a filled circle with a V) and suspect A
     # alone with them in one room, crosses and a table in the others
@@ -877,7 +888,7 @@ ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': 
          'wordclock': wordclock, 'skytonight': skytonight, 'gamebook': gamebook,
          'tsumego': tsumego, 'textadv': textadv, 'wordhive': wordhive,
          'cryptogram': cryptogram, 'tarot': tarot, 'wordladder': wordladder,
-         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen}
+         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat}
 
 if __name__ == '__main__':
     for app in sys.argv[1:] or ICONS:
