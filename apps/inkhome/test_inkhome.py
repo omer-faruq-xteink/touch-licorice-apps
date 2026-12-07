@@ -29,6 +29,8 @@ CLIPS = ''.join(clip(f'Book {i} (site)', f'Passage {i} is worth remembering.') f
 
 STUBS = r'''
 opened, imgs_live, pub_reads, home = {}, 0, 0, false
+-- a plain restart in these tests is a return to the home page (no reason at all counts as a wake)
+ctx.launch = { source = 'home', reason = 'return' }
 n_cover, n_icon, n_list, n_all, n_decode = 0, 0, 0, 0, 0
 ctx.package = { read = function(self, n) if n == 'icons.txt' then return ICONS_TXT end return nil, 'not_found' end }
 ctx.base64 = { decode = function(self, b) return 'PNG:' .. b end }
@@ -207,12 +209,52 @@ check(int(L.globals().pub_reads) > reads, 'a new day reads a new one')
 hl1 = next(x for x in texts() if 'worth remembering' in x)
 L.execute("ctx.launch = { source = 'home', reason = 'wake' }")
 g.restart()
+g.restart()                                          # two wakes: the slot shows a card in between
 hl2 = next(x for x in texts() if 'worth remembering' in x)
 check(hl2 != hl1, f'waking the reader brings a new highlight: {hl1} -> {hl2}')
 L.execute("ctx.launch = { source = 'home', reason = 'return' }")
 g.restart()
 check(next(x for x in texts() if 'worth remembering' in x) == hl2, 'back from an app: the same one')
+# the reader opens the home page with no reason after a wake (seen in launch.txt on 26120701):
+# that counts as a wake too; the Home key does not
+L.execute("ctx.launch = { source = 'home', reason = 'key' }")
+g.restart()
+check(next((x for x in texts() if 'worth remembering' in x), None) == hl2, 'the Home key: the same one')
 L.execute("ctx.launch = nil")
+g.restart()
+g.restart()
+hl_nil = next((x for x in texts() if 'worth remembering' in x), None)
+check(hl_nil is not None and hl_nil != hl2, f'opened with no reason (after a wake): the next one ({hl2} -> {hl_nil})')
+L.execute("ctx.launch = { source = 'home', reason = 'return' }")
+# without a wake from the host: after an hour the next opening brings the next one too
+L.execute("clock_local = clock_local + 3700")
+g.restart()
+L.execute("clock_local = clock_local + 3700")
+g.restart()
+hl3 = next((x for x in texts() if 'worth remembering' in x), None)
+check(hl3 is not None and hl3 != hl2, f'an hour later: the next highlight without a wake ({hl2} -> {hl3})')
+check('home return' in str(g.store['launch.txt'] or ''), f'the last openings are kept in launch.txt: {g.store["launch.txt"]!r}')
+L.execute("clock_local = clock_local - 7400")
+# a new pick skips the article shown last (one article's many passages looked like no change)
+same = ''.join(clip('Same article (site)', f'Same passage {i} goes on here.') for i in range(30))
+other = ''.join(clip(f'Other {i} (site)', f'Other passage {i} goes on here.') for i in range(10))
+saved_clips = L.globals().PUB['MyClippings.txt']
+L.globals().PUB['MyClippings.txt'] = same + other
+for _ in range(6):
+    g.store['hl.txt'] = str(g.store['hl.txt']).split('\t')[0] + '\tSame article (site)\tSame passage 0 goes on here.'
+    L.execute("ctx.launch = { source = 'home', reason = 'wake' }")
+    g.restart()
+    t = texts()
+    shown_hl = A().hl()
+    if shown_hl is not None:
+        check(str(shown_hl.title) != 'Same article (site)', f'after Same article: another article ({shown_hl.title})')
+        break
+L.execute("ctx.launch = { source = 'home', reason = 'return' }")
+L.globals().PUB['MyClippings.txt'] = saved_clips
+g.store['hl_n.txt'] = None                           # back to a highlight in the slot for the tests after
+g.store['hl.txt'] = None
+g.restart()
+L.execute("ctx.launch = { source = 'home', reason = 'return' }")
 
 # taps
 g.tap_label('Dune')
@@ -346,6 +388,69 @@ g.store['apps_today.txt'] = None
 g.restart()
 check(not any(x.startswith(('Anki:', 'Tasks:')) for x in texts()), 'no files: no section')
 
+# the rotating card: the highlight on one wake, a card on the next (record, a year ago, nearly
+# done, pick up again, not started yet), the cards worked out once a day
+L.execute('''BOOKS = {
+  { id = 'b1', title = 'Dune', author = 'Frank Herbert', percent = 63, page = 412, total_pages = 650, read_sec = 21600 },
+  { id = 'b2', title = 'Middlemarch', author = 'George Eliot', percent = 20 },
+  { id = 'b3', title = 'Emma', author = 'Jane Austen', percent = 90 },
+  { id = 'b4', title = 'Persuasion', author = 'Jane Austen', percent = 5 } }
+fail_summary = false; clock_local = 20429 * 86400 + 21 * 3600 + 40 * 60
+local all0 = ctx.reader.all_books
+ctx.reader.all_books = function(self) local t = all0(self); t[#t + 1] = { id = 'b2', title = 'Middlemarch', finished = false, last_date = '2025-10-01', sec = 7200 }; t[#t + 1] = { id = 't1', title = 'calendars', finished = false, last_date = '2025-10-20', sec = 40 }; return t end
+local bd0 = ctx.reader.book_days
+ctx.reader.book_days = function(self, a, b)
+  if a == '2024-12-07' then return { { date = a, id = 'b9', title = 'Old Friend', sec = 600 } } end
+  return bd0(self, a, b)
+end
+n_library = 0
+ctx.reader.library = function(self, o) n_library = n_library + 1
+  if o and o.status == 'unread' then return { { id = 'u1', title = 'Unread Book', status = 'unread' } } end return {} end''')
+PUBF['MyClippings.txt'] = CLIPS
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide=week,recent'
+g.store['cards.txt'] = None
+g.restart()
+LABELS = ('Nearly done', 'Pick up again', 'A year ago today', 'Not started yet', 'Your reading')
+seen = {}
+L.execute("ctx.launch = { source = 'home', reason = 'wake' }")
+for _ in range(12):
+    g.restart()
+    t = texts()
+    for lab in LABELS:
+        if lab in t:
+            seen[lab] = t[t.index(lab) + 1]
+    seen.setdefault('highlight', any('worth remembering' in x for x in t) or None)
+check(set(LABELS) <= set(seen), f'every kind of card comes round on the wakes: {seen}')
+check(seen.get('Nearly done') == 'Emma, 90%' and seen.get('Pick up again') == 'Middlemarch, last read 9 weeks ago'
+      and seen.get('A year ago today') == 'You were reading Old Friend' and seen.get('Not started yet') == 'Unread Book'
+      and seen.get('Your reading') == '29 days to beat your best streak of 41', f'the cards say: {seen}')
+check(int(L.globals().n_library) == 1, f'worked out once a day (library read {int(L.globals().n_library)} times)')
+check('calendars' not in str(g.store['cards.txt']), 'a file opened for a moment (a text file, 40 s) is not a book to pick up again')
+for _ in range(12):
+    if 'Nearly done' in texts():
+        break
+    g.restart()
+g.tap_label('Emma, 90%')
+check(opened()[-1] == 'book:b3', f'a tap on a book card opens it: {opened()[-1]}')
+L.execute("ctx.launch = { source = 'home', reason = 'return' }")
+
+# Recent apps: a section of its own (off at first), the pinned ones left out of it
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=week,recent,hl'
+g.restart()
+check('Anki' not in texts(), 'Recent apps is off at first')
+g.tap_label('Options'); g.tap_label('Sections')
+g.tap_label('Recent apps: off')
+check('Recent apps: on' in texts() and 'Pinned apps: on' in texts(), 'turned on in Sections, next to Pinned apps')
+back(); back()
+L.execute('run_timers()')
+t = texts()
+check(t.count('RSS') == 1 and all(x in t for x in ('Anki', 'AI Chat', 'Tasks')), f'the recently used apps, named, the pinned one not twice: {[x for x in t if len(x) < 12]}')
+check(int(L.globals().imgs_live) <= 8, f'pictures within the limit: {int(L.globals().imgs_live)}')
+lists_before = int(L.globals().n_list)
+g.restart()
+check(int(L.globals().n_list) == 0 and 'Tasks' in texts(), 'their names kept: no app list again')
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide='
+
 # the sleep screen: on / off and its own text in Options; lockscreen.lua alone, as a lock session runs it
 L.execute('''lock_default = false
 ctx.lockscreen = { is_default = function(self) return lock_default end,
@@ -407,7 +512,7 @@ g.restart()                                          # the app again (the lock e
 
 # the order of the sections: Options > Sections, Up / Down, Reset to default
 L.execute("ctx.reader.current = function() return BOOKS[1] end")
-g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=\norder=apps,book,today,week,recent,hl'
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=recent\norder=apps,book,today,week,recent,hl'
 g.restart()
 r = g.recs()
 check(r['RSS'][1] < r['Continue reading'][1], f'Pinned apps put above Continue reading: {r["RSS"]}, {r["Continue reading"]}')
@@ -415,19 +520,27 @@ g.tap_label('Options')
 g.tap_label('Sections')
 t = texts()
 check(t.index('Pinned apps: on') < t.index('Continue reading: on'), 'the Sections page lists them in that order')
-g.tap(420, 66 + 30)                                  # Down on the first row
-check('order=book,apps,today' in str(g.store['settings.txt']), f'Down moves it one place: {g.store["settings.txt"]}')
-g.tap(310, 66 + 80 + 30)                             # Up on the second row
-check('order=apps,book,today' in str(g.store['settings.txt']), 'Up moves it back')
+check(not any(x in ('Up', 'Down') for x in t), 'a plain list: arrows, not Up / Down buttons')
+g.tap(435, 64 + 31)                                  # the down arrow on the first row
+check('order=recentapps,apps,book' in str(g.store['settings.txt']), f'Down moves it one place: {g.store["settings.txt"]}')
+g.tap(365, 64 + 62 + 31)                             # the up arrow on the second row
+check('order=apps,recentapps,book' in str(g.store['settings.txt']), 'Up moves it back')
 g.tap_label('Reset to default')
-check('order=book,today,fromapps,week,recent,hl,apps' in str(g.store['settings.txt']), 'Reset to default')
+check('order=book,today,fromapps,week,recent,apps,recentapps,hl' in str(g.store['settings.txt']), 'Reset to default')
 back()
 back()
 r = g.recs()
 check(r['Continue reading'][1] < r['RSS'][1], 'and the home screen follows')
 g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=\norder=hl,bogus,book'
 g.restart()
-check('order=hl,apps,book,today,fromapps,week,recent' in str(A().order_text()), f'an unknown name dropped, missing ones added: {A().order_text()}')
+check('order=hl,book,today,fromapps,week,recent,apps,recentapps' in str(A().order_text()), f'an unknown name dropped, missing ones added: {A().order_text()}')
+# a full screen: the highlight keeps its place in the order like the others; the lowest drops
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=rss:RSS\nhide=\norder=book,today,hl,week,recent,apps'
+g.restart()
+t = texts()
+check(any('worth remembering' in x for x in t) or any(x in ('Nearly done', 'Pick up again', 'A year ago today', 'Not started yet', 'Your reading') for x in t),
+      f'Highlight and cards moved up: shown on a full screen: {t[-12:]}')
+check('RSS' not in t, 'and the lowest (Apps) is the one left out')
 
 # a slow frame: the time is extended at its start, and each part's time is written to perf.txt
 L.execute("extends = 0; ctx.budget = { extend = function() extends = extends + 1; return true end }")

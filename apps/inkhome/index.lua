@@ -540,13 +540,15 @@ local W, H = kit.W, kit.H
 local GOALS = { 15, 30, 45, 60, 90 }
 local YEAR_GOALS = { 6, 12, 24, 36, 52, 100 }
 -- the sections between the top and the bar, in the order the user sets (Options > Sections)
-local ORDER = { 'book', 'today', 'fromapps', 'week', 'recent', 'hl', 'apps' }
+local ORDER = { 'book', 'today', 'fromapps', 'week', 'recent', 'apps', 'recentapps', 'hl' }
 local NAMES = { book = 'Continue reading', today = 'Today', fromapps = 'From your apps', week = 'This week', recent = 'Recent books',
-                hl = 'Highlight', apps = 'Pinned apps' }
+                hl = 'Highlight and cards', apps = 'Pinned apps', recentapps = 'Recent apps' }
+-- sections that start off (turned on in Sections: the "on=" line)
+local OFF_AT_FIRST = { recentapps = true }
 local MAX_PINS, RECENT = 4, 3
 local BAR_H = 56
 
-local cfg = { goal = 30, year_goal = 24, pins = {}, names = {}, hide = {}, order = {} }
+local cfg = { goal = 30, year_goal = 24, pins = {}, names = {}, hide = {}, order = {}, on = {} }
 -- what the sleep screen shows (src/lock/lock.lua reads the same "sleep=" line)
 local SLEEP = { date = true, cover = 'large', book = true, today = true, hl = true, apps = false }
 cfg.sleep = {}
@@ -554,6 +556,8 @@ for k, v in pairs(SLEEP) do cfg.sleep[k] = v end
 local screen = 'home'                 -- home | options | pick | stats
 local book, recent, sum, hl, apps = nil, {}, nil, nil, {}
 local fromapps = {}                    -- 'From your apps': { id, text } (apps_today.txt between sessions)
+local cards, slot_n = {}, 0             -- the day's cards (cards.txt) and the wake counter: which shows
+local recents = {}                     -- Recent apps: { id, name } (recentapps.txt between sessions)
 local recap_line = nil                 -- 'Since last time: ...' (recap.txt), for today's book
 local week, year = nil, nil            -- the last 7 days { { date, sec } }; { y, done, doy } this year
 local img = { cur = nil, recent = {}, apps = {} }
@@ -621,16 +625,24 @@ local function sleep_out()
   end
   return table.concat(t, ',')
 end
+local function on_out()
+  local t = {}
+  for k in pairs(cfg.on) do t[#t + 1] = k end
+  table.sort(t)
+  return table.concat(t, ',')
+end
 local function save_cfg()
   local hide = {}
   for k in pairs(cfg.hide) do hide[#hide + 1] = k end
   table.sort(hide)
-  kit.write('settings.txt', 'goal=' .. cfg.goal .. '\nyear=' .. cfg.year_goal .. '\npins=' .. table.concat(pins_out(), ',') .. '\nhide=' .. table.concat(hide, ',') .. '\norder=' .. table.concat(cfg.order, ',') .. '\nsleep=' .. sleep_out())
+  kit.write('settings.txt', 'goal=' .. cfg.goal .. '\nyear=' .. cfg.year_goal .. '\npins=' .. table.concat(pins_out(), ',') .. '\nhide=' .. table.concat(hide, ',') .. '\norder=' .. table.concat(cfg.order, ',') .. '\nsleep=' .. sleep_out() .. '\non=' .. on_out())
 end
 local function load_cfg()
   local t = kit.kv(kit.read('settings.txt') or '')
   cfg.goal = tonumber(t.goal) or 30
   cfg.year_goal = tonumber(t.year) or 24
+  cfg.on = {}
+  for k in (t.on or ''):gmatch('[^,]+') do cfg.on[k] = true end
   for k, v in pairs(SLEEP) do cfg.sleep[k] = v end
   for k, v in (t.sleep or ''):gmatch('(%a+):(%w+)') do
     if k == 'cover' then cfg.sleep.cover = (v == 'small' or v == 'off') and v or 'large'
@@ -659,7 +671,13 @@ local function load_cfg()
     end
   end
 end
-local function shown(k) return not cfg.hide[k] end
+local function shown(k)
+  if OFF_AT_FIRST[k] then return cfg.on[k] == true end
+  return not cfg.hide[k]
+end
+local function toggle_section(k)
+  if OFF_AT_FIRST[k] then cfg.on[k] = (not cfg.on[k]) or nil else cfg.hide[k] = (not cfg.hide[k]) or nil end
+end
 
 local function local_day()
   local t = try(function() return ctx.clock:now() end)
@@ -741,6 +759,87 @@ local function refresh_fromapps()
   if txt ~= fromapps_text(fromapps) then fromapps = fresh; kit.write('apps_today.txt', txt) end
 end
 
+------------------------------------------------------------------ the day's cards
+
+-- The highlight's slot shows the highlight on one wake and a card on the next. The cards are
+-- worked out once a day after the first frame (cards.txt): a record, what was read a year ago
+-- today, a book nearly done, one to pick up again, one not started yet; a tap opens the book (the
+-- record: the stats page).
+local function day_of(s)
+  local y, m, d = tostring(s or ''):match('^(%d+)-(%d+)-(%d+)')
+  if not y then return nil end
+  y, m, d = tonumber(y), tonumber(m), tonumber(d)
+  y = m <= 2 and y - 1 or y
+  local era = (y >= 0 and y or y - 399) // 400
+  local yoe = y - era * 400
+  local doy = (153 * (m > 2 and m - 3 or m + 9) + 2) // 5 + d - 1
+  return era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+end
+
+local function make_cards(day)
+  local out = {}
+  local function add(kind, id, label, text) out[#out + 1] = { kind = kind, id = id or '', label = label, text = text } end
+  local s = sum or try(function() return ctx.reader:summary() end)
+  if type(s) == 'table' then
+    local st, best = tonumber(s.streak_days) or 0, tonumber(s.best_streak_days) or 0
+    if st > 0 and best > st then add('record', '', 'Your reading', (best - st) .. ' days to beat your best streak of ' .. best)
+    elseif st > 1 then add('record', '', 'Your reading', 'Your best streak yet: ' .. st .. ' days')
+    else
+      local h = math.floor((tonumber(s.total_sec) or 0) / 3600)
+      local next50 = (h // 50 + 1) * 50
+      add('record', '', 'Your reading', (next50 - h) .. ' h to reach ' .. next50 .. ' hours read')
+    end
+  end
+  local _, y, m, d = ymd(day)
+  local ago = string.format('%04d-%02d-%02d', y - 1, m, d)
+  local rows = try(function() return ctx.reader:book_days(ago, ago) end)
+  if type(rows) == 'table' and rows[1] then add('book', rows[1].id, 'A year ago today', 'You were reading ' .. tostring(rows[1].title)) end
+  local cur_id = book and book.id
+  local near
+  for _, b in ipairs(try(function() return ctx.reader:books() end) or {}) do
+    local pct = tonumber(b.percent) or 0
+    if b.id ~= cur_id and not b.finished and pct >= 80 and pct < 100 and (not near or pct > tonumber(near.percent)) then near = b end
+  end
+  if near then add('book', near.id, 'Nearly done', near.title .. ', ' .. near.percent .. '%') end
+  local pick, pick_day
+  for _, b in ipairs(try(function() return ctx.reader:all_books() end) or {}) do
+    local ld = day_of(b.last_date)
+    -- read for 10 minutes at least: a file opened for a moment (an app's text file) is not a book
+    if not b.finished and b.id ~= cur_id and (tonumber(b.sec) or 0) >= 600 and ld and day - ld >= 14
+       and (not pick_day or ld > pick_day) then pick, pick_day = b, ld end
+  end
+  if pick then add('book', pick.id, 'Pick up again', pick.title .. ', last read ' .. ((day - pick_day) // 7) .. ' weeks ago') end
+  local un = try(function() return ctx.reader:library({ status = 'unread', sort = 'added', limit = 20 }) end)
+  if type(un) == 'table' and #un > 0 then
+    local b = un[day % #un + 1]
+    add('book', b.id, 'Not started yet', tostring(b.title))
+  end
+  return out
+end
+
+local function load_cards()
+  cards = {}
+  local text = kit.read('cards.txt') or ''
+  local d = tonumber(text:match('^(%-?%d+) v2'))           -- v2: the cards' rules of 1.0.0 since 2026-12-07
+  for line in text:gmatch('[^\n]+') do
+    local kind, id, label, t = line:match('^(%a+)\t([^\t]*)\t([^\t]*)\t(.*)$')
+    if kind then cards[#cards + 1] = { kind = kind, id = id, label = label, text = t } end
+  end
+  return d
+end
+-- after the first frame, once a day: worked out again and kept
+local function refresh_cards()
+  local day = local_day()
+  if not day or load_cards() == day then return end
+  pcall(function() ctx.budget:extend() end)
+  cards = make_cards(day)
+  local t = { day .. ' v2' }
+  for _, c in ipairs(cards) do
+    t[#t + 1] = table.concat({ c.kind, c.id, c.label, (c.text:gsub('[\t\n]', ' ')) }, '\t')
+  end
+  kit.write('cards.txt', table.concat(t, '\n'))
+end
+
 ------------------------------------------------------------------ since last time
 
 -- last.txt keeps the book, its page and percent, the day and today's minutes as last seen; a load
@@ -797,7 +896,9 @@ local function parse_one(s)
   if body == '' then return nil end
   return { title = head, text = body, id = id }
 end
-local function pick_highlight(day, n)
+-- avoid: the article (head line) shown last: the first highlight of another one is taken, so a
+-- file with many passages of one article still changes visibly; none other: the first one
+local function pick_highlight(day, n, avoid)
   local pub = try(function() return ctx.files:folder('Public') end)
   if not pub then return nil end
   local size = try(function() return pub:size('MyClippings.txt') end)
@@ -808,11 +909,13 @@ local function pick_highlight(day, n)
     if type(s) ~= 'string' then return nil end
     local pos = 1
     if off > 0 then local _, e = s:find(SEP, 1, true); if not e then return nil end; pos = e + 1 end
+    local first
     while true do
       local a, e = s:find(SEP, pos, true)
-      if not a then return nil end
+      if not a then return first end
       local h = parse_one(s:sub(pos, a - 1))
-      if h then return h end
+      if h and h.title ~= avoid then return h end
+      first = first or h
       pos = e + 1
     end
   end
@@ -824,15 +927,36 @@ end
 local function load_highlight()
   local day = local_day() or 0
   local L = ctx.launch
-  local woke = type(L) == 'table' and L.source == 'home' and (L.reason == 'wake' or L.reason == 'boot')
-  local n = tonumber(kit.read('hl_n.txt') or '') or 0
-  if woke then n = n + 1; kit.write('hl_n.txt', tostring(n)) end
+  -- woke: the host says wake / boot, or gives no launch at all: on 26120701 the home page comes
+  -- back after a wake with no ctx.launch (launch.txt showed only "home key" and no reason)
+  local woke = type(L) ~= 'table' or (L.source == 'home' and (L.reason == 'wake' or L.reason == 'boot'))
+  -- also the next one after an hour, whatever the host says the opening was (hl_n.txt: the
+  -- count and when it last moved on)
+  local cn, ct = (kit.read('hl_n.txt') or ''):match('^(%d+)%s*(%d*)')
+  local n, last = tonumber(cn) or 0, tonumber(ct) or 0
+  local nowt = (function() local t = try(function() return ctx.clock:now() end); return type(t) == 'table' and tonumber(t.local_sec or t.epoch_sec) or 0 end)()
+  local same_day = tonumber((kit.read('hl.txt') or ''):match('^(%-?%d+)')) == day   -- a new day picks anew anyway
+  if not woke and same_day and nowt > 0 and last > 0 and nowt - last >= 3600 then woke = true end
+  if woke or last == 0 then
+    if woke then n = n + 1 end
+    kit.write('hl_n.txt', n .. ' ' .. nowt)
+  end
+  -- the last openings, to see on the card how the host opens the home screen (launch.txt)
+  pcall(function()
+    local lines = {}
+    for l in (kit.read('launch.txt') or ''):gmatch('[^\n]+') do lines[#lines + 1] = l end
+    local now = try(function() return ctx.clock:now() end) or {}
+    lines[#lines + 1] = string.format('%02d:%02d', now.hour or 0, now.minute or 0) .. ' '
+      .. tostring(type(L) == 'table' and L.source or '-') .. ' ' .. tostring(type(L) == 'table' and L.reason or '-')
+    kit.write('launch.txt', table.concat(lines, '\n', math.max(1, #lines - 9)))
+  end)
+  slot_n = n
   local d, title, text = (kit.read('hl.txt') or ''):match('^(%-?%d+)\t([^\t]*)\t(.*)$')
   if tonumber(d) == day and not woke then
     hl = text ~= '' and { title = title, text = text, id = kit.read('hl_id.txt') } or nil
     return
   end
-  hl = pick_highlight(day, n)
+  hl = pick_highlight(day, n, title)
   kit.write('hl.txt', day .. '\t' .. (hl and (hl.title:gsub('\t', ' ') .. '\t' .. hl.text:gsub('[\t\n]', ' ')) or '\t'))
   kit.write('hl_id.txt', hl and hl.id or '')
 end
@@ -870,10 +994,21 @@ local function load_rest()
       timed('cover ' .. short(b.title, 16), function() img.recent[i] = try(function() return ctx.reader:cover(b.id) end) or false end)
     end
   end
-  img.apps = {}
+  img.apps, img.recents = {}, {}
   if shown('apps') then
     for i, a in ipairs(apps) do
       timed('icon ' .. short(a.name, 16), function() img.apps[i] = packaged_icon(a) or try(function() return ctx.apps:icon(a.id) end) or false end)
+    end
+  end
+  -- the recent apps' icons while the 8 pictures a session may hold allow (else their letters)
+  if shown('recentapps') then
+    local used = (img.cur and 1 or 0)
+    for _, m in pairs(img.recent) do if m then used = used + 1 end end
+    for _, m in pairs(img.apps) do if m then used = used + 1 end end
+    for i, a in ipairs(recents) do
+      if used >= 8 then break end
+      timed('icon ' .. short(a.name, 16), function() img.recents[i] = packaged_icon(a) or try(function() return ctx.apps:icon(a.id) end) or false end)
+      if img.recents[i] then used = used + 1 end
     end
   end
 end
@@ -882,12 +1017,49 @@ local function release_all()
   rel(img.cur)
   for _, m in pairs(img.recent) do rel(m) end
   for _, m in pairs(img.apps) do rel(m) end
-  img = { cur = nil, recent = {}, apps = {} }
+  for _, m in pairs(img.recents or {}) do rel(m) end
+  img = { cur = nil, recent = {}, apps = {}, recents = {} }
 end
 
+-- Pinned apps, and Recent apps: the recently used ones not pinned, kept in recentapps.txt for the
+-- first frame and asked again after it (ctx.apps:recent; names from appnames.txt, the app list
+-- read only for a name not known yet)
 local function load_apps()
   apps = {}
   for _, id in ipairs(cfg.pins) do apps[#apps + 1] = { id = id, name = cfg.names[id] or id } end
+  recents = {}
+  if shown('recentapps') then
+    for line in (kit.read('recentapps.txt') or ''):gmatch('[^\n]+') do
+      local id, name = line:match('^([^\t]*)\t(.*)$')
+      if id then recents[#recents + 1] = { id = id, name = name } end
+    end
+  end
+end
+local function refresh_recent()
+  local ids = try(function() return ctx.apps:recent(MAX_PINS + #cfg.pins + 2) end) or {}
+  local skip = {}
+  for _, id in ipairs(cfg.pins) do skip[id] = true end
+  local names = {}
+  for line in (kit.read('appnames.txt') or ''):gmatch('[^\n]+') do
+    local id, name = line:match('^([^\t]*)\t(.*)$')
+    if id then names[id] = name end
+  end
+  local missing = false
+  for _, aid in ipairs(ids) do if not names[aid] then missing = true end end
+  if missing then
+    local t = {}
+    for _, a in ipairs(try(function() return ctx.apps:list() end) or {}) do
+      if not a.outdated and not a.home then names[a.id] = a.name or a.id; t[#t + 1] = a.id .. '\t' .. tostring(a.name or a.id):gsub('[\t\n]', ' ') end
+    end
+    kit.write('appnames.txt', table.concat(t, '\n'))
+  end
+  local list, t = {}, {}
+  for _, aid in ipairs(ids) do
+    if names[aid] and not skip[aid] and #list < MAX_PINS then list[#list + 1] = { id = aid, name = names[aid] }; t[#t + 1] = aid .. '\t' .. names[aid] end
+  end
+  local txt = table.concat(t, '\n')
+  if txt ~= (kit.read('recentapps.txt') or '') then kit.write('recentapps.txt', txt) end
+  return list
 end
 
 local function load_all()
@@ -903,6 +1075,7 @@ local function load_all()
   timed('summary', function() sum = try(function() return ctx.reader:summary() end) end)
   if shown('today') or shown('week') then timed('stats', load_stats) end
   timed('recap', update_recap)
+  if shown('hl') then timed('cards cache', load_cards) end
   if shown('fromapps') then timed('fromapps cache', load_fromapps_cache) end
   if shown('hl') then timed('highlight', load_highlight) end
   timed('apps', load_apps)
@@ -920,12 +1093,14 @@ local function load_all()
     end
     load_cover()
     if shown('fromapps') then timed('fromapps', refresh_fromapps) end
+    if shown('hl') then timed('cards', refresh_cards) end
     perf_end()
     kit.refresh()
     -- then the recent covers and the icons, in one more callback (the book's cover shows first)
     local function rest()
       pcall(function() ctx.budget:extend() end)
       perf_start('pictures 2')
+      if shown('recentapps') then timed('recent apps', function() recents = refresh_recent() end) end
       load_rest()
       perf_end()
       kit.refresh()
@@ -1178,7 +1353,34 @@ local function open_review()
   status = 'Highlight Review is not installed'
 end
 
+local function slot_card()
+  if #cards == 0 or (slot_n % 2 == 0 and hl) then return nil end
+  return cards[(slot_n // 2) % #cards + 1]
+end
+
+local function draw_card(gg, y, ymax, c)
+  gg:line(0, y, W, y)
+  local top = y
+  y = y + 10
+  gg:text(16, y, c.label, { font = F('small') })
+  y = y + kit.line_h('small') + 4
+  local lines = kit.wrap(c.text, 'medium', W - 32)
+  local room = math.max(1, (ymax - y - 8) // (kit.line_h('medium') + 2))
+  for i = 1, math.min(room, #lines) do
+    local l = lines[i]
+    if i == room and #lines > room then l = fit(l .. ' ...', 'medium', W - 32) end
+    gg:text(16, y, l, { font = F('medium'), bold = true }); y = y + kit.line_h('medium') + 2
+  end
+  local kind, id = c.kind, c.id
+  hit(0, top + 2, W, y + 6 - top, function()
+    if kind == 'book' and id ~= '' then open('book', { id = id }) elseif kind == 'record' then open_stats() end
+  end)
+  return y + 10
+end
+
 local function draw_hl(gg, y, ymax)
+  local c = slot_card()
+  if c then return draw_card(gg, y, ymax, c) end
   if not hl then return y end
   gg:line(0, y, W, y)
   local top = y
@@ -1195,14 +1397,14 @@ local function draw_hl(gg, y, ymax)
   return y + 34
 end
 
-local function draw_apps(gg, y)
-  if #apps == 0 then return y end
+local function draw_row(gg, y, list, pics)
+  if #list == 0 then return y end
   gg:line(0, y, W, y)
   y = y + 8
   local tw = (W - 32) // MAX_PINS
-  for i, a in ipairs(apps) do
+  for i, a in ipairs(list) do
     local x = 16 + (i - 1) * tw
-    picture(gg, img.apps[i] or nil, x + (tw - 48) // 2, y, 48, 48, a.name)
+    picture(gg, pics[i] or nil, x + (tw - 48) // 2, y, 48, 48, a.name)
     local name = fit(a.name, 'small', tw - 6)
     gg:text(x + (tw - kit.width(F('small'), name)) // 2, y + 52, name, { font = F('small') })
     local id = a.id
@@ -1210,6 +1412,8 @@ local function draw_apps(gg, y)
   end
   return y + 84
 end
+local function draw_apps(gg, y) return draw_row(gg, y, apps, img.apps) end
+local function draw_recentapps(gg, y) return draw_row(gg, y, recents, img.recents or {}) end
 
 local SYS = { { 'Shelf', 'shelf' }, { 'Files', 'files' }, { 'Apps', 'apps' }, { 'Settings', 'settings' }, { 'More', 'menu' } }
 local function draw_bar(gg)
@@ -1240,11 +1444,12 @@ local function height(k)
   elseif k == 'week' then return (type(week) == 'table' and #week > 0) and 90 or 0
   elseif k == 'recent' then return #recent > 0 and 146 or 0
   elseif k == 'fromapps' then return #fromapps > 0 and (12 + 30 * #fromapps) or 0
-  elseif k == 'hl' then return hl and 70 or 0
-  elseif k == 'apps' then return #apps > 0 and 92 or 0 end
+  elseif k == 'hl' then return (hl or #cards > 0) and 70 or 0
+  elseif k == 'apps' then return #apps > 0 and 92 or 0
+  elseif k == 'recentapps' then return #recents > 0 and 92 or 0 end
   return 0
 end
-local DRAW = { book = draw_book, today = draw_today, fromapps = draw_fromapps, week = draw_week, recent = draw_recent, hl = draw_hl, apps = draw_apps }
+local DRAW = { book = draw_book, today = draw_today, fromapps = draw_fromapps, week = draw_week, recent = draw_recent, hl = draw_hl, apps = draw_apps, recentapps = draw_recentapps }
 
 local function draw_home(gg)
   local y = 8
@@ -1252,19 +1457,17 @@ local function draw_home(gg)
   local function section(name, fn, ...) local ok, ny = timed(name, fn, gg, y, ...); if ok and ny then y = ny end end
   section('header', draw_header)
   -- the sections in the user's order; one that does not fit in what is left is skipped, the
-  -- lowest first. The highlight fills the room left over (at least a line), wherever it stands.
+  -- lowest first. The highlight and cards count with their least height (a line) where they stand,
+  -- and take the room left over.
   local list, used = {}, 0
   for _, k in ipairs(cfg.order) do
-    local h = (k ~= 'hl' and shown(k)) and height(k) or 0
+    local h = shown(k) and height(k) or 0
     if h > 0 and y + used + h <= bottom then list[#list + 1] = k; used = used + h end
   end
   local extra = bottom - y - used
-  local with_hl = shown('hl') and height('hl') > 0 and extra >= height('hl')
-  for _, k in ipairs(cfg.order) do
-    local keep = false
-    for _, l in ipairs(list) do if l == k then keep = true end end
-    if k == 'hl' and with_hl then section('highlight', draw_hl, y + extra)
-    elseif keep then section(k, DRAW[k]) end
+  for _, k in ipairs(list) do
+    if k == 'hl' then section('highlight', draw_hl, y + height('hl') + extra)
+    else section(k, DRAW[k]) end
   end
   timed('bar', draw_bar, gg)
 end
@@ -1374,28 +1577,42 @@ local function draw_sleep(gg)
   gg:text(16, y + 24, 'sleeps and once an hour after.', { font = F('small') })
 end
 
+-- a small arrow in the box x, y, w, h: up or down; filled when it can move, an outline when not
+local function arrow(gg, x, y, w, h, up, can)
+  local cx, cy = x + w // 2, y + h // 2
+  local pts = up and { cx - 13, cy + 7, cx + 13, cy + 7, cx, cy - 9 } or { cx - 13, cy - 7, cx + 13, cy - 7, cx, cy + 9 }
+  gg:polygon(pts, { fill = can, line_width = 2 })
+end
+
+local ROW = 62
 local function draw_sections(gg)
   draw_top(gg, 'Sections')
+  local n = #cfg.order
   for i, k in ipairs(cfg.order) do
-    local y = 66 + (i - 1) * 80
+    local y = 64 + (i - 1) * ROW
     local on = shown(k)
-    kit.button(gg, 16, y, 236, 60, NAMES[k] .. ': ' .. (on and 'on' or 'off'), { font = 'small', line_width = on and 2 or 1 })
-    hit(16, y, 236, 60, function() cfg.hide[k] = (not cfg.hide[k]) or nil; save_cfg(); dirty = true end)
-    kit.button(gg, 264, y, 96, 60, 'Up', { font = 'small', line_width = 1 })
-    hit(264, y, 96, 60, function() move(i, -1) end)
-    kit.button(gg, 372, y, 96, 60, 'Down', { font = 'small', line_width = 1 })
-    hit(372, y, 96, 60, function() move(i, 1) end)
+    -- the name and on / off: a tap turns it on or off
+    gg:text(16, y + (ROW - kit.line_h('medium')) // 2, fit(NAMES[k] .. ': ' .. (on and 'on' or 'off'), 'medium', 300),
+            { font = F('medium'), bold = on })
+    hit(0, y, 322, ROW, function() toggle_section(k); save_cfg(); dirty = true end)
+    arrow(gg, 330, y, 70, ROW, true, i > 1)
+    hit(330, y, 70, ROW, function() move(i, -1) end)
+    arrow(gg, 400, y, 70, ROW, false, i < n)
+    hit(400, y, 70, ROW, function() move(i, 1) end)
+    gg:line(16, y + ROW - 1, W - 16, y + ROW - 1)
   end
-  local y = 66 + #cfg.order * 80 + 8
-  kit.button(gg, 16, y, W - 32, 56, 'Reset to default', { font = 'medium', line_width = 1 })
-  hit(16, y, W - 32, 56, function()
+  local y = 64 + n * ROW + 14
+  kit.button(gg, 16, y, W - 32, 50, 'Reset to default', { font = 'medium', line_width = 1 })
+  hit(16, y, W - 32, 50, function()
     cfg.order = {}
     for _, k in ipairs(ORDER) do cfg.order[#cfg.order + 1] = k end
     save_cfg()
   end)
-  gg:text(16, y + 70, 'Top to bottom on the home screen; one that does not', { font = F('small') })
-  gg:text(16, y + 94, 'fit is left out, the lowest first. The highlight', { font = F('small') })
-  gg:text(16, y + 118, 'takes the room that is left.', { font = F('small') })
+  y = y + 64
+  for _, l in ipairs(kit.wrap('A tap turns a section on or off; the arrows move it. Top to bottom on the home screen: '
+      .. 'one that does not fit is left out, the lowest first.', 'small', W - 32)) do
+    gg:text(16, y, l, { font = F('small') }); y = y + kit.line_h('small') + 2
+  end
 end
 
 local function pick_list()
@@ -1417,11 +1634,11 @@ local function draw_pick(gg)
   local first = (pick_page - 1) * PER + 1
   for i = first, math.min(#list, first + PER - 1) do
     local a = list[i]
-    local y = 68 + (i - first) * 66
+    local y = 68 + (i - first) * 62
     local label = (pinned(a.id) and '[x] ' or '') .. (a.name or a.id)
-    kit.button(gg, 16, y, W - 32, 56, label, { font = 'medium', line_width = pinned(a.id) and 3 or 1 })
+    kit.button(gg, 16, y, W - 32, 52, label, { font = 'medium', line_width = pinned(a.id) and 3 or 1 })
     local id, name = a.id, a.name or a.id
-    hit(16, y, W - 32, 56, function()
+    hit(16, y, W - 32, 52, function()
       local k = pinned(id)
       if k then table.remove(cfg.pins, k)
       elseif #cfg.pins < MAX_PINS then cfg.pins[#cfg.pins + 1] = id; cfg.names[id] = name

@@ -23,9 +23,14 @@ lock screen and on the way back from the reader, the bookshelf and other apps.
   day) or Year (a bar a month), with the total, days read, the average, the best day and the most
   read books, and all-time totals; < and > (or swipes, or the page keys) step through the periods.
 - **Recent books:** the next three, a tap opens one.
-- **Highlight of the day:** a passage from `Public/MyClippings.txt` (the reading apps' and Highlight
-  Review's file), new each time the reader wakes or starts; a tap opens Highlight Review on it.
-- **Pinned apps:** up to four, with their icons.
+- **Highlight and cards:** a passage from `Public/MyClippings.txt` (the reading apps' and Highlight
+  Review's file), from another article than the last one, on one wake; on the next a card: a record
+  ("8 days to beat your best streak of 12"), what you read a year ago today, a book nearly done, one
+  to pick up again (read 10 minutes or more, not opened for two weeks), one not started yet. The
+  cards are worked out once a day. A new one also comes after an hour. A tap opens Highlight Review
+  on the highlight, or the card's book (the record: the stats).
+- **Pinned apps:** up to four, with their icons. **Recent apps** (off at first): the apps used
+  lately, without the pinned ones.
 - **The bar:** Shelf, Files, Apps, Settings (the system's pages) and More (the function list).
 
 ## The sleep screen
@@ -51,7 +56,8 @@ and totals, the settings, the day's highlight and the year's count (both worked 
 and the last "From your apps" lines. The covers (about 0.7 s each on the reader) and the apps'
 files come after the first frame, the current book's cover first; our apps' icons come from this
 package (`data/icons.txt`, about 10 ms each instead of about 230 ms from the system). A frame or
-load over 400 ms leaves its parts' times in `perf.txt` in the app's folder.
+load over 400 ms leaves its parts' times in `perf.txt` in the app's folder; `launch.txt` keeps how
+the last openings came (the reader gives no reason after a wake, which counts as one).
 
 ## Files
 
