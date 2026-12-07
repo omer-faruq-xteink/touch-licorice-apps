@@ -74,8 +74,8 @@ card for each).
 
 The first frame opens five font sizes and draws up to 900 stars, which can take longer than the
 1.5 s the host gives `on_draw` (a German reader closed the app at 1.52 s), so the app calls
-`ctx.budget:extend()` in its callbacks. The lock screen cannot extend its 2 s and stops drawing the
-faint stars after 1.5 s instead. An error at start is shown in full on the screen.
+`ctx.budget:extend()` in its callbacks. The lock screen cannot extend its time: on older firmware (2 s) it stops drawing the
+faint stars after 1.5 s; from API 2.37 (15 s, firmware 2.36.3 on) it draws them all, stopping only after 12 s. An error at start is shown in full on the screen.
 `python -I apps/skytonight/bundle.py --debug OUT.xtapp` packs a build that logs each step, with
 the time and the heap, to `debug.txt` (the lock screen: `debug_lock.txt`) in the app's folder.
 

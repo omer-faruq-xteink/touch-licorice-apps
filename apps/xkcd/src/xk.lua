@@ -8,7 +8,12 @@
 local X = {}
 
 X.SITE = 'https://xkcd.com/'
-X.MAX_SIDE = 1024               -- ctx.image:decode refuses a picture larger than this either way
+X.MAX_SIDE = 1024               -- ctx.image:decode refuses a picture larger than this on older firmware
+-- firmware from 2.36.2 decodes up to 2048 px a side (no minor of its own: 2.37 came after it)
+function X.max_side()
+  local ok, minor = pcall(function() return ctx.api.minor end)
+  return (ok and tonumber(minor) or 0) >= 37 and 2048 or X.MAX_SIDE
+end
 
 -- percent-encoding without %w (which follows the C locale and may take bytes of UTF-8 letters)
 function X.enc(s)

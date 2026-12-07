@@ -413,20 +413,28 @@ local function zoom_area() return 0, HEAD_H, W, btn_y() - 8 - MSG_H - HEAD_H end
 -- any comic shown can be zoomed
 local function can_zoom() return cur and cur.img ~= nil end
 local function clamp(v, hi) return math.floor(math.max(0, math.min(v, hi))) end
--- the comic twice as large as it is shown (the original, when that is larger), at most 1024 px a
--- side, made by the resizer like the one shown (zoom.png, asked each time: it needs Wi-Fi): a small
--- original's lettering grows too. The part around (x, y) of the fitted one is shown.
-local function zoom_in(x, y)
+-- the comic twice as large as it is shown (the original, when that is larger), at most side px a
+-- side (X.max_side(): 2048 on firmware that decodes that much, else 1024), made by the resizer like
+-- the one shown (zoom.png, asked each time: it needs Wi-Fi): a small original's lettering grows too.
+-- A large one that cannot be saved (over 256 KB) or decoded (memory) is asked again at 1024 px.
+-- The part around (x, y) of the fitted one is shown.
+local zoom_in
+zoom_in = function(x, y, side)
+  side = side or X.max_side()
   local c = cur.c
   local iw, ih = tonumber(cur.img.width) or 1, tonumber(cur.img.height) or 1
-  local fw0, fh0 = X.fit(math.max(cur.sw or 0, 2 * iw), math.max(cur.sh or 0, 2 * ih), X.MAX_SIDE, X.MAX_SIDE)
+  local fw0, fh0 = X.fit(math.max(cur.sw or 0, 2 * iw), math.max(cur.sh or 0, 2 * ih), side, side)
+  local smaller = side > X.MAX_SIDE and function() zoom_in(x, y, X.MAX_SIDE) end or nil
   get(X.weserv_url(c.img, fw0, fh0), 'zoom.png', 'Loading it full size...', function(res)
     if not (cur and cur.c.num == c.num and cur.img) then return end
     local f = failed(res)
-    if f or not res.saved then status = (f == 'net') and 'Zoom needs Wi-Fi.' or ('Zoom failed: ' .. tostring(f or res.err)); return end
+    if f == 'net' then status = 'Zoom needs Wi-Fi.'; return end
+    if (f or not res.saved) and smaller then smaller(); return end
+    if f or not res.saved then status = 'Zoom failed: ' .. tostring(f or res.err); return end
     local b = kit.read('zoom.png')
     pcall(function() ctx.budget:extend() end)
-    local ok, im = pcall(function() return b and ctx.image:decode(b, { max_w = X.MAX_SIDE, max_h = X.MAX_SIDE }) end)
+    local ok, im = pcall(function() return b and ctx.image:decode(b, { max_w = side, max_h = side }) end)
+    if (not ok or not im) and smaller then smaller(); return end
     if not ok or not im then status = 'This one cannot be zoomed.'; return end
     local fw, fh = tonumber(im.width), tonumber(im.height)
     local _zx, _zy, zw, zh = zoom_area()

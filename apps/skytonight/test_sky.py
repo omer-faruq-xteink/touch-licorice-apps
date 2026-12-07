@@ -647,5 +647,23 @@ tap(L, 420, 760)
 check(n0 == 1 and n1 == 2 and L.eval('extends') == 3, f'the app extends its time budget: {n0}, {n1}, {L.eval("extends")}')
 
 
+# the lock screen's time (firmware 2.36.3 on: 15 s for on_load and on_draw, was 2 s): a slow
+# clock cuts the faint stars at 1.5 s on an older host, but no longer on one with API 2.37 or later
+def lock_stars(minor):
+    L = lua54.LuaRuntime(unpack_returned_tuples=True)
+    L.execute(STUBS)
+    L.globals().DATA = L.table_from(DATA)
+    L.execute(f'clock.epoch_sec = {ist(2026, 10, 29, 23)}; clock.offset_minutes = 180')
+    L.execute('fake = 0; ctx.clock.millis = function(self) fake = fake + 200; return fake end')
+    if minor:
+        L.execute(f'ctx.api = {{ major = 2, minor = {minor} }}')
+    L.execute(open(os.path.join(HERE, 'lockscreen.lua'), encoding='utf-8').read())
+    L.execute('on_load(ctx)')
+    return sum(1 for c in frame(L) if c[0] == 'circle')
+
+
+old, new = lock_stars(None), lock_stars(41)
+check(new > old, f'lock screen: all the stars with the new time limit ({new} circles), cut short before ({old})')
+
 print('\n' + ('all passed' if not fails else f'{len(fails)} FAILED'))
 sys.exit(1 if fails else 0)

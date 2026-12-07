@@ -13,7 +13,8 @@ with xkcd; the comics come from xkcd.com's own JSON interface (no account) under
 - **Turned for wide comics**: a comic wider than tall turns the screen to landscape (800 px
   across), a tall one back to portrait, so most strips show at nearly full size.
 - **Zoom**: a tap shows the comic twice as large as on the screen (or at its original size, when
-  that is larger; at most 1024 px a side), made by the same resizer (fetched then: needs Wi-Fi);
+  that is larger; at most 2048 px a side on firmware with API 2.37 or later, 1024 px before; a large
+  one that does not fit is asked again at 1024 px), made by the same resizer (fetched then: needs Wi-Fi);
   drag to move around it, tap again to fit it.
 - **The alt text** (the extra joke under each comic): under a portrait comic, in full with **Alt**.
 - **Favourites**: the star at the top right adds or removes the comic; **More → Favourites** lists

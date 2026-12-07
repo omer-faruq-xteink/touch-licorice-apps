@@ -5,6 +5,8 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 ## Changed
 
 - **New: AI Chat.** Chat with an AI on the reader with your own key, straight to the service (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama or any OpenAI-compatible server), set up like the reading apps' AI questions. Chats are saved as text files: the newest 50, each with its last 100 messages, and Clear all in Settings. In a book, long-press a word or select a passage and tap **Ask AI**: a new chat about it with ready questions (Explain, Summarize, Translate, Examples ...); Back returns to the page. Ask AI needs firmware with API 2.39.
+- **xkcd 1.2.1: sharper zoom on large comics.** On firmware with API 2.37 or later the reader decodes pictures up to 2048 px, so zooming into a large comic (a chart, a map) shows it at up to twice the detail; one that does not fit is asked again at 1024 px as before.
+- **Ink Sky 1.1.2: every star on the lock screen.** Firmware with API 2.37 or later gives lock screens 15 seconds instead of 2, so the lock screen no longer stops drawing the faint stars after 1.5 s.
 - **Highlight Review 1.1.0: Export highlight.** Select a passage in a book (or open one from the reader's excerpts list) and tap **Export highlight**: it goes into Public/MyClippings.txt under the book's title, so it joins the review with your other highlights and can be copied off the card. The app (and its lock screen, when on) adds what came in; a passage exported twice is written once. Needs firmware with API 2.39.
 - **Anki 1.2.0: Add to Anki.** Long-press a word in a book and tap **Add to Anki** on the word panel: it becomes a card in My cards with the dictionary's definition, the sentence it was in and the book's title on the back. Words already in My cards are skipped. Needs firmware with API 2.39.
 - **Notebook 1.1.0: passages from your books.** Select a passage in a book (or open one from the reader's excerpts list) and the reader offers **Save to notebook**, which keeps it and leaves you reading, and **Note on this**, which opens Notebook on it with the keyboard ready for your thought; Back returns to the same page. Each book gets one note in the folder From books, each passage quoted with the time it was saved, none twice. Turn the buttons off in the reader's settings. Needs firmware with API 2.39.
@@ -14,6 +16,8 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 | file | content |
 |---|---|
 | `aichat.xtapp` | AI Chat 1.0.0 (new) |
+| `xkcd.xtapp` | xkcd 1.2.1 |
+| `skytonight.xtapp` | Ink Sky 1.1.2 |
 | `hlreview.xtapp` | Highlight Review 1.1.0 |
 | `anki.xtapp` | Anki 1.2.0 |
 | `notebook.xtapp` | Notebook 1.1.0 |

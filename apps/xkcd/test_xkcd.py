@@ -92,7 +92,7 @@ ctx.image = { decode = function(self, b, o)
   if b:sub(1, 4) == '\137PNG' then w, h = string.unpack('>I4I4', b, 17)
   else w, h = b:match('W=(%d+);H=(%d+);'); w, h = tonumber(w), tonumber(h) end
   if not w then return nil, 'invalid_argument' end
-  if w > 1024 or h > 1024 then return nil, 'limit_exceeded' end
+  if w > (decode_max or 1024) or h > (decode_max or 1024) then return nil, 'limit_exceeded' end
   local s = 1
   if o and o.max_w then s = math.min(1, o.max_w / w, o.max_h / h) end
   return { width = math.floor(w * s), height = math.floor(h * s), release = function() released = released + 1 end }
@@ -338,5 +338,22 @@ goto('7'); answer_all()                                         # saved before (
 t = ' '.join(texts())
 assert '7: Comic 7' in t and 'cannot show pictures' in t and 'attempt to' not in t, t
 L.execute('ctx.image = saved_image')
+g.no_err()
+# firmware with 2.36.2 (API 2.37 on) decodes up to 2048 px a side: the zoom asks for up to that
+# (30: twice the 779 x 316 shown); a reader that still cannot take it gets the 1024 px one instead
+L.execute("ctx.api = { major = 2, minor = 41 }; decode_max = 2048")
+g.restart(); answer_all()
+assert '30: Comic 30' in ' '.join(texts()), texts()
+g.tap(400, 250)
+zq = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(requests[-1][0]).query))
+assert requests[-1][1] == 'zoom.png' and int(zq['w']) > 1500, ('zoom up to 2048 px', zq)
+answer_all()
+assert api().zoom() is not None and int(api().zoom().img.width) > 1500, 'the sharper zoom'
+g.tap(400, 250)
+L.execute("decode_max = 1024")
+g.tap(400, 250); answer_all()
+zq = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(requests[-1][0]).query))
+assert int(zq['w']) <= 1024 and api().zoom() is not None and int(api().zoom().img.width) <= 1024, ('fell back to 1024 px', zq)
+L.execute("ctx.api = nil; decode_max = nil")
 g.no_err()
 print('xkcd tests passed')

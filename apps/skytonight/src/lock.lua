@@ -5,6 +5,13 @@ local view
 local load_err = nil
 DEBUG_FILE = 'debug_lock.txt'
 
+-- the faint stars stop when the drawing time runs short: 1.5 s of the old 2 s lock session; firmware
+-- from 2.36.3 gives on_load and on_draw 15 s together (no minor of its own: 2.37 came after it)
+function lock_budget()
+  local ok, minor = pcall(function() return ctx.api.minor end)
+  return (ok and tonumber(minor) or 0) >= 37 and 12000 or 1500
+end
+
 function on_load(c)
   local ok, ms = pcall(function() return ctx.clock:millis() end)
   local start = (ok and type(ms) == 'number') and ms or nil
@@ -16,7 +23,7 @@ function on_load(c)
     local place = load_place(t.offset_minutes)
     local s, label = default_view(t, place)
     view = { s = s, label = label, place = place, off = t.offset_minutes * 60, hour12 = t.hour12,
-             start_ms = start, budget_ms = start and 1500 or nil }
+             start_ms = start, budget_ms = start and lock_budget() or nil }
     dbg('lock view: ' .. tostring(place and place.name) .. ' ' .. tostring(s) .. ' ' .. tostring(label))
   end, trace)
   if not okl then load_err = tostring(e); dbg('LOCK ERROR ' .. load_err) end
