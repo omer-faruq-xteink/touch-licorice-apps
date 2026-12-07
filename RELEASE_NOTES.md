@@ -4,6 +4,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 ## Changed
 
+- **New: Reading Home, a home screen about reading.** Set it as the reader's home page: the book you are reading with its cover, progress and the time left at your pace; today's minutes against a daily goal, your streak and this year's books against a yearly goal; a week chart that opens reading stats (each day with its books, a month or a year as bars, the best day, the most read books, all-time totals); the next recent books; a highlight of the day from MyClippings.txt (a tap opens Highlight Review); up to four pinned apps; and the shelf, files, apps and settings a tap away. Needs firmware with API 2.34.
 - **New: AI Chat.** Chat with an AI on the reader with your own key, straight to the service (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama or any OpenAI-compatible server), set up like the reading apps' AI questions. Chats are saved as text files: the newest 50, each with its last 100 messages, and Clear all in Settings. In a book, long-press a word or select a passage and tap **Ask AI**: a new chat about it with ready questions (Explain, Summarize, Translate, Examples ...); Back returns to the page. Ask AI needs firmware with API 2.39.
 - **xkcd 1.2.1: sharper zoom on large comics.** On firmware with API 2.37 or later the reader decodes pictures up to 2048 px, so zooming into a large comic (a chart, a map) shows it at up to twice the detail; one that does not fit is asked again at 1024 px as before.
 - **Ink Sky 1.1.2: every star on the lock screen.** Firmware with API 2.37 or later gives lock screens 15 seconds instead of 2, so the lock screen no longer stops drawing the faint stars after 1.5 s.
@@ -15,6 +16,7 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 | file | content |
 |---|---|
+| `inkhome.xtapp` | Reading Home 1.0.0 (new) |
 | `aichat.xtapp` | AI Chat 1.0.0 (new) |
 | `xkcd.xtapp` | xkcd 1.2.1 |
 | `skytonight.xtapp` | Ink Sky 1.1.2 |

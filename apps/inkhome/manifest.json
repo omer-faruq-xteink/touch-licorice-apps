@@ -1,0 +1,11 @@
+{
+  "app_id": "inkhome",
+  "display_name": "Reading Home",
+  "version": "1.0.0",
+  "author": "omer-faruq",
+  "description": "A home screen about reading: the book you are reading with its cover and progress, today's reading against a goal and your streak, recent books, a highlight of the day, pinned apps, and the shelf, files and settings a tap away.",
+  "entry": "index.lua",
+  "api": "2.34",
+  "permissions": ["reader", "apps", "folders"],
+  "home": true
+}

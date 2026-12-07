@@ -44,14 +44,14 @@ STORE_API = {'web': '2.33', 'xkcd': '2.18', 'calendar': '2.9', 'notes': '2.2', '
              'game2048': '2.2', 'sokoban': '2.2', 'sudoku': '2.2', 'suguru': '2.2',
              'litclock': '2.9', 'wordclock': '2.9', 'skytonight': '2.9', 'gamebook': '2.9', 'tsumego': '2.9', 'textadv': '2.9',
              'wordhive': '2.9', 'cryptogram': '2.9', 'tarot': '2.9', 'wordladder': '2.9',
-             'hashi': '2.9', 'kakuro': '2.9', 'notebook': '2.39', 'aichat': '2.39', 'pianofollow': '2.21'}
+             'hashi': '2.9', 'kakuro': '2.9', 'notebook': '2.39', 'aichat': '2.39', 'inkhome': '2.34', 'pianofollow': '2.21'}
 # code only the sideloaded build keeps (a lock screen fetching, which the store's API forbids):
 # from a line "-- store: cut" through the next "-- store: end"
 STORE_CUT = re.compile(r'^[ \t]*-- store: cut.*?^[ \t]*-- store: end[^\n]*\n', re.M | re.S)
 APPS = os.path.join(HERE, 'store', 'apps.json')
 # official 2.x manifest fields (Manifest JSON Schema); anything else is dropped
 FIELDS = ('api', 'app_id', 'display_name', 'display_names', 'version', 'author', 'description',
-          'entry', 'display', 'requires', 'permissions', 'preload_assets', 'data_files', 'lockscreen', 'reader_actions')
+          'entry', 'display', 'requires', 'permissions', 'preload_assets', 'data_files', 'lockscreen', 'reader_actions', 'home')
 
 
 def icon_master(app, app_dir):

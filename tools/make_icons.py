@@ -458,6 +458,15 @@ def timekeeper(p):
     p.ellipse((44, 50, 52, 58), fill=True)
 
 
+def inkhome(p):
+    # a house with an open book in its door
+    p.poly([(48, 8), (88, 44), (78, 44), (78, 88), (18, 88), (18, 44), (8, 44)], fill=False, w=5)
+    p.poly([(28, 58), (47, 54), (47, 82), (28, 86)])       # the open book: two pages
+    p.poly([(68, 58), (49, 54), (49, 82), (68, 86)])
+    p.white_line([(32, 64), (43, 62)], 2); p.white_line([(32, 71), (43, 69)], 2)
+    p.white_line([(53, 62), (64, 64)], 2); p.white_line([(53, 69), (64, 71)], 2)
+
+
 def aichat(p):
     # two speech bubbles: yours with lines of writing, the AI's (filled) answering with "AI"
     p.rect((8, 10, 62, 50), w=4, r=8)                      # your question
@@ -888,7 +897,7 @@ ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': 
          'wordclock': wordclock, 'skytonight': skytonight, 'gamebook': gamebook,
          'tsumego': tsumego, 'textadv': textadv, 'wordhive': wordhive,
          'cryptogram': cryptogram, 'tarot': tarot, 'wordladder': wordladder,
-         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat}
+         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat, 'inkhome': inkhome}
 
 if __name__ == '__main__':
     for app in sys.argv[1:] or ICONS:

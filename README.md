@@ -79,6 +79,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Highlight Review** | remember what you read: the highlights of all the reading apps come back a few a day on a spaced schedule, a few words hidden to recall; on the lock screen, as the cover and in a desk widget; needs firmware with API 2.33 |
 | **Timekeeper** | timers, a focus timer (Pomodoro), a stopwatch with laps, an interval timer for exercise, counters and a log of focus time; whole minutes to save power, a flash when time is up; can be the lock screen |
 | **Tasks** | to-do lists ticked off with a tap, items that repeat (chores every week, every 3 months), kept as a plain text file; your Todoist, Google Tasks and TickTick lists too (tick and add); a list can be the lock screen, theirs synced while locked; needs firmware with API 2.26 |
+| **Reading Home** | a home screen about reading: the book you are reading with its time left, today's and this year's reading against your goals, a week chart that opens reading stats, recent books, a highlight of the day, pinned apps (API 2.34) |
 | **AI Chat** | chat with an AI using your own key (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama), straight to the service; saved chats, and Ask AI on a word or passage in the reader (API 2.39) |
 | **Notebook** | plain text notes written in blocks (Enter makes a new line; a long text goes on into the next block by itself), folders, tags, sorting and a search through all notes; kept as .txt files you can also edit on a computer |
 | **Weather** | the forecast from Open-Meteo: now, the next hours and four days; can be the lock screen, which keeps itself up to date; needs firmware with API 2.26 |
@@ -466,6 +467,14 @@ articles stay on the reader for reading without Wi-Fi. Offline: the release's pa
 Wikipedia's 10 000 vital articles (opening sections), or one made with `wiki2pack.py`; the app then
 opens on a list of sources. **Highlights**: long press and drag to mark a passage, with notes; all of them go to `Public/MyClippings.txt`, which the [Highlights and notes tool](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/clippings/) reads and exports. Needs firmware with API 2.33. [More](apps/wikipedia/README.md)
 
+### Reading Home
+
+A home screen (API 2.34: set it as the reader's home page). The book you are reading (cover,
+progress, page, the time left at your pace), today's minutes against a daily goal with the streak
+and the year's books against a yearly goal, a week chart that opens reading stats (week, month,
+year, all time), the next recent books, a highlight of the day from MyClippings.txt, up to four
+pinned apps, and the shelf, files, apps and settings a tap away. [More](apps/inkhome/README.md)
+
 ### AI Chat
 
 Chat with an AI on the reader with your own key, straight to the service (no Worker): Claude,
@@ -769,6 +778,7 @@ python -I apps/calendar/test_calendar.py
 python -I apps/tbr/test_tbr.py
 python -I apps/notebook/test_notebook.py
 python -I apps/aichat/test_aichat.py
+python -I apps/inkhome/test_inkhome.py
 python -I apps/bookworm/test_bookworm.py
 python -I apps/backgammon/test_backgammon.py
 python -I apps/checkers/test_checkers.py
