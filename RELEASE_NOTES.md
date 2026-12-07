@@ -1,3 +1,19 @@
+# v0.32.0
+
+Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120701**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
+
+## Changed
+
+Nothing yet.
+
+## Files
+
+| file | content |
+|---|---|
+| all packages | unchanged since v0.31.0 |
+
+All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
+
 # v0.31.0
 
 Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120701**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
