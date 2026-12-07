@@ -7,6 +7,8 @@ local W, H = 480, 800
 local snap = nil
 
 function on_load(c)
+  -- passages sent with the reader's Export highlight go to MyClippings.txt now (acknowledged later by the app)
+  pcall(X.run, false)
   local ok, s = pcall(function() return ctx.storage:read('lock.txt') end)
   if not ok or type(s) ~= 'string' then return end
   local head, rest = s:match('^([^\n]*)\n?(.*)$')

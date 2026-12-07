@@ -257,5 +257,73 @@ g.restart()
 n = g.commands()
 check(n < 300 and '1/5' in g.texts(), f'33 notes, a page of 7 at a time: {n} draw commands')
 
+# ---------------------------------------------------------------- reader actions (API 2.39)
+import datetime  # noqa: E402
+L.execute('''
+for n in pairs(files) do if n:match('^Note %d%d') then files[n] = nil end end
+store['index.txt'] = nil
+inbox_recs, acked, quits = {}, 0, 0
+ctx.inbox = {
+  list = function(self, n) local out = {} for i = 1, math.min(n or 20, #inbox_recs) do out[i] = inbox_recs[i] end return out end,
+  ack = function(self, seq) local keep = {} for _, r in ipairs(inbox_recs) do if r.seq > seq then keep[#keep + 1] = r end end inbox_recs = keep; acked = seq; return true end,
+  count = function(self) return #inbox_recs end,
+}
+ctx.quit = function(self) quits = quits + 1 end
+ctx.clock.now = function(self) return { valid = true, year = 2026, month = 12, day = 7, hour = 20, minute = 5, offset_minutes = 180 } end
+nseq = 0
+function rec(action, book, text, at, kind)
+  nseq = nseq + 1
+  local r = { seq = nseq, action = action, kind = kind or 'text', text = text, truncated = false, headword = '', definition = '',
+              context = '', book_id = 'id-' .. book, book_title = book, lang = 'en', at = at or 0 }
+  inbox_recs[#inbox_recs + 1] = r
+  return r
+end
+''')
+AT = 1765100000
+when = (datetime.datetime.fromtimestamp(AT, datetime.timezone.utc) + datetime.timedelta(minutes=180)).strftime('%Y-%m-%d %H:%M')
+rec = L.eval('rec')
+rec('save', 'Dune', 'Fear is the mind-killer.', AT)
+rec('save', 'Dune', 'The spice must flow.', AT)
+rec('save', 'Middlemarch', 'It is a narrow mind which cannot look at a subject from various points of view.', AT)
+rec('word_x', 'Dune', 'arrakis', AT, 'word')
+g.restart()
+fs = files()
+check('Dune.txt' in fs and 'Middlemarch.txt' in fs, 'Save to notebook: one note per book, named after it')
+d = B.parse(fs.get('Dune.txt', ''))
+dp = list(d.paras.values())
+check(str(d.folder) == 'From books' and len(dp) == 2 and str(dp[0]).startswith('> Fear is the mind-killer.') and str(dp[1]).startswith('> The spice'),
+      f'the passages, quoted, in the folder From books: {dp}')
+check(str(dp[0]).endswith('(' + when + ')'), f'each with the local time it was saved: {dp[0]!r} ({when})')
+check(int(L.eval('#inbox_recs')) == 0 and int(L.eval('acked')) == 4, 'all records acknowledged, the word one skipped')
+check(A().msg() is not None and '3 passages' in str(A().msg()), f'a short note on what came in: {A().msg()}')
+check(any(str(e.title) == 'Dune' for e in A().entries().values()), 'the list has the new notes')
+
+rec('save', 'Dune', 'Fear is the mind-killer.', AT)
+long = ' '.join('sand%03d' % k for k in range(180))
+rec('save', 'Dune', long, AT)
+g.restart()
+dp = [str(p) for p in B.parse(files()['Dune.txt']).paras.values()]
+check(sum(p.startswith('> Fear') for p in dp) == 1, 'a passage already in the note is not added twice')
+check(len(dp) >= 4 and all(len(p) <= 512 for p in dp) and long in ' '.join(dp[2:]).replace('> ', '', 1),
+      f'a long passage is cut into blocks at spaces: {[len(p) for p in dp]}')
+
+# Note on this: opens the book's note with the keyboard on a new block below the passage
+r = rec('note', 'Dune', 'He who controls the spice controls the universe.', AT)
+L.globals().ctx.launch = L.table_from({'source': 'reader', 'action': 'note', 'item': r})
+g.restart()
+L.eval('run_timers')()
+n_before = len(A().cur().n.paras) if A().cur() else -1
+check(A().screen() == 'edit' and str(A().cur().name) == 'Dune.txt' and A().edit().i is None
+      and A().edit().after == n_before and str(A().cur().n.paras[n_before]).startswith('> He who controls'),
+      'Note on this: the book\'s note opens, keyboard on a new block after the passage')
+L.eval('type_text')('Power and control, again.')
+save()
+ps = paras()
+check(ps[-1] == 'Power and control, again.' and ps[-2].startswith('> He who controls'), 'the thought is saved under the passage')
+check(back('up') is True and int(L.eval('quits')) == 1, 'Back from that note returns to the book (the app quits)')
+L.globals().ctx.launch = None
+g.restart()
+check(back('up') is False and int(L.eval('quits')) == 1, 'opened normally, Back on the list still leaves it to the host')
+
 print('\n' + ('all passed' if not fails else f'{len(fails)} FAILED'))
 sys.exit(1 if fails else 0)

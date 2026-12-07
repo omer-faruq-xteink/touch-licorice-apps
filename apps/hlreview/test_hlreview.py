@@ -344,4 +344,60 @@ assert L.globals().cover_set2 == 0, L.globals().cover_set2
 L.execute('ctx.lockscreen = nil; ctx.layers = nil')
 g.no_err()
 print('hlreview: review fixes OK')
+
+# ---- reader actions (API 2.39): Export highlight -> MyClippings.txt -> the review
+import datetime  # noqa: E402
+L.execute("""
+appends = 0
+local plain = ctx.files.folder
+ctx.files.folder = function(self, name)
+  local f = plain(self, name)
+  if f then f.append = function(self, n, d) appends = appends + 1; pub[n] = (pub[n] or '') .. d; return #pub[n] end end
+  return f
+end
+inbox_recs, acked, in_lock = {}, 0, false
+ctx.inbox = {
+  list = function(self, n) local out = {} for i = 1, math.min(n or 20, #inbox_recs) do out[i] = inbox_recs[i] end return out end,
+  ack = function(self, seq)
+    if in_lock then return nil, 'inactive' end
+    local keep = {} for _, r in ipairs(inbox_recs) do if r.seq > seq then keep[#keep + 1] = r end end
+    inbox_recs = keep; acked = seq; return true end,
+  count = function(self) return #inbox_recs end,
+}
+nseq = 0
+function rec(book, text, at, kind)
+  nseq = nseq + 1
+  inbox_recs[#inbox_recs + 1] = { seq = nseq, action = 'export', kind = kind or 'text', text = text, truncated = false, headword = '',
+    definition = '', context = '', book_id = 'id-' .. book, book_title = book, lang = 'en', at = at or 0 }
+end
+""")
+AT = 1765100000
+local = datetime.datetime.fromtimestamp(AT, datetime.timezone.utc) + datetime.timedelta(minutes=180)
+stamp = local.strftime('%A, ') + str(local.day) + local.strftime(' %B %Y %H:%M:%S')
+rec = L.eval('rec')
+FEAR = 'Fear is the mind-killer, the little death that brings total obliteration.'
+rec('Dune', FEAR, AT)
+rec('Dune', FEAR, AT)
+rec('Dune', 'arrakis', AT, 'word')
+items_before = len(A().ix()['items'])
+g.restart()
+clips = str(L.globals().pub['MyClippings.txt'])
+assert clips.endswith('Dune\n- Your Highlight in the book | Added on ' + stamp + '\n\n' + FEAR + '\n==========\n'), clips[-300:]
+assert int(L.globals().appends) == 1, 'the same passage twice is exported once'
+assert int(L.globals().acked) == 3 and int(L.eval('#inbox_recs')) == 0, 'all records acknowledged, the word one skipped'
+assert len(A().ix()['items']) == items_before + 1, 'and the review has it'
+assert any('1 highlight exported' in s for s in g.texts()), g.texts()
+
+# the lock screen exports too (it cannot acknowledge); the app then acknowledges without writing again
+MID = 'It is a narrow mind which cannot look at a subject from various points of view.'
+rec('Middlemarch', MID, AT)
+lock_src = os.path.join(HERE, 'lockscreen.lua').replace(os.sep, '/')
+L.execute(f'in_lock = true; dofile([[{lock_src}]]); on_load(ctx); in_lock = false')
+assert MID in str(L.globals().pub['MyClippings.txt']) and int(L.globals().appends) == 2, 'the lock screen exported it'
+assert int(L.eval('#inbox_recs')) == 1, 'the lock screen leaves the record in the inbox'
+g.restart()
+assert int(L.globals().appends) == 2 and int(L.eval('#inbox_recs')) == 0, 'the app acknowledges it without exporting it again'
+assert len(A().ix()['items']) == items_before + 2
+g.no_err()
+print('hlreview: reader actions OK')
 print('hlreview tests passed')

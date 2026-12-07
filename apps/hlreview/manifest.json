@@ -1,11 +1,11 @@
 {
   "app_id": "hlreview",
   "display_name": "Highlight Review",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "omer-faruq",
-  "description": "Remember what you read: the highlights of Public/MyClippings.txt come back on a spaced schedule, a few a day, with a few words hidden to recall (or shown whole).",
+  "description": "Remember what you read: the highlights of Public/MyClippings.txt come back on a spaced schedule, a few a day, with a few words hidden to recall (or shown whole). Export highlight in the reader adds book passages.",
   "entry": "index.lua",
-  "api": "2.33",
+  "api": "2.39",
   "permissions": ["folders"],
   "requires": ["pointer"],
   "lockscreen": {
@@ -21,6 +21,13 @@
         "2x1": "quote_2x1.json",
         "2x2": "quote_2x2.json"
       }
+    }
+  ],
+  "reader_actions": [
+    {
+      "id": "export",
+      "on": ["text"],
+      "name": "Export highlight"
     }
   ]
 }

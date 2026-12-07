@@ -40,18 +40,18 @@ STORE_ICON_PX = 512
 # packages keep "2.0", which the X4 Pro's host runs as 2.9); 2.1 zlib, image decode; 2.4
 # net:keep_wifi; 2.8 lockscreen:clear_default; 2.2 ctx.state; 2.9 ctx.files; 2.18 device:keep_awake;
 # 2.21 layer:set_bits and ctx.ble (2.19)
-STORE_API = {'web': '2.33', 'xkcd': '2.18', 'calendar': '2.9', 'notes': '2.2', 'tasks': '2.18', 'timekeeper': '2.18', 'weather': '2.8', 'tbr': '2.8', 'hackernews': '2.33', 'wikipedia': '2.33', 'hlreview': '2.33', 'rss': '2.33', 'instapaper': '2.33', 'wallabag': '2.33', 'readwise': '2.33', 'dict': '2.9', 'anki': '2.9',
+STORE_API = {'web': '2.33', 'xkcd': '2.18', 'calendar': '2.9', 'notes': '2.2', 'tasks': '2.18', 'timekeeper': '2.18', 'weather': '2.8', 'tbr': '2.8', 'hackernews': '2.33', 'wikipedia': '2.33', 'hlreview': '2.39', 'rss': '2.33', 'instapaper': '2.33', 'wallabag': '2.33', 'readwise': '2.33', 'dict': '2.9', 'anki': '2.39',
              'game2048': '2.2', 'sokoban': '2.2', 'sudoku': '2.2', 'suguru': '2.2',
              'litclock': '2.9', 'wordclock': '2.9', 'skytonight': '2.9', 'gamebook': '2.9', 'tsumego': '2.9', 'textadv': '2.9',
              'wordhive': '2.9', 'cryptogram': '2.9', 'tarot': '2.9', 'wordladder': '2.9',
-             'hashi': '2.9', 'kakuro': '2.9', 'notebook': '2.9', 'pianofollow': '2.21'}
+             'hashi': '2.9', 'kakuro': '2.9', 'notebook': '2.39', 'pianofollow': '2.21'}
 # code only the sideloaded build keeps (a lock screen fetching, which the store's API forbids):
 # from a line "-- store: cut" through the next "-- store: end"
 STORE_CUT = re.compile(r'^[ \t]*-- store: cut.*?^[ \t]*-- store: end[^\n]*\n', re.M | re.S)
 APPS = os.path.join(HERE, 'store', 'apps.json')
 # official 2.x manifest fields (Manifest JSON Schema); anything else is dropped
 FIELDS = ('api', 'app_id', 'display_name', 'display_names', 'version', 'author', 'description',
-          'entry', 'display', 'requires', 'permissions', 'preload_assets', 'data_files', 'lockscreen')
+          'entry', 'display', 'requires', 'permissions', 'preload_assets', 'data_files', 'lockscreen', 'reader_actions')
 
 
 def icon_master(app, app_dir):

@@ -150,6 +150,115 @@ local function open_note(name)
   msg = nil
 end
 
+------------------------------------------------------------------ from the reader (API 2.39)
+
+-- The reader's "Save to notebook" and "Note on this" buttons (manifest reader_actions) put an
+-- excerpt into ctx.inbox. Each is added to its book's note (folder "From books", one note per
+-- book title) as a block starting with "> " and ending with the time it was saved, then the
+-- records are acknowledged. A passage already in the note is not added again. "Note on this" also
+-- opens the app (ctx.launch): the book's note, the keyboard on a new block under the passage;
+-- Back from that note returns to the book.
+local BOOKS = 'From books'
+local from_reader = false
+
+-- days since 1970-01-01 to year, month, day (H. Hinnant's civil_from_days; 32-bit safe)
+local function civil(z)
+  z = z + 719468
+  local era = (z >= 0 and z or z - 146096) // 146097
+  local doe = z - era * 146097
+  local yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+  local doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+  local mp = (5 * doy + 2) // 153
+  local d = doy - (153 * mp + 2) // 5 + 1
+  local m = mp < 10 and mp + 3 or mp - 9
+  return yoe + era * 400 + (m <= 2 and 1 or 0), m, d
+end
+
+-- the local time of a record's `at` (UTC seconds); the time now when it has none
+local function when_text(at)
+  at = math.tointeger(tonumber(at) or 0) or 0
+  if at <= 0 then return now_text() end
+  local ok, t = pcall(function() return ctx.clock:now() end)
+  local s = at + ((ok and type(t) == 'table' and math.tointeger(tonumber(t.offset_minutes) or 0)) or 0) * 60
+  local y, m, d = civil(s // 86400)
+  local r = s % 86400
+  return string.format('%04d-%02d-%02d %02d:%02d', y, m, d, r // 3600, r % 3600 // 60)
+end
+
+-- text for comparing: folded, spaces made one
+local function squash(s) return (B.fold(s):gsub('%s+', ' ')) end
+
+-- the book's note: (file name, note) of an existing one, or a new one not yet written
+local function book_note(title, pending)
+  local f = B.fold(title)
+  for nm, n in pairs(pending) do if B.fold(n.title) == f then return nm, n end end
+  for _k, e in ipairs(entries) do
+    if e.folder == BOOKS and B.fold(e.title) == f then
+      local s = B.read(e.name)
+      if s then return e.name, B.parse(s) end
+    end
+  end
+  local stamp = now_text()
+  local taken = taken_by_other(nil)
+  local name = B.file_name(title, function(nm) return pending[nm] ~= nil or taken(nm) end)
+  return name, { title = title, folder = BOOKS, tags = {}, edited = stamp, created = stamp, paras = {} }
+end
+
+-- put one record's passage into its book's note (in `pending`, written later); returns the
+-- note's file name, the index of the passage's last block, and whether it was added
+local function place(r, pending)
+  local title = B.trim((tostring(r.book_title or ''):gsub('[%c]', ' ')))
+  if title == '' then title = 'Book' end
+  local name, n = book_note(title, pending)
+  local text = B.trim((r.text:gsub('\r', '')))
+  local want = squash(text)
+  local have = squash((table.concat(n.paras, ' '):gsub('> ', '')))
+  if have:find(want, 1, true) then
+    local tail = want:sub(-40)
+    for i = #n.paras, 1, -1 do
+      if squash((n.paras[i]:gsub('> ', ''))):find(tail, 1, true) then return name, i, false end
+    end
+    return name, #n.paras, false
+  end
+  for _k, p in ipairs(B.blocks('> ' .. text .. '\n(' .. when_text(r.at) .. ')')) do n.paras[#n.paras + 1] = p end
+  n.edited = now_text()
+  pending[name] = n
+  return name, #n.paras, true
+end
+
+local function is_passage(r) return type(r) == 'table' and r.kind == 'text' and type(r.text) == 'string' and B.trim(r.text) ~= '' end
+
+-- take the inbox: add every passage, write the notes, then acknowledge. Returns how many were
+-- added and, for the record `want` (a seq), { name, i } of its block
+local function take_inbox(want)
+  local box = ctx.inbox
+  if not box then return 0 end
+  local added, found = 0, nil
+  for _round = 1, 20 do
+    local ok, list = pcall(function() return box:list(50) end)
+    if not ok or type(list) ~= 'table' or #list == 0 then break end
+    local pending, last = {}, 0
+    for _k, r in ipairs(list) do
+      extend()
+      if is_passage(r) then
+        local name, i, new = place(r, pending)
+        if new then added = added + 1 end
+        if want and r.seq == want then found = { name = name, i = i } end
+      end
+      last = math.max(last, math.tointeger(r.seq) or 0)
+    end
+    local written = true
+    for nm, n in pairs(pending) do
+      local okw, err = store_note(nm, n)
+      if not okw then written = false; msg = err end
+    end
+    if not written or last < 1 then break end
+    pcall(function() box:ack(last) end)
+    if #list < 50 then break end
+  end
+  return added, found
+end
+
 ------------------------------------------------------------------ laying out a note
 
 -- the note's pages: each a list of { i (block), lines, y }; a block taller than a page
@@ -679,6 +788,7 @@ local function go_back()
     if kit.modal().cancel then kit.modal().cancel() else kit.close() end
   elseif screen == 'pick' then close_pick()
   elseif screen == 'edit' then cancel_edit()
+  elseif screen == 'note' and from_reader then pcall(function() ctx:quit() end)
   elseif screen == 'note' then cur, screen = nil, 'list'
   elseif search then search, page = nil, 1
   else return false end
@@ -716,6 +826,31 @@ function on_load(c)
   local ok, e = pcall(function()
     load_settings()
     entries = B.scan(function() extend() end)
+    local L = ctx.launch
+    local note_on = type(L) == 'table' and L.source == 'reader' and L.action == 'note' and is_passage(L.item)
+    local added, found = take_inbox(note_on and L.item.seq or nil)
+    if note_on and not found then
+      -- not in the inbox (already taken): place the launch's own copy
+      local pending = {}
+      local name, i, new = place(L.item, pending)
+      if pending[name] then store_note(name, pending[name]) end
+      if new then added = added + 1 end
+      found = { name = name, i = i }
+    end
+    if added > 0 then msg = added .. (added == 1 and ' passage' or ' passages') .. ' saved from your books.' end
+    if note_on and found then
+      local s = B.read(found.name)
+      if s then
+        from_reader = true
+        cur = { name = found.name, n = B.parse(s), page = 1 }
+        screen = 'note'
+        for k, pg in ipairs(note_pages()) do
+          for _j, b in ipairs(pg) do if b.i == found.i then cur.page = k end end
+        end
+        local at = math.min(found.i, #cur.n.paras)
+        pcall(function() ctx:after(1, function() if cur and screen == 'note' then start_edit(nil, at); kit.refresh() end end) end)
+      end
+    end
   end)
   if not ok then ERR = tostring(e) end
 end

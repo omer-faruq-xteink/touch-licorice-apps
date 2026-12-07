@@ -1,4 +1,4 @@
-# Anki — XTOS Licorice mini app (API 2.9)
+# Anki — XTOS Licorice mini app (API 2.39)
 
 Flashcards with spaced repetition on the reader: a built-in English deck, your own cards, and any
 Anki deck converted on a computer.
@@ -22,6 +22,15 @@ Anki deck converted on a computer.
   30 minutes; the firmware asks once to make Anki the lock screen (it needs Settings > Display >
   Off wallpaper on *Default*, and replaces another app's lock screen such as Notes'). Long-press
   the deck again for **Lock screen off**.
+
+## Words from your books
+
+On firmware with API 2.39, long-press a word in a book (EPUB or TXT): the reader's word panel has
+**Add to Anki**. The next time Anki opens, each word becomes a card in **My cards** ("2 cards added
+to My cards from your books"): the dictionary's headword (or the word) on the front; the
+definition, the sentence it was in and the book's title on the back. A word already on the front
+of a card in My cards is not added again. To hide the button, turn Anki's actions off in the
+reader's settings (the app cannot do it).
 
 ## The built-in deck: English words B2-C1
 

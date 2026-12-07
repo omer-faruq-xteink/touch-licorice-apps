@@ -9,6 +9,7 @@ local kit = (function()
 --   kit.font(name), kit.width(f, s), kit.line_h(name)
 --   kit.short(s, n), kit.drop_last(s), kit.wrap(s, fname, maxw)
 --   kit.read(name), kit.write(name, s), kit.kv(s)   ctx.storage helpers ("key=value" lines)
+--   kit.files_dir(fallback), kit.storage_dir(fallback)   the real folder names (store copies: u-xxxxxxxx)
 --   kit.now_ms(), kit.refresh()
 --   kit.moved()                       count a move (a hook for a periodic full refresh; see below)
 --   kit.key_accepted(ev)              side buttons send several events per press: keep one
@@ -22,14 +23,24 @@ local kit = (function()
 local kit = {}
 kit.W, kit.H = 480, 800
 
-function kit.font(name) return ctx.fonts and ctx.fonts[name] end
+-- a font by name ('small' / 'medium' / 'large'), or a number: that many pixels (ctx.fonts:size,
+-- API 2.3: the reader's .ttf font, or the nearest system font when there is none)
+function kit.font(name)
+  local F = ctx.fonts
+  if not F then return nil end
+  if type(name) == 'number' then
+    local ok, f = pcall(function() return F:size(name) end)
+    return ok and f or F.medium
+  end
+  return F[name]
+end
 function kit.width(f, s)
   local ok, w = pcall(function() return f:measure(s) end)
   return (ok and type(w) == 'number') and w or #s * 11
 end
 function kit.line_h(name)
   local ok, h = pcall(function() return kit.font(name).line_height end)
-  return (ok and tonumber(h)) or (name == 'large' and 30 or name == 'small' and 20 or 24)
+  return (ok and tonumber(h)) or (type(name) == 'number' and name * 5 // 4) or (name == 'large' and 30 or name == 'small' and 20 or 24)
 end
 
 -- drop the last character (a whole UTF-8 sequence)
@@ -60,6 +71,19 @@ function kit.read(name)
   return (ok and type(s) == 'string') and s or nil
 end
 function kit.write(name, s) pcall(function() ctx.storage:write(name, s) end) end
+-- the folders to name to the user, as seen on the card: a copy from the Xteink store has a
+-- store-issued app_id (u-xxxxxxxx), so never write "AppFiles/<name>" by hand.
+-- files_dir: the user's folder (ctx.files, API 2.9: "/AppFiles/<app_id>"), without the leading /;
+-- storage_dir: ctx.storage's files (XTApps/<app_id>/files). fallback when the host gives no path.
+function kit.files_dir(fallback)
+  local ok, p = pcall(function() return ctx.files and ctx.files.path end)
+  if ok and type(p) == 'string' and p ~= '' then return (p:gsub('^/', '')) end
+  return fallback
+end
+function kit.storage_dir(fallback)
+  local id = (kit.files_dir('') or ''):match('^AppFiles/([^/]+)$')
+  return id and ('XTApps/' .. id .. '/files') or fallback
+end
 function kit.kv(s)
   local t = {}
   for k, v in (s or ''):gmatch('([%w_]+)=([^\n]*)') do t[k] = (v:gsub('%s+$', '')) end
@@ -799,6 +823,54 @@ local function add_card(d)
   end)
 end
 
+------------------------------------------------------------------ from the reader (API 2.39)
+
+-- The reader's "Add to Anki" button on its word panel (manifest reader_actions) stores the word,
+-- the dictionary's headword and definition and the sentence it is in, in ctx.inbox. Each becomes
+-- a card in My cards: the headword (or the word) on the front; the definition, the sentence and
+-- the book's title on the back. A word already on the front of a card in My cards is skipped.
+local function take_inbox()
+  local box = ctx.inbox
+  if not box then return end
+  local my
+  for _i, d in ipairs(decks) do if d.key == 'my' then my = d end end
+  if not my then return end
+  local function trim(s) return (tostring(s or ''):gsub('^%s+', ''):gsub('%s+$', '')) end
+  local function low(s) return (trim(s):gsub('[A-Z]', function(c) return string.char(c:byte() + 32) end)) end
+  local added = 0
+  for _round = 1, 20 do
+    local ok, list = pcall(function() return box:list(50) end)
+    if not ok or type(list) ~= 'table' or #list == 0 then break end
+    if added == 0 then load_own(my) end
+    local have = {}
+    for _k, c in ipairs(own) do have[low(c.f)] = true end
+    local last, changed = 0, false
+    for _k, r in ipairs(list) do
+      pcall(function() ctx.budget:extend() end)
+      if r.kind == 'word' then
+        local front = trim(r.headword) ~= '' and trim(r.headword) or trim(r.text)
+        if front ~= '' and not have[low(front)] then
+          local back = {}
+          if trim(r.definition) ~= '' then back[#back + 1] = trim(r.definition) .. '\n' end
+          if trim(r.context) ~= '' then back[#back + 1] = trim(r.context) end
+          if trim(r.book_title) ~= '' then back[#back + 1] = '(' .. trim(r.book_title) .. ')' end
+          own[#own + 1] = { id = 'o' .. now_sec() .. 'r' .. tostring(r.seq), f = front, b = table.concat(back, '\n') }
+          have[low(front)] = true
+          added, changed = added + 1, true
+        end
+      end
+      last = math.max(last, math.tointeger(tonumber(r.seq) or 0) or 0)
+    end
+    if changed then save_own(my) end
+    if last > 0 then pcall(function() box:ack(last) end) end
+    if #list < 50 then break end
+  end
+  if added > 0 then
+    own, own_prog = {}, {}
+    msg = added .. (added == 1 and ' card' or ' cards') .. ' added to My cards from your books.'
+  end
+end
+
 ------------------------------------------------------------------ drawing
 
 -- pictures: the reader draws text left to right only and refuses right-to-left text (Arabic,
@@ -1169,7 +1241,7 @@ end
 
 function on_load(c)
   math.randomseed(kit.now_ms() or 1)
-  local ok, e = pcall(function() load_settings(); discover(); refresh_summaries() end)
+  local ok, e = pcall(function() load_settings(); discover(); take_inbox(); refresh_summaries() end)
   if not ok then ERR = tostring(e) end
 end
 function on_leave() pcall(write_lock_cards) end

@@ -1,4 +1,4 @@
-# Notebook — XTOS Licorice mini app (API 2.9)
+# Notebook — XTOS Licorice mini app (API 2.39)
 
 Plain text notes, written block by block, with folders, tags, sorting and a search through
 all notes. Each note is a `.txt` file in `AppFiles/notebook/` on the SD card, so you can also read
@@ -30,6 +30,21 @@ and write your notes on a computer.
 - **Menu** (top right of a note): **Rename**, **Folder** (one of yours, none, or a new one),
   **Tags** (with commas between them), **Delete** (asks first).
 - Back leaves a note for the list, ends a search, and on the list lets the reader offer to exit.
+
+## From the reader (firmware with API 2.39)
+
+When you select a passage in a book (EPUB or TXT), or open one from the reader's excerpts list,
+the reader offers two Notebook buttons:
+
+- **Save to notebook**: the passage goes into the book's note and you stay on the page. The next
+  time Notebook opens it adds what came in ("3 passages saved from your books").
+- **Note on this**: the passage goes into the book's note, Notebook opens that note with the
+  keyboard on a new block under it for your thought; Back returns to the same page of the book.
+
+Each book has one note, titled with the book's title, in the folder **From books**. A passage is a
+block starting with `> ` and ending with the time it was saved, e.g. `(2026-12-07 20:05)`; a long
+one is cut into blocks at spaces. A passage already in the note is not added again. To hide these
+buttons, turn Notebook's actions off in the reader's settings (the app cannot do it).
 
 ## The files
 

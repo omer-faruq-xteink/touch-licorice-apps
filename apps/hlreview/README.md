@@ -1,4 +1,4 @@
-# Highlight Review — XTOS Licorice mini app (API 2.33)
+# Highlight Review — XTOS Licorice mini app (API 2.39)
 
 Remember what you read. The highlights and notes you make in Instapaper, wallabag, Readwise, RSS,
 Hacker News and Wikipedia are collected in `Public/MyClippings.txt` on the card; Highlight Review
@@ -25,10 +25,19 @@ often, the ones you forget sooner. No network, no account.
     part of the page; it changes each time the app is opened or a review is done.
   - **Desk widget** "Highlight" (2×1 or 2×2, on the Dynamic Desk): one quote a day for the coming
     week; a tap on it opens the review. Open the app now and then so it has the next week.
-- MyClippings.txt is only read, never changed; each start reads only what was added since. A
-  Kindle's own `My Clippings.txt` is not read.
+- **From your books** (firmware with API 2.39): select a passage in a book (EPUB or TXT), or open
+  one from the reader's excerpts list, and tap **Export highlight**. It is added to
+  MyClippings.txt under the book's title (`- Your Highlight in the book | Added on ...`), so it
+  joins the review and can be copied off the card with the rest. The app adds what came in when it
+  opens ("2 highlights exported from your books"), and so does its lock screen when it is on; a
+  passage exported twice is written once. To hide the button, turn Highlight Review's actions off
+  in the reader's settings (the app cannot do it).
+- MyClippings.txt is never rewritten or shortened: the reading apps and Export highlight only add
+  to its end, and each start reads only what was added since. A Kindle's own `My Clippings.txt`
+  is not read.
 
-Files: `src/clip.lua` (reading the file, the index, the schedule, the hidden words), `src/main.lua`
+Files: `src/clip.lua` (reading the file, the index, the schedule, the hidden words), `src/export.lua`
+(the reader's Export highlight, used by the app and the lock screen), `src/main.lua`
 (on `tools/gamekit`), `src/lock/lock.lua` (the lock screen), `quote_2x1.json` and `quote_2x2.json`
 (the widget's layouts), `bundle.py`; tests `python -I apps/hlreview/test_clip.py` and
 `python -I apps/hlreview/test_hlreview.py`.

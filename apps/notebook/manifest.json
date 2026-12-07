@@ -1,10 +1,23 @@
 {
   "app_id": "notebook",
   "display_name": "Notebook",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "omer-faruq",
-  "description": "Plain text notes written paragraph by paragraph: folders, tags, sorting and a search through all notes. Kept as .txt files on the card, readable on a computer.",
+  "description": "Plain text notes written paragraph by paragraph: folders, tags, sorting and a search through all notes. Passages saved from the reader go into a note per book. Kept as .txt files on the card, readable on a computer.",
   "entry": "index.lua",
-  "api": "2.0",
-  "permissions": []
+  "api": "2.39",
+  "permissions": [],
+  "reader_actions": [
+    {
+      "id": "save",
+      "on": ["text"],
+      "name": "Save to notebook"
+    },
+    {
+      "id": "note",
+      "on": ["text"],
+      "name": "Note on this",
+      "open": true
+    }
+  ]
 }

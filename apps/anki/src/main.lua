@@ -638,6 +638,54 @@ local function add_card(d)
   end)
 end
 
+------------------------------------------------------------------ from the reader (API 2.39)
+
+-- The reader's "Add to Anki" button on its word panel (manifest reader_actions) stores the word,
+-- the dictionary's headword and definition and the sentence it is in, in ctx.inbox. Each becomes
+-- a card in My cards: the headword (or the word) on the front; the definition, the sentence and
+-- the book's title on the back. A word already on the front of a card in My cards is skipped.
+local function take_inbox()
+  local box = ctx.inbox
+  if not box then return end
+  local my
+  for _i, d in ipairs(decks) do if d.key == 'my' then my = d end end
+  if not my then return end
+  local function trim(s) return (tostring(s or ''):gsub('^%s+', ''):gsub('%s+$', '')) end
+  local function low(s) return (trim(s):gsub('[A-Z]', function(c) return string.char(c:byte() + 32) end)) end
+  local added = 0
+  for _round = 1, 20 do
+    local ok, list = pcall(function() return box:list(50) end)
+    if not ok or type(list) ~= 'table' or #list == 0 then break end
+    if added == 0 then load_own(my) end
+    local have = {}
+    for _k, c in ipairs(own) do have[low(c.f)] = true end
+    local last, changed = 0, false
+    for _k, r in ipairs(list) do
+      pcall(function() ctx.budget:extend() end)
+      if r.kind == 'word' then
+        local front = trim(r.headword) ~= '' and trim(r.headword) or trim(r.text)
+        if front ~= '' and not have[low(front)] then
+          local back = {}
+          if trim(r.definition) ~= '' then back[#back + 1] = trim(r.definition) .. '\n' end
+          if trim(r.context) ~= '' then back[#back + 1] = trim(r.context) end
+          if trim(r.book_title) ~= '' then back[#back + 1] = '(' .. trim(r.book_title) .. ')' end
+          own[#own + 1] = { id = 'o' .. now_sec() .. 'r' .. tostring(r.seq), f = front, b = table.concat(back, '\n') }
+          have[low(front)] = true
+          added, changed = added + 1, true
+        end
+      end
+      last = math.max(last, math.tointeger(tonumber(r.seq) or 0) or 0)
+    end
+    if changed then save_own(my) end
+    if last > 0 then pcall(function() box:ack(last) end) end
+    if #list < 50 then break end
+  end
+  if added > 0 then
+    own, own_prog = {}, {}
+    msg = added .. (added == 1 and ' card' or ' cards') .. ' added to My cards from your books.'
+  end
+end
+
 ------------------------------------------------------------------ drawing
 
 -- pictures: the reader draws text left to right only and refuses right-to-left text (Arabic,
@@ -1008,7 +1056,7 @@ end
 
 function on_load(c)
   math.randomseed(kit.now_ms() or 1)
-  local ok, e = pcall(function() load_settings(); discover(); refresh_summaries() end)
+  local ok, e = pcall(function() load_settings(); discover(); take_inbox(); refresh_summaries() end)
   if not ok then ERR = tostring(e) end
 end
 function on_leave() pcall(write_lock_cards) end

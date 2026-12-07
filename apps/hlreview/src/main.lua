@@ -3,10 +3,12 @@
 -- Brings back the highlights of Public/MyClippings.txt (the reading apps' archive: Instapaper,
 -- wallabag, Readwise, RSS, Hacker News, Wikipedia) on a spaced schedule: each day a few, due
 -- ones first; "Recall first" hides a few words (the note, if any, shows under them) until a
--- tap, "Just reread" shows them whole. The file is only read, from where the last read stopped.
+-- tap, "Just reread" shows them whole. The file is read from where the last read stopped; the only
+-- writes are the reader's "Export highlight" passages, appended (src/export.lua).
 -- src/clip.lua holds the parsing, the index, the schedule and the hidden words.
 
 local C = require('clip')
+local X = require('export')         -- the reader's Export highlight button
 local W, H = kit.W, kit.H
 local NAME = 'MyClippings.txt'
 local DAILY = { 3, 5, 10, 20 }
@@ -462,7 +464,8 @@ local function draw_settings(gg)
     kit.button(gg, x, y, w, h, s[1])
   end
   local y = 90 + #settings_list() * 90 + 10
-  for _, l in ipairs({ 'Recall first hides a few words of the passage', '(its note shows as a hint) until you tap;', 'Just reread shows it whole.' }) do
+  for _, l in ipairs({ 'Recall first hides a few words of the passage', '(its note shows as a hint) until you tap;', 'Just reread shows it whole.', '',
+                       "The reader's Export highlight button: turn it", "off in the reader's settings." }) do
     gg:text(40, y, l, { font = F('small') }); y = y + 26
   end
 end
@@ -586,7 +589,9 @@ function on_load(c)
     pcall(function() ctx.budget:extend() end)
     ix = C.decode({ ['sched.txt'] = kit.read('sched.txt'), ['heads.txt'] = kit.read('heads.txt') })
     today = day_now()
+    local sent = X.run(true)
     import()
+    if sent > 0 then status = sent .. (sent == 1 and ' highlight' or ' highlights') .. ' exported from your books' end
     ensure_day(true)
     refresh_outside()
     -- opened from the desk widget: straight to the review

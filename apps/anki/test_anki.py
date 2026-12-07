@@ -392,4 +392,37 @@ assert back('up') is True and str(A().screen()) != 'decks'
 assert back('up') is True and str(A().screen()) == 'decks'
 assert back('up') is False, 'Back on the deck list leaves it to the host'
 g.no_err()
+
+# ---- reader actions (API 2.39): Add to Anki from the reader's word panel
+g.L.execute("""
+inbox_recs, acked = {}, 0
+ctx.inbox = {
+  list = function(self, n) local out = {} for i = 1, math.min(n or 20, #inbox_recs) do out[i] = inbox_recs[i] end return out end,
+  ack = function(self, seq) local keep = {} for _, r in ipairs(inbox_recs) do if r.seq > seq then keep[#keep + 1] = r end end inbox_recs = keep; acked = seq; return true end,
+  count = function(self) return #inbox_recs end,
+}
+nseq = 0
+function rec(kind, text, headword, definition, context, book)
+  nseq = nseq + 1
+  inbox_recs[#inbox_recs + 1] = { seq = nseq, action = 'add', kind = kind, text = text, truncated = false, headword = headword,
+    definition = definition, context = context, book_id = 'b', book_title = book, lang = 'en', at = 0 }
+end
+""")
+rec = g.L.eval('rec')
+rec('word', 'Ephemeral', 'ephemeral', 'adj. lasting a very short time', 'Fame is ephemeral, he said.', 'Dune')
+rec('word', 'sietch', '', '', 'They walked back to the sietch at dusk.', 'Dune')
+rec('word', 'ephemeral', 'ephemeral', 'adj. lasting a very short time', 'Another ephemeral thing.', 'Dune')
+rec('text', 'A whole passage.', '', '', '', 'Dune')
+g.restart()
+own_lines = [l for l in str(g.store['my_own.txt'] or '').split('\n') if l]
+cards = {l.split('\t')[1]: l.split('\t')[2] for l in own_lines}
+assert 'ephemeral' in cards and 'sietch' in cards, cards
+assert cards['ephemeral'] == r'adj. lasting a very short time\n\nFame is ephemeral, he said.\n(Dune)', cards['ephemeral']
+assert cards['sietch'] == r'They walked back to the sietch at dusk.\n(Dune)', cards['sietch']
+assert sum(1 for l in own_lines if l.split('\t')[1] == 'ephemeral') == 1, 'a word already in My cards is not added again'
+assert int(g.L.globals().acked) == 4 and int(g.L.eval('#inbox_recs')) == 0, 'all acknowledged, the passage skipped'
+assert any('2 cards added' in t for t in g.texts()), g.texts()
+assert any(str(d.name) == 'My cards' and int(d.cards) >= 2 for d in A().decks().values())
+g.no_err()
+print('anki: reader actions OK')
 print('anki tests passed')
