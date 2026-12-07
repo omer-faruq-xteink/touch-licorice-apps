@@ -459,12 +459,19 @@ def timekeeper(p):
 
 
 def inkhome(p):
-    # a house with an open book in its door
-    p.poly([(48, 8), (88, 44), (78, 44), (78, 88), (18, 88), (18, 44), (8, 44)], fill=False, w=5)
-    p.poly([(28, 58), (47, 54), (47, 82), (28, 86)])       # the open book: two pages
-    p.poly([(68, 58), (49, 54), (49, 82), (68, 86)])
-    p.white_line([(32, 64), (43, 62)], 2); p.white_line([(32, 71), (43, 69)], 2)
-    p.white_line([(53, 62), (64, 64)], 2); p.white_line([(53, 69), (64, 71)], 2)
+    # a roof over an open book: home, about reading
+    p.line([(10, 46), (48, 12), (86, 46)], 7)              # the roof
+    p.rect((64, 16, 74, 34), fill=True)                    # its chimney
+    p.arc((12, 52, 50, 70), 200, 340, 4)                   # the pages' top edges, curved
+    p.arc((46, 52, 84, 70), 200, 340, 4)
+    p.line([(13, 59), (13, 86)], 4)                        # the outer edges
+    p.line([(83, 59), (83, 86)], 4)
+    p.line([(48, 58), (48, 88)], 3)                        # the spine
+    p.arc((12, 78, 50, 94), 200, 340, 4)                   # the bottom edges
+    p.arc((46, 78, 84, 94), 200, 340, 4)
+    for k in range(3):                                     # lines of text
+        p.line([(19, 66 + 6 * k), (42, 66 + 6 * k)], 2)
+        p.line([(54, 66 + 6 * k), (77, 66 + 6 * k)], 2)
 
 
 def aichat(p):
