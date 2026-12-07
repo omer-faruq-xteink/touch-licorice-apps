@@ -195,6 +195,75 @@ local function require(n)
   return v
 end
 
+__mods['fromapps'] = function()
+-- Reading Home's "From your apps", worked out for today from the files our apps keep in
+-- Public/Reading Home/<app>.txt (tools/gamekit/today.lua): used by the home screen (src/main.lua)
+-- and by the sleep screen (src/lock/lock.lua, bundled into lockscreen.lua by bundle.py).
+--
+-- "due <date> <n>" (Anki, Highlight Review: by today), "task <date> <text>" (Tasks: today, late;
+-- "-" undated), "event <date> <HH:MM|all-day> <text>" (Calendar: the next one today, else
+-- tomorrow's first).
+
+local M = {}
+local FROM = { 'anki', 'tasks', 'calendar', 'hlreview' }
+local function try(fn) local ok, r = pcall(fn); if ok then return r end end
+
+-- pub: ctx.files:folder('Public'); today and tomorrow "YYYY-MM-DD", hm "HH:MM" now; returns
+-- { { id, text } } for the apps with something today
+function M.lines(pub, today, tomorrow, hm)
+  local out = {}
+  for _, f in ipairs(FROM) do
+    local text = try(function() return pub:read('Reading Home/' .. f .. '.txt', 0, 16384) end)
+    if type(text) == 'string' then
+      local info, rows = {}, {}
+      for line in text:gmatch('[^\n]+') do
+        local k, a, b = line:match('^(%a+)\t([^\t]*)\t?(.*)$')
+        if k == 'app' or k == 'id' or k == 'updated' or k == 'new' then info[k] = a
+        elseif k then rows[#rows + 1] = { k, a, b } end
+      end
+      local line
+      if f == 'anki' or f == 'hlreview' then
+        local c = 0
+        for _, r in ipairs(rows) do if r[1] == 'due' and r[2] <= today then c = c + (tonumber(r[3]) or 0) end end
+        if c > 0 then
+          line = f == 'anki' and ('Anki: ' .. c .. (c == 1 and ' card due' or ' cards due')) or ('Highlight Review: ' .. c .. ' to review')
+        end
+      elseif f == 'tasks' then
+        local td, late = 0, 0
+        for _, r in ipairs(rows) do
+          if r[1] == 'task' and r[2] ~= '-' then
+            if r[2] == today then td = td + 1 elseif r[2] < today then late = late + 1 end
+          end
+        end
+        local parts = {}
+        if td > 0 then parts[#parts + 1] = td .. ' for today' end
+        if late > 0 then parts[#parts + 1] = late .. ' late' end
+        if #parts > 0 then line = 'Tasks: ' .. table.concat(parts, ', ') end
+      elseif f == 'calendar' then
+        local now_ev, tom_ev
+        for _, r in ipairs(rows) do
+          if r[1] == 'event' then
+            local d, tm = r[2]:match('^(%S+) (%S+)$')
+            local ev = { tm = tm, text = r[3], key = tm == 'all-day' and '00:00' or tm }
+            if d == today and (tm == 'all-day' or (tm or '') >= hm) then
+              if not now_ev or ev.key < now_ev.key then now_ev = ev end
+            elseif d == tomorrow then
+              if not tom_ev or ev.key < tom_ev.key then tom_ev = ev end
+            end
+          end
+        end
+        if now_ev then line = 'Calendar: ' .. (now_ev.tm == 'all-day' and 'today, ' or (now_ev.tm .. ' ')) .. now_ev.text
+        elseif tom_ev then line = 'Calendar: tomorrow' .. (tom_ev.tm == 'all-day' and ', ' or (' ' .. tom_ev.tm .. ' ')) .. tom_ev.text end
+      end
+      if line then out[#out + 1] = { id = info.id ~= '' and info.id or f, text = line } end
+    end
+  end
+  return out
+end
+
+return M
+end
+
 __mods['stats'] = function()
 -- Reading Home's stats page (a tap on This week): a week day by day with the books read each day,
 -- a month as daily bars, a year as monthly bars; the period's total, days read, average, best day
@@ -478,6 +547,10 @@ local MAX_PINS, RECENT = 4, 3
 local BAR_H = 56
 
 local cfg = { goal = 30, year_goal = 24, pins = {}, names = {}, hide = {}, order = {} }
+-- what the sleep screen shows (src/lock/lock.lua reads the same "sleep=" line)
+local SLEEP = { date = true, cover = 'large', book = true, today = true, hl = true, apps = false }
+cfg.sleep = {}
+for k, v in pairs(SLEEP) do cfg.sleep[k] = v end
 local screen = 'home'                 -- home | options | pick | stats
 local book, recent, sum, hl, apps = nil, {}, nil, nil, {}
 local fromapps = {}                    -- 'From your apps': { id, text } (apps_today.txt between sessions)
@@ -540,16 +613,29 @@ local function pins_out()
   for _, id in ipairs(cfg.pins) do t[#t + 1] = id .. ':' .. tostring(cfg.names[id] or id):gsub('[,:\n]', ' ') end
   return t
 end
+local function sleep_out()
+  local t = {}
+  for _, k in ipairs({ 'date', 'cover', 'book', 'today', 'hl', 'apps' }) do
+    local v = cfg.sleep[k]
+    t[#t + 1] = k .. ':' .. (v == true and '1' or v == false and '0' or tostring(v))
+  end
+  return table.concat(t, ',')
+end
 local function save_cfg()
   local hide = {}
   for k in pairs(cfg.hide) do hide[#hide + 1] = k end
   table.sort(hide)
-  kit.write('settings.txt', 'goal=' .. cfg.goal .. '\nyear=' .. cfg.year_goal .. '\npins=' .. table.concat(pins_out(), ',') .. '\nhide=' .. table.concat(hide, ',') .. '\norder=' .. table.concat(cfg.order, ','))
+  kit.write('settings.txt', 'goal=' .. cfg.goal .. '\nyear=' .. cfg.year_goal .. '\npins=' .. table.concat(pins_out(), ',') .. '\nhide=' .. table.concat(hide, ',') .. '\norder=' .. table.concat(cfg.order, ',') .. '\nsleep=' .. sleep_out())
 end
 local function load_cfg()
   local t = kit.kv(kit.read('settings.txt') or '')
   cfg.goal = tonumber(t.goal) or 30
   cfg.year_goal = tonumber(t.year) or 24
+  for k, v in pairs(SLEEP) do cfg.sleep[k] = v end
+  for k, v in (t.sleep or ''):gmatch('(%a+):(%w+)') do
+    if k == 'cover' then cfg.sleep.cover = (v == 'small' or v == 'off') and v or 'large'
+    elseif SLEEP[k] ~= nil then cfg.sleep[k] = v == '1' end
+  end
   cfg.pins, cfg.hide = {}, {}
   cfg.names = {}
   for item in (t.pins or ''):gmatch('[^,]+') do
@@ -626,63 +712,14 @@ end
 -- without the apps being opened: "due <date> <n>" (Anki, Highlight Review: by today), "task <date>
 -- <text>" (Tasks: today, late; "-" undated), "event <date> <HH:MM|all-day> <text>" (Calendar: the
 -- next one today, else tomorrow's first).
-local FROM = { 'anki', 'tasks', 'calendar', 'hlreview' }
+local FA = require('fromapps')            -- src/fromapps.lua, shared with the sleep screen
 
 local function from_apps()
-  local out = {}
   local pub = try(function() return ctx.files:folder('Public') end)
   local day = local_day()
-  if not pub or not day then return out end
-  local today, tomorrow = ymd(day), ymd(day + 1)
+  if not pub or not day then return {} end
   local n = try(function() return ctx.clock:now() end) or {}
-  local hm = string.format('%02d:%02d', n.hour or 0, n.minute or 0)
-  for _, f in ipairs(FROM) do
-    local text = try(function() return pub:read('Reading Home/' .. f .. '.txt', 0, 16384) end)
-    if type(text) == 'string' then
-      local info, rows = {}, {}
-      for line in text:gmatch('[^\n]+') do
-        local k, a, b = line:match('^(%a+)\t([^\t]*)\t?(.*)$')
-        if k == 'app' or k == 'id' or k == 'updated' or k == 'new' then info[k] = a
-        elseif k then rows[#rows + 1] = { k, a, b } end
-      end
-      local line
-      if f == 'anki' or f == 'hlreview' then
-        local c = 0
-        for _, r in ipairs(rows) do if r[1] == 'due' and r[2] <= today then c = c + (tonumber(r[3]) or 0) end end
-        if c > 0 then
-          line = f == 'anki' and ('Anki: ' .. c .. (c == 1 and ' card due' or ' cards due')) or ('Highlight Review: ' .. c .. ' to review')
-        end
-      elseif f == 'tasks' then
-        local td, late = 0, 0
-        for _, r in ipairs(rows) do
-          if r[1] == 'task' and r[2] ~= '-' then
-            if r[2] == today then td = td + 1 elseif r[2] < today then late = late + 1 end
-          end
-        end
-        local parts = {}
-        if td > 0 then parts[#parts + 1] = td .. ' for today' end
-        if late > 0 then parts[#parts + 1] = late .. ' late' end
-        if #parts > 0 then line = 'Tasks: ' .. table.concat(parts, ', ') end
-      elseif f == 'calendar' then
-        local now_ev, tom_ev
-        for _, r in ipairs(rows) do
-          if r[1] == 'event' then
-            local d, tm = r[2]:match('^(%S+) (%S+)$')
-            local ev = { tm = tm, text = r[3], key = tm == 'all-day' and '00:00' or tm }
-            if d == today and (tm == 'all-day' or (tm or '') >= hm) then
-              if not now_ev or ev.key < now_ev.key then now_ev = ev end
-            elseif d == tomorrow then
-              if not tom_ev or ev.key < tom_ev.key then tom_ev = ev end
-            end
-          end
-        end
-        if now_ev then line = 'Calendar: ' .. (now_ev.tm == 'all-day' and 'today, ' or (now_ev.tm .. ' ')) .. now_ev.text
-        elseif tom_ev then line = 'Calendar: tomorrow' .. (tom_ev.tm == 'all-day' and ', ' or (' ' .. tom_ev.tm .. ' ')) .. tom_ev.text end
-      end
-      if line then out[#out + 1] = { id = info.id ~= '' and info.id or f, text = line } end
-    end
-  end
-  return out
+  return FA.lines(pub, ymd(day), ymd(day + 1), string.format('%02d:%02d', n.hour or 0, n.minute or 0))
 end
 
 local function fromapps_text(list)
@@ -1251,20 +1288,7 @@ local function option_rows()
               end },
               { 'Pinned apps (' .. #cfg.pins .. ')', function() screen, pick_page, picks = 'pick', 1, nil end },
               { 'Sections', function() screen = 'sections' end },
-              -- the sleep screen (lockscreen.lua): on / off (the host asks), and its own text
-              { 'Sleep screen: ' .. (try(function() return ctx.lockscreen:is_default() end) and 'on' or 'off'), function()
-                if try(function() return ctx.lockscreen:is_default() end) then pcall(function() ctx.lockscreen:clear_default() end)
-                else pcall(function() ctx.lockscreen:set_default() end) end
-              end },
-              { 'Sleep screen text', function()
-                pcall(function()
-                  ctx.input:text({ title = 'Text on the sleep screen (e.g. If found, please call ...)', text = kit.read('sleeptext.txt') or '',
-                                   max_bytes = 200 }, function(c, v)
-                    if type(v) == 'string' then kit.write('sleeptext.txt', (v:gsub('^%s+', ''):gsub('%s+$', ''))) end
-                    kit.refresh()
-                  end)
-                end)
-              end } }
+              { 'Sleep screen', function() screen = 'sleep' end } }
   return t
 end
 
@@ -1272,7 +1296,7 @@ end
 -- once, only when something on it changed (covers and icons are slow to read)
 local function go_back()
   if screen == 'stats' then screen = 'home'
-  elseif screen == 'sections' then screen = 'options'
+  elseif screen == 'sections' or screen == 'sleep' then screen = 'options'
   elseif screen == 'pick' then screen, picks = 'options', nil
   elseif screen == 'options' then
     screen = 'home'
@@ -1308,6 +1332,48 @@ local function move(i, d)
   cfg.order[i], cfg.order[j] = cfg.order[j], cfg.order[i]
   save_cfg()
 end
+-- Options > Sleep screen: on / off (the host asks), your text, and what it shows
+local function sleep_rows()
+  local sl = cfg.sleep
+  local function onoff(k, label) return { label .. ': ' .. (sl[k] and 'on' or 'off'), function() sl[k] = not sl[k]; save_cfg() end } end
+  local text = (kit.read('sleeptext.txt') or ''):gsub('%s+', ' ')
+  return {
+    { 'Sleep screen: ' .. (try(function() return ctx.lockscreen:is_default() end) and 'on' or 'off'), function()
+      if try(function() return ctx.lockscreen:is_default() end) then pcall(function() ctx.lockscreen:clear_default() end)
+      else pcall(function() ctx.lockscreen:set_default() end) end
+    end },
+    { 'Your text: ' .. (text ~= '' and text or 'none'), function()
+      pcall(function()
+        ctx.input:text({ title = 'Text on the sleep screen (e.g. If found, please call ...)', text = kit.read('sleeptext.txt') or '',
+                         max_bytes = 200 }, function(c, v)
+          if type(v) == 'string' then kit.write('sleeptext.txt', (v:gsub('^%s+', ''):gsub('%s+$', ''))) end
+          kit.refresh()
+        end)
+      end)
+    end },
+    onoff('date', 'Date'),
+    { 'Book cover: ' .. sl.cover, function()
+      sl.cover = sl.cover == 'large' and 'small' or sl.cover == 'small' and 'off' or 'large'; save_cfg()
+    end },
+    onoff('book', 'Title and progress'),
+    onoff('today', "Today's reading"),
+    onoff('hl', 'Highlight'),
+    onoff('apps', 'From your apps'),
+  }
+end
+local function draw_sleep(gg)
+  draw_top(gg, 'Sleep screen')
+  for i, r in ipairs(sleep_rows()) do
+    local y = 66 + (i - 1) * 66 + (i > 2 and 22 or 0)
+    kit.button(gg, 16, y, W - 32, 56, fit(r[1], 'medium', W - 60), { font = 'medium', line_width = i == 1 and 3 or 1 })
+    hit(16, y, W - 32, 56, r[2])
+  end
+  gg:text(16, 66 + 2 * 66 - 2, 'Shows:', { font = F('small') })
+  local y = 66 + 8 * 66 + 30
+  gg:text(16, y, 'Your text stays at the bottom. Drawn when the reader', { font = F('small') })
+  gg:text(16, y + 24, 'sleeps and once an hour after.', { font = F('small') })
+end
+
 local function draw_sections(gg)
   draw_top(gg, 'Sections')
   for i, k in ipairs(cfg.order) do
@@ -1382,6 +1448,7 @@ function on_draw(c, gg)
     elseif screen == 'pick' then timed('pick', draw_pick, gg)
     elseif screen == 'stats' then timed('stats', ST.draw, gg)
     elseif screen == 'sections' then timed('sections', draw_sections, gg)
+    elseif screen == 'sleep' then timed('sleep', draw_sleep, gg)
     else draw_home(gg) end
     local line = ERR or status
     if line and line ~= '' then gg:text(16, H - BAR_H - 30, short(line, 46), { font = F('small') }) end

@@ -30,17 +30,18 @@ lock screen and on the way back from the reader, the bookshelf and other apps.
 
 ## The sleep screen
 
-Options > Sleep screen: on (the reader asks to confirm; only one app can be the sleep screen). The
-book you are reading with a large cover, its progress and the time left, today's reading against
-the goal, the day's highlight, and your own text in a frame at the bottom (Options > Sleep screen
-text, e.g. "If found, please call ..."). Drawn when the reader sleeps and once an hour after.
+Options > Sleep screen: Sleep screen on (the reader asks to confirm; only one app can be the sleep
+screen), your text (e.g. "If found, please call ...", always in a frame at the bottom), and what it
+shows: the date, the book's cover (large, small or off), its title, progress and time left, today's
+reading against the goal, the day's highlight, and From your apps (off at first; worked out on the
+sleep screen itself). Drawn when the reader sleeps and once an hour after.
 
 ## Options
 
 Set / Clear home screen (always first), the daily goal (15-90 min), the yearly goal (6-100 books),
 pinned apps (up to four), **Sections** (each section on or off, Up and Down to change the order,
 Reset to default; one that does not fit is left out, the lowest first, and the highlight takes the
-room left), Sleep screen on / off and its text. Back on the home screen opens the system's function
+room left), Sleep screen (on / off, your text, what it shows). Back on the home screen opens the system's function
 list; a long press of Back always goes to the bookshelf.
 
 ## How it stays quick
@@ -55,7 +56,8 @@ load over 400 ms leaves its parts' times in `perf.txt` in the app's folder.
 ## Files
 
 `src/main.lua` (the home screen, Options, Sections, the app list, on `tools/gamekit`),
-`src/stats.lua` (the stats page), `src/lock/lock.lua` (the sleep screen), `bundle.py` (also writes
+`src/stats.lua` (the stats page), `src/fromapps.lua` (From your apps, also on the sleep screen),
+`src/lock/lock.lua` (the sleep screen), `bundle.py` (also writes
 `data/icons.txt` from every app's `icon.png`, and `lockscreen.lua`); tests
 `python -I apps/inkhome/test_inkhome.py`. The apps' side of "From your apps" is
 `tools/gamekit/today.lua`.

@@ -353,11 +353,20 @@ ctx.lockscreen = { is_default = function(self) return lock_default end,
 g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide='
 g.restart()
 g.tap_label('Options')
+check('Sleep screen: off' not in texts() and 'Sleep screen' in texts(), 'Options: one Sleep screen row')
+g.tap_label('Sleep screen')
+t = texts()
+check(A().screen() == 'sleep' and 'Sleep screen: off' in t and 'Your text: none' in t and 'Date: on' in t and 'Book cover: large' in t
+      and 'Title and progress: on' in t and "Today's reading: on" in t and 'Highlight: on' in t and 'From your apps: off' in t,
+      f'the Sleep screen page: {t}')
 g.tap_label('Sleep screen: off')
 check(L.globals().lock_default is True and 'Sleep screen: on' in texts(), 'Sleep screen: on asks the host to make it the lock screen')
-g.tap_label('Sleep screen text')
+g.tap_label('Your text: none')
 L.eval('inputs[#inputs]')(L.eval('ctx'), 'If found, please call 0555 123 45 67. Thank you!')
 check(str(g.store['sleeptext.txt']) == 'If found, please call 0555 123 45 67. Thank you!', 'the text is kept')
+check(any(x.startswith('Your text: If found') for x in texts()), 'and shown on the row')
+back()
+check(A().screen() == 'options', 'Back: to Options')
 back()
 lock_src = os.path.join(HERE, 'lockscreen.lua').replace(os.sep, '/')
 L.execute("ctx.reader.current = function() return BOOKS[1] end")
@@ -374,6 +383,25 @@ L.execute(f"dofile([[{lock_src}]]); on_load(ctx); drawn, rects, commands = {{}},
 lt = [str(v.s) for v in L.globals().drawn.values()]
 check(any('If found' in x for x in lt) and 'Dune' not in lt, f'no book: the rest still drawn: {lt[:5]}')
 L.execute("ctx.reader.current = function() return BOOKS[1] end")
+# what the sleep screen shows is the user's choice
+g.restart()
+g.tap_label('Options'); g.tap_label('Sleep screen')
+g.tap_label('Book cover: large')
+check('Book cover: small' in texts(), 'the cover: large, small, off')
+g.tap_label('Book cover: small')
+g.tap_label('Highlight: on')
+g.tap_label('Date: on')
+g.tap_label('From your apps: off')
+check('Book cover: off' in texts() and 'Highlight: off' in texts() and 'Date: off' in texts() and 'From your apps: on' in texts(), 'the choices change')
+PUBF['Reading Home/anki.txt'] = 'app\tAnki\nid\tanki\nupdated\t2025-12-06\ndue\t2025-12-06\t5\ndue\t2025-12-07\t7\n'
+L.execute("imgs_live = 0; image_calls = 0; rawset(gg, 'image', function(self, ...) image_calls = image_calls + 1; commands = commands + 1 end)")
+L.execute(f"dofile([[{lock_src}]]); on_load(ctx); drawn, rects, commands = {{}}, {{}}, 0; on_draw(ctx, gg)")
+lt = [str(v.s) for v in L.globals().drawn.values()]
+check(int(L.globals().image_calls) == 0 and 'Dune' in lt, f'cover off: the title, no picture ({int(L.globals().image_calls)} images)')
+check('Anki: 12 cards due' in lt, f'From your apps on the sleep screen, worked out there: {lt}')
+check(not any('Sunday' in x for x in lt) and not any('worth remembering' in x for x in lt), 'no date, no highlight')
+check(any('If found' in x for x in lt), 'your text stays')
+PUBF['Reading Home/anki.txt'] = None
 g.store['sleeptext.txt'] = None
 g.restart()                                          # the app again (the lock entry replaced its callbacks)
 
