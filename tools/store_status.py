@@ -32,6 +32,8 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
    pushed repo) and save each file. Then the top Save (the cloud copy). Data files only when they
    changed. A later cloud save may raise the manifest's version by itself (1.1.0 became 1.1.1):
    check manifest.json and set it back if it does.
+   A data file new in the manifest (Anki's data/banks.tsv, 2026-12-07) must be made first with
+   New or import > New data file, or the submit fails the package check.
 4. Developer Center > the app > Release new version: a higher release version (the field comes
    filled with the old one: replace it), release notes, new screenshots if the screens changed.
    Orientation can come back empty (Sky Tonight 1.0.1): set it, or the submit does nothing.
