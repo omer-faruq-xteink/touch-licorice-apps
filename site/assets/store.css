@@ -166,6 +166,12 @@ body.store footer.site { border-top: 0; }
 .facts-row div:first-child { border-left: 0; }
 .facts-row small { display: block; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .facts-row b { display: block; font-size: 1.05rem; margin-top: 2px; }
+.storecode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; background: var(--s-card); border-radius: 20px;
+  box-shadow: var(--s-shadow); padding: 14px 20px; margin: 0 0 18px; }
+.storecode small { display: block; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.storecode b { display: block; font-size: 1.9rem; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.storecode button { margin-left: auto; }
+.storecode p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.9rem; }
 .notice { display: flex; gap: 12px; align-items: flex-start; background: color-mix(in srgb, var(--warn) 12%, var(--s-card));
   color: var(--ink); border-radius: 16px; padding: 14px 16px; margin: 0 0 18px; font-size: 0.95rem; }
 .notice svg { flex: none; width: 20px; height: 20px; color: var(--warn); margin-top: 1px; }

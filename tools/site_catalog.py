@@ -460,6 +460,37 @@ def store_apps():
     return json.load(open(path, encoding='utf-8')) if os.path.exists(path) else {}
 
 
+LISTING_API = 'https://xtapp-ai.xteink.cc/api/store/listings/'
+# the install codes on the app pages: off while the reader's "Enter install code" answers "Couldn't
+# connect" (2026-12-08, reported to Xteink); True brings them back at the next build
+STORE_CODES = False
+
+
+def store_listing(listing_id):
+    import urllib.request
+    req = urllib.request.Request(LISTING_API + listing_id, headers={'User-Agent': 'touch-licorice-apps site build'})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
+
+
+def install_codes(listed, fetch=store_listing):
+    """app -> the six-digit install code of its live store listing (the reader's InkApp, the grid
+    button at the top right, takes it), read when the site is built so a changed code follows; a
+    listing the store does not answer for is left out"""
+    from concurrent.futures import ThreadPoolExecutor
+    live = {app: s['listing_id'] for app, s in listed.items() if s.get('listing_id') and s.get('live_version')}
+
+    def one(item):
+        app, lid = item
+        try:
+            code = str(fetch(lid).get('installCode') or '')
+        except Exception:
+            return app, None
+        return app, code if re.fullmatch(r'\d{6}', code) else None
+    with ThreadPoolExecutor(8) as pool:
+        return {app: code for app, code in pool.map(one, sorted(live.items())) if code}
+
+
 DOWNLOAD = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" '
             'stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>')
 WARN = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
@@ -508,6 +539,16 @@ def badge_html(badge):
     return f' <span class="badge {badge}">{BADGE_TEXT[badge]}</span>' if badge in BADGE_TEXT else ''
 
 
+def store_code(e):
+    code = e.get('install_code')
+    if not code:
+        return ''
+    return (f'<div class="storecode"><div><small>Install from Xteink&rsquo;s app store</small>'
+            f'<b>{H(code)}</b></div><button type="button" class="get" data-code="{H(code)}">Copy</button>'
+            '<p>On the reader: InkApp, the grid button at the top right, then enter the code. The store&rsquo;s copy '
+            'updates itself; it can be a version behind this page while an update is in review.</p></div>')
+
+
 def app_page(e, about, whats=''):
     def shot(n, f):
         if f.endswith('-photo.jpg'):
@@ -554,6 +595,7 @@ def app_page(e, about, whats=''):
     <div><small>Firmware</small><b>{firmware}</b></div>
     <div><small>Price</small><b>Free</b></div>
   </div>
+  {store_code(e)}
   {need}
   <div id="reader"></div>
   {f'<div class="gallery">{shots}</div>' if shots else ''}
@@ -573,6 +615,12 @@ def app_page(e, about, whats=''):
   import {{ chrome }} from '../../assets/site.js';
   import {{ readerPanel }} from '../../assets/store.js';
   chrome({{ app: {json.dumps(e["name"])} }});
+  for (const b of document.querySelectorAll('.storecode button')) {{
+    b.addEventListener('click', async () => {{
+      try {{ await navigator.clipboard.writeText(b.dataset.code); b.textContent = 'Copied'; }} catch (_) {{ b.textContent = b.dataset.code; }}
+      setTimeout(() => {{ b.textContent = 'Copy'; }}, 2000);
+    }});
+  }}
   // a link to a folded section (from another page or the page itself) opens it
   const unfold = () => {{
     const d = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
@@ -606,6 +654,7 @@ def build(out, packages):
     changes = changes_by_app(open(os.path.join(ROOT, 'RELEASE_NOTES.md'), encoding='utf-8').read(), display_names(), upto)
     badge_of = badges(changes, display_names(), datetime.now(timezone.utc))     # the daily rebuild ends them
     listed = store_apps()
+    codes = install_codes(listed) if STORE_CODES and not os.environ.get('NO_STORE_CODES') else {}
     cat_of = {app: (key, name) for key, name, apps in CATEGORIES for app in apps}
     order = {app: i for i, app in enumerate(app for _, _, apps in CATEGORIES for app in apps)}
     entries = []
@@ -629,6 +678,7 @@ def build(out, packages):
             'store': bool(s.get('live_version')),
             'devices': ['X4 Pro'],          # every app here is made for touch
             'badge': badge_of.get(app),
+            'install_code': codes.get(app),
         }
         entries.append(e)
         shutil.copyfile(path, os.path.join(out, 'packages', e['file']))
@@ -651,7 +701,7 @@ def build(out, packages):
         'release': {'tag': latest, 'date': latest_date.isoformat() if latest_date else None},
         'categories': [{'id': k, 'name': n} for k, n, _ in CATEGORIES],
         'apps': [{k: e[k] for k in ('id', 'app_id', 'name', 'version', 'api', 'firmware', 'summary', 'category',
-                                    'file', 'size', 'store', 'devices', 'badge')} | {'summary': inline(e['summary'])} for e in entries],
+                                    'file', 'size', 'store', 'devices', 'badge', 'install_code')} | {'summary': inline(e['summary'])} for e in entries],
     }
     with open(os.path.join(out, 'catalog.json'), 'w', encoding='utf-8', newline='\n') as f:
         json.dump(catalog, f, ensure_ascii=False, indent=1)
