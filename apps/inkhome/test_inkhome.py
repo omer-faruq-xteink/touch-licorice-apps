@@ -492,7 +492,9 @@ L.execute("ctx.reader.current = function() return BOOKS[1] end")
 g.restart()
 g.tap_label('Options'); g.tap_label('Sleep screen')
 g.tap_label('Book cover: large')
-check('Book cover: small' in texts(), 'the cover: large, small, off')
+check('Book cover: full' in texts(), 'the cover: large, full, small, off')
+g.tap_label('Book cover: full')
+check('Book cover: small' in texts(), 'then small')
 g.tap_label('Book cover: small')
 g.tap_label('Highlight: on')
 g.tap_label('Date: on')
@@ -506,6 +508,76 @@ check(int(L.globals().image_calls) == 0 and 'Dune' in lt, f'cover off: the title
 check('Anki: 12 cards due' in lt, f'From your apps on the sleep screen, worked out there: {lt}')
 check(not any('Sunday' in x for x in lt) and not any('worth remembering' in x for x in lt), 'no date, no highlight')
 check(any('If found' in x for x in lt), 'your text stays')
+# Book cover: full: the book's own cover fills the screen, what is on goes in white cards over it
+L.execute('''cover_opts = {}; epub_fail = false; no_cover = false
+ctx.reader.cover = function(self, id, o)
+  cover_opts[#cover_opts + 1] = o or false
+  if no_cover then return nil, 'not_found' end
+  if o and o.source == 'epub' then
+    if epub_fail then return nil, 'not_found' end
+    return { width = 533, height = 800, release = function() end }
+  end
+  return { width = 200, height = 300, release = function() end }
+end
+images = {}
+rawset(gg, 'image', function(self, m, x, y, o) images[#images + 1] = { x = x, y = y, w = o and o.w or m.width, h = o and o.h or m.height, after = #rects }; commands = commands + 1 end)''')
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide=\nsleep=date:1,cover:full,book:1,today:1,hl:1,apps:0'
+g.store['hl.txt'] = '1\tDune\tFear is the mind-killer.'
+
+
+def full_lock():
+    L.execute(f"images = {{}}; cover_opts = {{}}; dofile([[{lock_src}]]); on_load(ctx); drawn, rects, commands = {{}}, {{}}, 0; on_draw(ctx, gg)")
+    G = L.globals()
+    return [str(v.s) for v in G.drawn.values()], list(G.images.values()), list(G.rects.values()), list(G.drawn.values())
+
+
+lt, ims, rs, dr = full_lock()
+im = ims[0] if ims else None
+check(len(ims) == 1 and im.x <= 0 and im.y <= 0 and im.x + im.w >= 480 and im.y + im.h >= 800,
+      f'full: one cover filling the screen: {[(i.x, i.y, i.w, i.h) for i in ims]}')
+check(any(o and o.source == 'epub' for o in L.globals().cover_opts.values()), "full: the book's own cover, sharp at full size")
+check('Dune' in lt and any('63%' in x for x in lt) and any('24 / 30 min' in x for x in lt) and any('Sunday' in x for x in lt)
+      and any('mind-killer' in x for x in lt) and any('If found' in x for x in lt), f'full: everything that is on is drawn: {lt}')
+cards = [r for i, r in enumerate(rs) if r.fill and im and i >= im.after]
+check(len(cards) >= 3, f'full: date, info and your text in white cards over the cover ({len(cards)})')
+mine = [d.y for d in dr if 'If found' in str(d.s) or 'Thank you' in str(d.s)]
+rest = [d.y for d in dr if not any(k in str(d.s) for k in ('Sunday', 'If found', 'Thank you'))]
+check(mine and min(mine) > 680, f'full: your text at the bottom as before ({mine})')
+check(rest and min(rest) >= 360 and max(rest) < min(mine), f'full: the info card low, above your text, the cover left free ({min(rest) if rest else None})')
+# the firmware draws the first session after reading in black and white (26120701): a timer session
+# 30 s later draws it in gray, and puts the hour back
+L.execute("ctx.screen = ctx.screen or {}; saved_gray = ctx.screen.gray_still; ctx.screen.gray_still = 4")
+L.execute("intervals = {}; ctx.lock = { reason = 'first', elapsed_sec = 0, interval_sec = 3600, set_interval = function(self, s) intervals[#intervals + 1] = s end }")
+full_lock()
+check(list(L.globals().intervals.values()) == [30], f"full, first session: a redraw in 30 s ({list(L.globals().intervals.values())})")
+L.execute("intervals = {}; ctx.lock.reason = 'timer'; ctx.lock.interval_sec = 30")
+full_lock()
+check(list(L.globals().intervals.values()) == [3600], f"full, the timer session: back to once an hour ({list(L.globals().intervals.values())})")
+L.execute("intervals = {}; ctx.lock.interval_sec = 3600")
+full_lock()
+check(list(L.globals().intervals.values()) == [], 'full, an hourly session: the interval left alone')
+L.execute("intervals = {}; ctx.screen.gray_still = 2; ctx.lock.reason = 'first'")
+full_lock()
+check(list(L.globals().intervals.values()) == [], 'full on a black-and-white screen: no early redraw')
+L.execute('ctx.screen.gray_still = 4')
+L.execute(f"intervals = {{}}; ctx.lock.reason = 'first'; g_sl = true")
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide=\nsleep=date:1,cover:large,book:1,today:1,hl:1,apps:0'
+L.execute(f"dofile([[{lock_src}]]); on_load(ctx); on_draw(ctx, gg)")
+check(list(L.globals().intervals.values()) == [], 'large cover: no early redraw')
+L.execute('ctx.lock = nil; ctx.screen.gray_still = saved_gray')
+g.store['settings.txt'] = 'goal=30\nyear=24\npins=\nhide=\nsleep=date:1,cover:full,book:1,today:1,hl:1,apps:0'
+g.store['hl.txt'] = '1\tDune\t' + 'I must not fear. Fear is the mind-killer. Fear is the little-death that brings total obliteration. ' * 4
+lt, ims, rs, dr = full_lock()
+rest = [d.y for d in dr if not any(k in str(d.s) for k in ('Sunday', 'If found', 'Thank you'))]
+check(rest and min(rest) >= 360 and 'Dune' in lt, f'full: a long highlight is cut, the card stays low ({min(rest) if rest else None})')
+L.execute('epub_fail = true')
+lt, ims, rs, dr = full_lock()
+check(len(ims) == 1 and ims[0].x + ims[0].w >= 480 and ims[0].y + ims[0].h >= 800, 'full: no cover in the book: the shelf cover, still full')
+L.execute('no_cover = true')
+lt, ims, rs, dr = full_lock()
+check(len(ims) == 0 and 'Dune' in lt and any('If found' in x for x in lt), f'full: no cover at all: the usual page, without a picture: {lt[:4]}')
+L.execute('epub_fail = false; no_cover = false')
+g.store['hl.txt'] = None
 PUBF['Reading Home/anki.txt'] = None
 g.store['sleeptext.txt'] = None
 g.restart()                                          # the app again (the lock entry replaced its callbacks)

@@ -1,7 +1,7 @@
 {
   "app_id": "inkhome",
   "display_name": "Reading Home",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "omer-faruq",
   "description": "A home screen about reading: the book you are reading with its cover and progress, today's reading against a goal and your streak, a week chart with reading stats, recent books, a highlight of the day, pinned apps. Also a sleep screen with the book and your own text.",
   "entry": "index.lua",

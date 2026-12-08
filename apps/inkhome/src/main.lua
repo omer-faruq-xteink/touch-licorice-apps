@@ -120,7 +120,7 @@ local function load_cfg()
   for k in (t.on or ''):gmatch('[^,]+') do cfg.on[k] = true end
   for k, v in pairs(SLEEP) do cfg.sleep[k] = v end
   for k, v in (t.sleep or ''):gmatch('(%a+):(%w+)') do
-    if k == 'cover' then cfg.sleep.cover = (v == 'small' or v == 'off') and v or 'large'
+    if k == 'cover' then cfg.sleep.cover = (v == 'small' or v == 'full' or v == 'off') and v or 'large'
     elseif SLEEP[k] ~= nil then cfg.sleep[k] = v == '1' end
   end
   cfg.pins, cfg.hide = {}, {}
@@ -1031,7 +1031,7 @@ local function sleep_rows()
     end },
     onoff('date', 'Date'),
     { 'Book cover: ' .. sl.cover, function()
-      sl.cover = sl.cover == 'large' and 'small' or sl.cover == 'small' and 'off' or 'large'; save_cfg()
+      sl.cover = ({ large = 'full', full = 'small', small = 'off' })[sl.cover] or 'large'; save_cfg()
     end },
     onoff('book', 'Title and progress'),
     onoff('today', "Today's reading"),

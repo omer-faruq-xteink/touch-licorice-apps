@@ -37,7 +37,7 @@ lock screen and on the way back from the reader, the bookshelf and other apps.
 
 Options > Sleep screen: Sleep screen on (the reader asks to confirm; only one app can be the sleep
 screen), your text (e.g. "If found, please call ...", always in a frame at the bottom), and what it
-shows: the date, the book's cover (large, small or off), its title, progress and time left, today's
+shows: the date, the book's cover (large, small, off, or full: the cover fills the screen and the rest sits on it in white cards, low on the screen, the date at the top), its title, progress and time left, today's
 reading against the goal, the day's highlight, and From your apps (off at first; worked out on the
 sleep screen itself). Drawn when the reader sleeps and once an hour after.
 
