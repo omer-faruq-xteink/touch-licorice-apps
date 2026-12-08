@@ -1259,8 +1259,63 @@ local function add_by_address()
   if not ok then note('edit ! ' .. short(e, 30)) end
 end
 
--- Remove a feed: long-press it in Feeds
-local removing = nil
+-- A feed's menu: long-press it in a collection's Feeds
+-- (one table: the main chunk is at Lua's 200 locals); removing: the feed Remove asks about
+local FM = { cur = nil, removing = nil,   -- cur: { id = url, name }
+  rows = { { 'Mark all as read', 'read' }, { 'Clear cache', 'clear' }, { 'Edit name', 'name' },
+           { 'Edit address', 'address' }, { 'Remove', 'remove' } } }
+function FM.y(i) return TOP + 96 + (i - 1) * (W > H and 62 or 70) end      -- landscape: five rows in 480
+
+-- the copies of a feed's articles kept from the Worker (both with and without pictures)
+function FM.forget(feed_url, items)
+  local gone = {}
+  for _, it in ipairs(items or {}) do
+    local paths = { '/api/feed?url=' .. urlenc(feed_url) .. '&id=' .. urlenc(it.id or '') .. '&max=' .. TEXT_MAX }
+    if it.l then paths[#paths + 1] = '/api/read?max=' .. TEXT_MAX .. '&url=' .. urlenc(it.l) end
+    for _, p in ipairs(paths) do
+      gone['b' .. F.hash(p) .. '.txt'] = true
+      gone['b' .. F.hash(p .. '&images=1') .. 'i.txt'] = true
+    end
+  end
+  local keep = {}
+  for _, n in ipairs(copies()) do
+    if gone[n] then cache_remove(n) else keep[#keep + 1] = n end
+  end
+  cache_names = keep
+  cache_save()
+end
+
+function FM.act(what)
+  local fm, c = FM.cur, cur_coll()
+  if not fm or not c then return end
+  local back = function() FM.cur = nil; open_local_feeds(true) end
+  if what == 'read' then
+    Lib.mark_all_read(fm.id); note('marked as read: ' .. short(fm.name, 30)); back()
+  elseif what == 'clear' then
+    FM.forget(fm.id, Lib.clear_cache(fm.id)); note('cache cleared: ' .. short(fm.name, 30)); back()
+  elseif what == 'remove' then
+    FM.removing = { id = fm.id, name = fm.name }; FM.cur = nil; screen = 'confirm'
+  else
+    local ok, e = pcall(function()
+      ctx.input:text({ title = what == 'name' and 'Feed name' or 'Feed address', text = what == 'name' and fm.name or fm.id, max_bytes = 256 },
+        function(_, v)
+          v = type(v) == 'string' and v:gsub('^%s+', ''):gsub('%s+$', '') or ''
+          if v == '' then refresh(); return end
+          if what == 'name' then
+            Lib.rename_feed(c, fm.id, v); note('renamed: ' .. short(v, 36))
+          else
+            if not v:match('^https?://') then v = 'https://' .. v end
+            if v ~= fm.id then
+              local done = Lib.move_feed(c, fm.id, v)
+              note(done and ('new address: ' .. short(v, 32)) or ('already in ' .. short(c.title, 30)))
+            end
+          end
+          reload_colls(); back(); refresh()
+        end)
+    end)
+    if not ok then note('edit ! ' .. short(e, 30)) end
+  end
+end
 
 -- the tag list is asked only when Tags is opened
 local function fetch_tags(retried)
@@ -1868,10 +1923,29 @@ local function draw_catalog(gg)
   draw_status(gg)
 end
 
+function FM.draw(gg)
+  local F = ctx.fonts
+  bar(gg, { 'Back' })
+  gg:text(16, TOP + 10, fit(FM.cur and FM.cur.name or '', F and F.large, W - 32), { font = F and F.large })
+  gg:text(16, TOP + 50, fit(FM.cur and FM.cur.id or '', F and F.small, W - 32), { font = F and F.small })
+  for i, r in ipairs(FM.rows) do
+    local y = FM.y(i)
+    gg:rect(16, y, W - 32, 58)
+    gg:text(36, y + 16, r[1], { font = F and F.medium })
+  end
+  local y = FM.y(#FM.rows + 1)
+  if y + 44 <= H then
+    for _, l in ipairs({ 'Clear cache: its stored texts go and the next', 'opening fetches it whole; read marks stay.' }) do
+      gg:text(16, y, l, { font = F and F.small }); y = y + 22
+    end
+  end
+  draw_status(gg)
+end
+
 local function draw_confirm(gg)
   local F = ctx.fonts
   gg:text(16, 120, 'Remove this feed?', { font = F and F.large })
-  gg:text(16, 170, short(removing and removing.name or '', wide(44)), { font = F and F.medium })
+  gg:text(16, 170, short(FM.removing and FM.removing.name or '', wide(44)), { font = F and F.medium })
   gg:text(16, 206, 'Its articles go too.', { font = F and F.small })
   gg:rect(16, 260, (W - 48) // 2, 58); gg:text(40, 276, 'Remove', { font = F and F.medium })
   gg:rect(32 + (W - 48) // 2, 260, (W - 48) // 2, 58); gg:text(56 + (W - 48) // 2, 276, 'Cancel', { font = F and F.medium })
@@ -1967,6 +2041,7 @@ local function draw_impl(gg)
   elseif screen == 'add' then draw_add(gg)
   elseif screen == 'catalog' then draw_catalog(gg)
   elseif screen == 'confirm' then draw_confirm(gg)
+  elseif screen == 'feedmenu' then FM.draw(gg)
   elseif screen == 'needworker' then draw_needworker(gg)
   elseif screen == 'textsize' then TSZ.draw(gg)
   elseif UI.handles(screen) then UI.draw(gg) end
@@ -2207,15 +2282,21 @@ local function tap(x, y)
     if r and y >= TOP + 26 then
       if catalog.cat then catalog_toggle(r) else catalog.cat, catalog.top = r, 1 end
     end
+  elseif screen == 'feedmenu' then
+    if y < 46 then FM.cur = nil; open_local_feeds(true); return end
+    for i, r in ipairs(FM.rows) do
+      local y0 = FM.y(i)
+      if y >= y0 and y < y0 + 58 then FM.act(r[2]); return end
+    end
   elseif screen == 'confirm' then
     if y >= 260 and y < 318 then
-      if x < W // 2 and removing then
+      if x < W // 2 and FM.removing then
         local c = cur_coll()
-        if c then Lib.remove_feed(c, removing.id) end
+        if c then Lib.remove_feed(c, FM.removing.id) end
         reload_colls()
-        note('removed: ' .. short(removing.name, 34))
+        note('removed: ' .. short(FM.removing.name, 34))
       end
-      removing = nil
+      FM.removing = nil
       open_local_feeds(true)
     end
   elseif screen == 'textsize' then
@@ -2764,7 +2845,7 @@ function on_input(c, ev)
           if it then open_preview(it) end
         elseif screen == 'feeds' and feeds['local'] and (ev.y or 0) >= TOP + 26 and not suppress_up then
           local it = feeds.items[math.floor(((ev.y or 0) - (TOP + 26)) / 58) + feeds.top]
-          if it and it['local'] then removing = { id = it.id, name = (it.name:gsub('  %(!%)$', '')) }; screen = 'confirm' end
+          if it and it['local'] then FM.cur = { id = it.id, name = (it.name:gsub('  %(!%)$', '')) }; screen = 'feedmenu' end
         elseif screen == 'article' and not FULL.is_open() and not suppress_up then
           FULL.open(ev.x or 0, ev.y or 0)
         end
@@ -2828,7 +2909,8 @@ function on_input(c, ev)
         elseif screen == 'settings' then screen = 'menu'; clear_armed = false; OFR.from_settings()
         elseif screen == 'list' then list_back()
         elseif screen == 'catalog' then if catalog.cat then catalog.cat, catalog.top = nil, 1 else screen = 'add' end
-        elseif screen == 'confirm' then removing = nil; open_local_feeds(true)
+        elseif screen == 'confirm' then FM.removing = nil; open_local_feeds(true)
+        elseif screen == 'feedmenu' then FM.cur = nil; open_local_feeds(true)
         elseif screen == 'feeds' and feeds['local'] then local_feeds_back()
         elseif screen == 'needworker' then screen = 'settings'
         elseif screen == 'textsize' then screen = 'settings'

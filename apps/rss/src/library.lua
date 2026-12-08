@@ -265,6 +265,50 @@ function L.content(row)
   return store and store[row.id] or nil
 end
 
+-- a feed's menu (long press in Feeds): every article read
+function L.mark_all_read(url)
+  local r = L.feed(url)
+  for _, it in ipairs(r.items) do it.r = true end
+  save_feed(r)
+end
+
+-- a feed's menu: its stored texts go and the next opening fetches it whole (no etag); the list
+-- with its read and starred marks stays. Returns the articles, for their copies to go too
+function L.clear_cache(url)
+  sremove(hname(url))
+  local r = L.feed(url)
+  r.etag, r.lastmod, r.checked = nil, nil, nil
+  save_feed(r)
+  return r.items
+end
+
+-- a feed's menu: a new name, or a new address (the old address's articles go)
+function L.rename_feed(coll, url, title)
+  local feeds = {}
+  for _, f in ipairs(coll.feeds) do
+    local c = {}
+    for k, v in pairs(f) do c[k] = v end
+    if f.url == url then c.title = title end
+    feeds[#feeds + 1] = c
+  end
+  L.save_collection(coll.file, coll.title, feeds)
+end
+function L.move_feed(coll, url, new)
+  for _, f in ipairs(coll.feeds) do if f.url == new then return nil, 'already' end end
+  local feeds = {}
+  for _, f in ipairs(coll.feeds) do
+    local c = {}
+    for k, v in pairs(f) do c[k] = v end
+    if f.url == url then c.url = new end
+    feeds[#feeds + 1] = c
+  end
+  L.save_collection(coll.file, coll.title, feeds)
+  sremove(fname(url)); sremove(hname(url))
+  cache[url] = nil
+  if index()[url] then idx[url] = nil; local s = encode(idx); if s then swrite('idx.txt', s) end end
+  return true
+end
+
 function L.mark(row, field, value)
   local r = L.feed(row.feed_url)
   for _, it in ipairs(r.items) do
@@ -299,6 +343,10 @@ end
 local FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5'
 local UA = 'Mozilla/5.0 (Xteink RSS mini app)'
 local LIMIT = 131072
+-- the most of a feed's text held at once: unpacking and parsing take about three times its size,
+-- and 26120701 leaves a script about 1.8 MB (nasa.gov/feed/, 127 KB of gzip unpacking to 872 KB,
+-- ran RSS out of memory)
+local MAX_TEXT = 262144
 
 local gz_ok = nil
 local function gunzip(b)
@@ -337,6 +385,10 @@ local function body_of(resp)
   local cut = (tonumber(resp.bytes) or #b) > #b or resp.error == 'limit_exceeded' or resp.err == 'limit_exceeded'
   if b:sub(1, 2) == '\31\139' then
     if cut then return nil, true, true end           -- a gzip answer cut short cannot be unpacked
+    -- the unpacked size is in the last 4 bytes (little-endian; a top byte over 0 is 16 MB or more):
+    -- too large to unpack, it goes the way of a feed cut short
+    local s1, s2, s3, s4 = b:byte(-4, -1)
+    if s4 and (s4 > 0 or s1 + s2 * 256 + s3 * 65536 > MAX_TEXT) then return nil, true, true end
     local t = gunzip(b)
     if not t then return nil, false, true end
     return t, false
@@ -360,10 +412,10 @@ local function via_worker(r, label, cb)
   end, label)
 end
 
--- the rest of a feed cut short, by byte ranges where the server allows them (up to 4 pieces)
+-- the rest of a feed cut short, by byte ranges where the server allows them, up to MAX_TEXT
 local function more_by_range(url, text, label, cb, n)
   n = n or 1
-  if n > 3 then cb(text); return end
+  if #text >= MAX_TEXT then cb(text); return end
   local from = #text
   get(url, { ['Accept'] = FEED_ACCEPT, ['User-Agent'] = UA, ['Range'] = 'bytes=' .. from .. '-' .. (from + LIMIT - 1) }, label, function(resp)
     if not resp or tonumber(resp.status) ~= 206 or type(resp.body) ~= 'string' or resp.body == '' then cb(text); return end

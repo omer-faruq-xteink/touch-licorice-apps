@@ -30,6 +30,12 @@ SITE_FEED = rss('Site News', [
 BIG_ITEMS = [(f'Big {i}', f'https://big.example/{i}', f'b{i}', f'Fri, 30 Oct 2026 {i % 24:02d}:00:00 GMT', 'S',
               '<content:encoded><![CDATA[<p>' + ('x' * 30000) + '</p>]]></content:encoded>') for i in range(12)]
 BIG_FEED = rss('Big Feed', BIG_ITEMS, 'https://big.example/')
+# a feed whose gzip fits in 128 KB but unpacks far past what the reader's memory holds (as
+# nasa.gov/feed/: 127 KB packed, 872 KB unpacked)
+HUGE_FEED = rss('Huge Feed', [(f'Huge {i}', f'https://huge.example/{i}', f'h{i}', f'Fri, 30 Oct 2026 {i % 24:02d}:00:00 GMT', 'S',
+                               '<content:encoded><![CDATA[<p>' + ('y' * 40000) + '</p>]]></content:encoded>') for i in range(30)],
+                'https://huge.example/')
+HUGE_GZ = gzip.compress(HUGE_FEED.encode())
 CATALOG = {'categories': [{'name': 'Tech', 'feeds': [{'title': 'Tech One', 'url': 'https://tech.example/feed'}]}]}
 OPML = '''<?xml version="1.0"?><opml version="2.0"><head><title>Work</title></head><body>
 <outline text="Teams"><outline text="Work feed" xmlUrl="https://work.example/rss"/></outline></body></opml>'''
@@ -64,6 +70,11 @@ def respond(url, headers):
         return out(200, rss('Work feed', [('Work story', 'https://work.example/a', 'w1', 'Fri, 30 Oct 2026 08:00:00 GMT', 'Work summary', '')]))
     if url == 'https://opml.example/list.opml':
         return out(200, OPML)
+    if url == 'https://huge.example/feed':         # small packed, huge unpacked; no byte ranges
+        if gz:
+            return 200, HUGE_GZ, {'content-encoding': 'gzip'}, len(HUGE_GZ)
+        raw = HUGE_FEED.encode()
+        return 200, raw[:LIMIT], {}, len(raw)
     if url == 'https://big.example/feed':          # too large even packed; byte ranges allowed
         raw = BIG_FEED.encode()
         rng = h.get('range')
@@ -318,15 +329,73 @@ assert '<outline text="Teams" title="Teams">' in str(g.files['Work.opml']), g.fi
 key('back'); key('back'); key('back')
 key('back')                                         # Work -> the sources
 
-# remove a feed: long-press it, confirm
+# a feed's menu: long-press it
 tap_label('My feeds')
+tap_prefix('Tech One'); g.flush(); key('back')     # its articles fetched
+TECH = 'https://tech.example/feed'
+_F = L.execute(open(os.path.join(HERE, 'src', 'feeds.lua'), encoding='utf-8').read())
+assert json.loads(g.store['idx.txt'])[TECH]['u'] == 1
 hold_prefix('Tech One')
+t = texts()
+assert all(r in t for r in ('Mark all as read', 'Clear cache', 'Edit name', 'Edit address', 'Remove')), t
+key('back')                                         # Back: the feeds again, nothing changed
+assert texts()[3] == 'My feeds' and any(s.startswith('Tech One') for s in texts()), texts()
+# Mark all as read
+hold_prefix('Tech One')
+tap_label('Mark all as read')
+assert json.loads(g.store['idx.txt'])[TECH]['u'] == 0, g.store['idx.txt']
+assert all(it['r'] for it in json.loads(g.store['f_' + _F.hash(TECH) + '.txt'])['items'])
+assert texts()[3] == 'My feeds' and any('marked as read' in s for s in texts()), texts()
+# Clear cache: the stored texts go, the next opening fetches it whole; read and starred marks stay
+HN = 'h_' + _F.hash(TECH) + '.txt'
+g.store[HN] = json.dumps({'t1': '<p>old text</p>'})
+rec = json.loads(g.store['f_' + _F.hash(TECH) + '.txt']); rec['etag'] = '"old"'; g.store['f_' + _F.hash(TECH) + '.txt'] = json.dumps(rec)
+from urllib.parse import quote
+COPY = 'b' + _F.hash('/api/read?max=20000&url=' + quote('https://tech.example/a', safe='-._~')) + '.txt'
+COPY_I = 'b' + _F.hash('/api/feed?url=' + quote(TECH, safe='-._~') + '&id=t1&max=20000&images=1') + 'i.txt'
+OTHER = 'b' + _F.hash('/api/read?max=20000&url=https%3A%2F%2Fother.example%2F') + '.txt'
+for nm in (COPY, COPY_I, OTHER):
+    g.store[nm] = '{}'
+g.store['cache_idx.txt'] = '\n'.join((OTHER, COPY, COPY_I))
+hold_prefix('Tech One')
+tap_label('Clear cache')
+assert g.store[HN] is None, 'the texts stay'
+assert g.store[COPY] is None and g.store[COPY_I] is None and g.store[OTHER] is not None, 'the copies from the Worker'
+assert str(g.store['cache_idx.txt']) == OTHER, g.store['cache_idx.txt']
+rec = json.loads(g.store['f_' + _F.hash(TECH) + '.txt'])
+assert not rec.get('etag') and not rec.get('checked') and all(it['r'] for it in rec['items']), rec
+assert any('cache cleared' in s for s in texts()), texts()
+n = len(requests)
+tap_prefix('Tech One'); g.flush()
+assert [h for u, h in requests[n:] if u == TECH and 'if-none-match' not in h], requests[n:]
+key('back')
+# Edit name
+hold_prefix('Tech One')
+tap_label('Edit name')
+assert g.input_opts.text == 'Tech One', g.input_opts.text
+answer_input('Tech Two')
+assert 'text="Tech Two"' in str(g.files['My feeds.opml']) and 'Tech One' not in str(g.files['My feeds.opml']), g.files['My feeds.opml']
+assert any(s.startswith('Tech Two') for s in texts()), texts()
+# Edit address: an address already in the collection is refused; a new one replaces it, the name stays
+hold_prefix('Tech Two')
+tap_label('Edit address')
+assert g.input_opts.text == TECH, g.input_opts.text
+answer_input('https://www.example.com/news.xml')
+assert TECH in str(g.files['My feeds.opml']) and any('already' in s for s in texts()), texts()
+hold_prefix('Tech Two')
+tap_label('Edit address')
+answer_input('work.example/rss')
+o = str(g.files['My feeds.opml'])
+assert 'https://work.example/rss' in o and TECH not in o and 'text="Tech Two"' in o, o
+# Remove: confirmed as before
+hold_prefix('Tech Two')
+tap_label('Remove')
 assert 'Remove this feed?' in texts(), texts()
 tap(60, 280)                                        # Remove
-assert 'https://tech.example/feed' not in str(g.files['My feeds.opml'])
-assert texts()[3] == 'My feeds' and not any(s.startswith('Tech One') for s in texts()), texts()
-hold(100, row_y(0))                                 # Add feed: nothing to remove
-assert 'Remove this feed?' not in texts()
+assert 'https://work.example/rss' not in str(g.files['My feeds.opml'])
+assert texts()[3] == 'My feeds' and not any(s.startswith('Tech Two') for s in texts()), texts()
+hold(100, row_y(0))                                 # Add feed: no menu
+assert 'Remove this feed?' not in texts() and 'Mark all as read' not in texts()
 key('back')
 
 # Full text without a Worker: the screen with the guide's QR code
@@ -358,6 +427,20 @@ _path = ('/api/read?' + _u.split('/api/read?', 1)[1]).replace('&links=1', '').re
 assert 'links=1' in _u and L.globals().store['b' + _F.hash(_path) + '.txt'], (_u, list(L.globals().store.keys()))
 key('back'); key('back'); key('back')
 
+# a feed whose gzip fits but would unpack too large (nasa.gov/feed/ ran the reader out of memory,
+# 26120701): its size from the gzip's last 4 bytes, not unpacked; with a Worker through /api/feed
+assert len(HUGE_GZ) < LIMIT and len(HUGE_FEED) > 1000000
+L.execute("unpacked = 0; local d = ctx.zlib.decompress; ctx.zlib.decompress = function(self, b, o) if #b == %d then unpacked = unpacked + 1 end return d(self, b, o) end" % len(HUGE_GZ))
+g.files['My feeds.opml'] = g.files['My feeds.opml'].replace('</body>', '<outline text="Huge" xmlUrl="https://huge.example/feed"/></body>')
+tap_label('Settings'); tap(100, 20)
+tap_label('My feeds')
+tap_label('Huge')
+g.flush()
+assert int(g.unpacked) == 0, 'the huge gzip was unpacked'
+assert any('/api/feed?n=40&url=https%3A%2F%2Fhuge.example%2Ffeed' in u for u, h in requests), [u for u, h in requests][-5:]
+assert 'Big 19' in texts(), texts()                 # (the fake Worker answers with the Big Feed)
+key('back'); key('back')
+
 # a feed too large for the reader: with a Worker it comes through /api/feed ...
 g.files['My feeds.opml'] = g.files['My feeds.opml'].replace('</body>', '<outline text="Big" xmlUrl="https://big.example/feed"/></body>')
 tap_label('Settings'); tap(100, 20)                 # Back from Settings reloads the collections
@@ -385,6 +468,19 @@ assert ranges and ranges[0] == 'bytes=131072-262143', ranges
 assert sum(1 for s in t if s.startswith('Big ')) >= 8, t
 sizes = {str(k): len(str(v)) for k, v in g.store.items()}
 assert max(sizes.values()) <= 262144, sizes
+assert ranges == ['bytes=131072-262143'], f'at most 256 KB of a feed in memory: {ranges}'
+key('back'); key('back')
+
+# ... and the huge one without a Worker: not unpacked, as much as the reader takes unpacked
+g.fake_now = g.fake_now + 7200
+tap_label('My feeds')
+tap_prefix('Huge')
+g.flush()
+assert int(g.unpacked) == 0, 'the huge gzip was unpacked'
+plain = [h for u, h in requests if u == 'https://huge.example/feed' and 'gzip' not in h.get('accept-encoding', '')]
+assert plain, [h for u, h in requests if u == 'https://huge.example/feed']
+t = texts()
+assert sum(1 for s in t if s.startswith('Huge ')) >= 2, t
 key('back'); key('back')
 
 # a large collection (an OPML exported from another reader): folders, and no feed's file read
