@@ -1,5 +1,5 @@
 """Offline test of Web (gamekit harness): Home, Settings and the engine page, searching with each
-kind of engine (a stand-in network answers like LangSearch, Marginalia, Brave and Tavily), the
+kind of engine (a stand-in network answers like LangSearch, Marginalia, Brave, Tavily and Keenable), the
 engines' errors, More results, the saved lists of past searches, Search again, Back on Home.
 
   python -I apps/web/test_web.py
@@ -32,6 +32,9 @@ def answer(opts):
                                                    'results': [{'url': 'https://m.example/a', 'title': 'Small web page', 'description': 'd'}]})}
     if u.netloc == 'api.tavily.com':
         return {'status': 200, 'body': json.dumps({'results': [{'title': 'Tavily one', 'url': 'https://t.example/', 'content': 'c'}]})}
+    if u.netloc == 'api.keenable.ai':
+        return {'status': 200, 'body': json.dumps({'query': body['query'], 'mode': 'pro', 'results': [
+            {'title': 'Keenable one', 'url': 'https://k.example/', 'snippet': '**bold** [link](https://k.example/x) text'}]})}
     if u.netloc == 'api.langsearch.com':
         return {'status': 200, 'body': json.dumps({'code': 200, 'data': {'webPages': {'value': [
             {'name': 'Lang one', 'url': 'https://l.example/1', 'snippet': 's'}]}}})}
@@ -239,6 +242,23 @@ check('tavily: POST', r['method'] == 'POST' and r['url'] == 'https://api.tavily.
 answer_one()
 check('tavily: result', 'Tavily one' in texts())
 
+# ---- Keenable chosen in Settings, no key: the keyless endpoint
+g.key('back')
+g.tap_label('Settings')
+g.tap_label('Search engine')
+g.tap_label('Keenable')
+check('keenable: chosen, key option says keyless', str(A().sc().engine) == 'keenable' and any('(none: keyless)' in x for x in texts()), texts()[-6:])
+check('keenable: the note says queries are logged', any('logs the queries' in x for x in texts()), texts()[-3:])
+g.key('back'); g.key('back')
+n = len(requests)
+search('tea')
+r = requests[-1]
+check('keenable: keyless POST with the title header', len(requests) == n + 1 and r['method'] == 'POST' and r['url'] == 'https://api.keenable.ai/v1/search/public'
+      and r['headers']['X-Keenable-Title'] == 'Web (touch-licorice-apps)' and 'X-API-Key' not in r['headers']
+      and json.loads(r['body'])['snippet_max_length'] == 300, r)
+answer_one()
+check('keenable: result, markdown out', 'Keenable one' in texts() and any('bold link text' in x for x in texts()), texts())
+
 # ---- Keep searches lowered: old lists go
 L.execute("store['search.txt'] = 'engine=brave\\nkeep=10\\nbrave.key=BK\\n'")
 g.restart()
@@ -252,7 +272,7 @@ for _ in range(4):                                   # 10 -> 20 -> 30 -> 5 -> 10
     g.tap_label('Keep searches')
 check('keep 5', 'keep=5' in g.store['search.txt'], g.store['search.txt'])
 idx = g.store['saved.txt'].strip().split('\n')
-check('keep 5: at most 5 lists, files gone', len(idx) <= 5 and sum(1 for f in ('r1.txt', 'r2.txt', 'r3.txt', 'r4.txt', 'r5.txt', 'r6.txt') if f in g.store) == len(idx), (idx, files))
+check('keep 5: at most 5 lists, files gone', len(idx) <= 5 and sum(1 for f in ('r1.txt', 'r2.txt', 'r3.txt', 'r4.txt', 'r5.txt', 'r6.txt', 'r7.txt') if f in g.store) == len(idx), (idx, files))
 
 g.no_err()
 print('\n' + ('ALL PASS' if not fails else f'{len(fails)} FAILED: ' + ', '.join(fails)))

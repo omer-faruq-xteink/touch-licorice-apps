@@ -1,8 +1,10 @@
--- The search engines of Web, one module each (brave, tavily, exa, langsearch, marginalia), all with
+-- The search engines of Web, one module each (brave, tavily, exa, langsearch, marginalia, keenable), all with
 -- the same shape:
 --
 --   id, label                 'brave', 'Brave'
 --   credit                    nil, or a line the results list shows under the results
+--   no_key                    nil (a key is needed), or what the key option shows when it is empty
+--                             (the engine then searches without one)
 --   options                   { {key, label, choices = {...}} | {key, label, text = true} }, the key first
 --   defaults                  option values when search.txt has none
 --   request(c, query, page)   the ctx.net:request options (url, method, headers, body); c is the
@@ -14,7 +16,7 @@
 -- Eng.U has the helpers the engines share.
 
 local Eng = {}
-Eng.ids = { 'langsearch', 'marginalia', 'brave', 'tavily', 'exa' }   -- the free ones first
+Eng.ids = { 'langsearch', 'marginalia', 'brave', 'tavily', 'exa', 'keenable' }   -- the free ones first; Keenable is opt-in, last
 Eng.PER_PAGE = 10
 
 function Eng.get(id)

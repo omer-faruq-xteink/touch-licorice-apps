@@ -44,6 +44,7 @@ own settings; switch whenever you like.
 | **Brave** | [api-dashboard.search.brave.com](https://api-dashboard.search.brave.com) ($5 of searches a month, card needed) | country, language, safe search |
 | **Tavily** | [app.tavily.com](https://app.tavily.com) (1,000 searches a month free) | depth, topic, time range, only / not these sites |
 | **Exa** | [dashboard.exa.ai](https://dashboard.exa.ai) | search type, category |
+| **Keenable** | works without one (limits per IP address); your own key from [keenable.ai](https://keenable.ai) (100,000 searches a month free) puts the limits on your account. Keenable logs the queries, with or without a key ([data privacy](https://docs.keenable.ai/data-privacy)) | mode (pro, realtime) |
 
 A long key is easier over USB: write it into `search.txt` in the app's storage folder
 (`XTApps/web/files/`; a copy installed from the Xteink store has its own id there, which the
@@ -79,7 +80,7 @@ address), address, key, model, answer language, extra parameters, and a test. A 
 an answer paged like a page. A highlight's box can ask about the passage.
 
 Files: `src/engines.lua` (the engines' shared helpers), `src/brave.lua`, `src/tavily.lua`,
-`src/exa.lua`, `src/langsearch.lua`, `src/marginalia.lua` (one per engine), `src/store.lua` (the
+`src/exa.lua`, `src/langsearch.lua`, `src/marginalia.lua`, `src/keenable.lua` (one per engine), `src/store.lua` (the
 app's files), `src/main.lua` (on `tools/gamekit`), `bundle.py`; tests
 `python -I apps/web/test_engines.py`, `test_store.py`, `test_web.py`, `test_web_page.py`,
 `test_web_lists.py`, `test_web_fixes.py`, `test_web_linklist.py`.
