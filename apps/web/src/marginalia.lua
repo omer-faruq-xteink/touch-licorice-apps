@@ -2,7 +2,7 @@
 -- by email, or the shared key "public" (often rate-limited). Results are CC-BY-NC-SA 4.0: credited.
 local U = require('engines').U
 local M = { id = 'marginalia', label = 'Marginalia',
-            credit = 'Results: Marginalia Search (CC-BY-NC-SA 4.0)' }
+            credit = 'Results: Marginalia Search (CC-BY-NC-SA 4.0)', no_key = '(shared key: public)' }
 
 M.options = {
   { 'key', 'API key', text = true },

@@ -75,7 +75,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **xkcd** | xkcd comics by Randall Munroe: the latest, Prev, Next, Random or any number, wide ones turned to landscape, tap to zoom, the alt text, favourites, the last 20 kept for offline, the latest or a random one on the sleep screen; needs firmware 26111201 |
 | **Bookworm** | a little pet that lives on your reading time: it hatches, grows through four stages and a new generation, gets hungry when you stop, takes after how you read, and sleeps on the sleep screen; an ink octopus and a shelf dragon can join it |
 | **Wikipedia** | search or a random article over Wi-Fi, in the language you choose; articles read are kept for offline reading |
-| **Web Browser** | a text web browser: search with LangSearch or Marginalia (free), Brave, Tavily or Exa (your own key), long press a result for its whole text; any page as text with links ([URL]: open, QR code) and pictures through the rss-opds Worker; past searches kept with their results, bookmarks, history, pages saved to read offline; highlights and notes; optional AI questions (off by default); needs firmware with API 2.33 |
+| **Web Browser** | a text web browser: search with LangSearch or Marginalia (free), Brave, Tavily or Exa (your own key), or Keenable (no key needed; queries are logged), long press a result for its whole text; any page as text with links ([URL]: open, QR code) and pictures through the rss-opds Worker; past searches kept with their results, bookmarks, history, pages saved to read offline; highlights and notes; optional AI questions (off by default); needs firmware with API 2.33 |
 | **Highlight Review** | remember what you read: the highlights of all the reading apps come back a few a day on a spaced schedule, a few words hidden to recall; on the lock screen, as the cover and in a desk widget; needs firmware with API 2.33 |
 | **Timekeeper** | timers, a focus timer (Pomodoro), a stopwatch with laps, an interval timer for exercise, counters and a log of focus time; whole minutes to save power, a flash when time is up; can be the lock screen |
 | **Tasks** | to-do lists ticked off with a tap, items that repeat (chores every week, every 3 months), kept as a plain text file; your Todoist, Google Tasks and TickTick lists too (tick and add); a list can be the lock screen, theirs synced while locked; needs firmware with API 2.26 |
@@ -494,9 +494,10 @@ date; Search looks through every note and shows the line it found. Each note is 
 ### Web Browser
 
 A text web browser. Search with the engine you choose in Settings, each with its own key and
-options: LangSearch (free key, the default) or Marginalia (works without a key), Brave, Tavily or
-Exa. A long press on a result shows its whole title and text; an address typed in the search box
-opens straight away. Pages come as text with their links (`[URL]`: open here or QR code) and
+options: LangSearch (free key, the default) or Marginalia (works without a key), Brave, Tavily,
+Exa, or Keenable (works without a key; it logs the queries). A long press on a result shows its
+whole title and text; an address typed in the search box opens straight away. Pages come as text
+with their links (`[URL]`: open here or QR code) and
 pictures through the [rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker. Past searches
 are kept with their results (they open again with no new search), plus bookmarks, history and up to
 50 pages saved to read without Wi-Fi. **Highlights**: long press and drag, with notes, into

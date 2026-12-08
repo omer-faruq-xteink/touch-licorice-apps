@@ -24,6 +24,8 @@ local HINT = {
   brave = 'A key from api-dashboard.search.brave.com ($5 of searches a month).',
   tavily = 'A key from app.tavily.com (1,000 searches a month free).',
   exa = 'A key from dashboard.exa.ai.',
+  keenable = 'Works without a key (limits per IP address). Your own key: keenable.ai (100,000 searches a month free). '
+    .. 'Keenable logs the queries, with or without a key.',
 }
 
 local cfg = { host = '', token = '', auth = '', size = 'medium', images = 'on', screen = 'portrait' }
@@ -238,7 +240,7 @@ local function ask_engine(rs, page)
   local E = Eng.get(rs.engine)
   if not E then status = 'Unknown engine: ' .. tostring(rs.engine); return end
   local c = engine_cfg(E)
-  if c.key == '' and E.id ~= 'marginalia' then
+  if c.key == '' and not E.no_key then
     sc.engine = E.id                               -- its page shows that engine (not saved)
     open_engine(screen)
     status = E.label .. ' needs an API key: tap API key below.'
@@ -563,14 +565,14 @@ local function eng_buttons()
 end
 local function option_value(E, o)
   local v = engine_cfg(E)[o[1]] or ''
-  if o[1] == 'key' then return v == '' and (E.id == 'marginalia' and '(shared key: public)' or '(none)') or (v:sub(1, 4) .. string.rep('*', math.min(8, math.max(0, #v - 4)))) end
+  if o[1] == 'key' then return v == '' and (E.no_key or '(none)') or (v:sub(1, 4) .. string.rep('*', math.min(8, math.max(0, #v - 4)))) end
   if o.names and o.names[v] then return o.names[v] end
   return v
 end
 local function option_rect(i)
   local _, top = eng_buttons()
   local r = grid_rows(engine().options, { search_depth = true, topic = true, time_range = true, type = true, category = true, dc = true, nsfw = true,
-                                          safesearch = true, freshness = true })[i]
+                                          safesearch = true, freshness = true, mode = true })[i]
   return r[1], top + r[2] * 80, r[3], 80
 end
 local function draw_engine(gg)

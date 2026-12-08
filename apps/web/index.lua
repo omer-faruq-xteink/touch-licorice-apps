@@ -1941,11 +1941,13 @@ return M
 end
 
 __mods['engines'] = function()
--- The search engines of Web, one module each (brave, tavily, exa, langsearch, marginalia), all with
+-- The search engines of Web, one module each (brave, tavily, exa, langsearch, marginalia, keenable), all with
 -- the same shape:
 --
 --   id, label                 'brave', 'Brave'
 --   credit                    nil, or a line the results list shows under the results
+--   no_key                    nil (a key is needed), or what the key option shows when it is empty
+--                             (the engine then searches without one)
 --   options                   { {key, label, choices = {...}} | {key, label, text = true} }, the key first
 --   defaults                  option values when search.txt has none
 --   request(c, query, page)   the ctx.net:request options (url, method, headers, body); c is the
@@ -1957,7 +1959,7 @@ __mods['engines'] = function()
 -- Eng.U has the helpers the engines share.
 
 local Eng = {}
-Eng.ids = { 'langsearch', 'marginalia', 'brave', 'tavily', 'exa' }   -- the free ones first
+Eng.ids = { 'langsearch', 'marginalia', 'brave', 'tavily', 'exa', 'keenable' }   -- the free ones first; Keenable is opt-in, last
 Eng.PER_PAGE = 10
 
 function Eng.get(id)
@@ -2105,6 +2107,73 @@ function M.parse_error(status, body) return U.error(M.label, status, body) end
 return M
 end
 
+__mods['keenable'] = function()
+-- Keenable (api.keenable.ai): POST JSON; works without a key (the keyless endpoint, per IP address),
+-- or with your own key in X-API-Key (limits per organization). X-Keenable-Title names the app on every
+-- request. No offset: page n asks for 10 * n results (at most 50) and keeps the new ones. Queries are
+-- logged by Keenable, with or without a key.
+local U = require('engines').U
+local M = { id = 'keenable', label = 'Keenable', no_key = '(none: keyless)' }
+
+M.options = {
+  { 'key', 'API key', text = true },
+  { 'mode', 'Mode', choices = { 'pro', 'realtime' } },
+}
+M.defaults = { key = '', mode = 'pro' }
+M.MAX = 50
+M.TITLE = 'Web (touch-licorice-apps)'
+M.SNIPPET = 300
+
+function M.request(c, query, page)
+  local key = U.str(c.key)
+  local body = { query = query, max_results = math.min(10 * page, M.MAX), mode = U.set(c.mode),
+                 snippet_max_length = M.SNIPPET, disable_cards = true }
+  local headers = { ['Content-Type'] = 'application/json', ['Accept'] = 'application/json',
+                    ['X-Keenable-Title'] = M.TITLE }
+  local url = 'https://api.keenable.ai/v1/search/public'
+  if key ~= '' then url, headers['X-API-Key'] = 'https://api.keenable.ai/v1/search', key end
+  return { url = url, method = 'POST', body = U.json(body), headers = headers }
+end
+
+-- snippets come as Markdown: pictures dropped, links as their text, emphasis, headings, list marks
+-- and table bars taken out
+function M.plain(s)
+  s = U.str(s)
+  s = s:gsub('!%[[^%]]*%]%([^)]*%)', ' ')          -- ![alt](src)
+  s = s:gsub('!%[[^%]]*%]', ' ')                   -- ![alt] (cut before its address)
+  s = s:gsub('%[([^%]]*)%]%([^)]*%)', '%1')        -- [text](url)
+  s = s:gsub('%[([^%]]*)%]%([^)]*$', '%1')         -- [text](url... cut at the snippet's end
+  s = s:gsub('%*%*', ''):gsub('__', ''):gsub('`', '')
+  s = s:gsub('\n%s*#+%s*', '\n'):gsub('^%s*#+%s*', '')
+  s = s:gsub('\n%s*[-*+]%s+', '\n'):gsub('^%s*[-*+]%s+', '')
+  s = s:gsub('%s*|%s*', ' ')
+  return s
+end
+
+function M.parse(data, page)
+  if type(data) ~= 'table' or type(data.results) ~= 'table' then
+    return {}, false, M.label .. ': no results in the answer'
+  end
+  local list = data.results
+  local out = U.slice(list, page, function(r)
+    if type(r) ~= 'table' then return nil end
+    local sn = U.str(r.snippet) ~= '' and r.snippet or r.description
+    return U.item(M.plain(r.title), r.url, nil, M.plain(sn), M.plain(sn), r.published_at)
+  end)
+  return out, #list >= 10 * page and 10 * page < M.MAX
+end
+
+function M.parse_error(status, body, c)
+  status = tonumber(status) or 0
+  if status == 429 and U.str(c and c.key) == '' then
+    return 'Keenable: the keyless limit is used up for now; a free key raises it'
+  end
+  return U.error(M.label, status, body)
+end
+
+return M
+end
+
 __mods['langsearch'] = function()
 -- LangSearch (api.langsearch.com/v1/web-search): POST JSON, Bearer key; free plan with a daily
 -- allowance. No offset: page n asks for 10 * n results (at most 50) and keeps the new ones.
@@ -2155,7 +2224,7 @@ __mods['marginalia'] = function()
 -- by email, or the shared key "public" (often rate-limited). Results are CC-BY-NC-SA 4.0: credited.
 local U = require('engines').U
 local M = { id = 'marginalia', label = 'Marginalia',
-            credit = 'Results: Marginalia Search (CC-BY-NC-SA 4.0)' }
+            credit = 'Results: Marginalia Search (CC-BY-NC-SA 4.0)', no_key = '(shared key: public)' }
 
 M.options = {
   { 'key', 'API key', text = true },
@@ -2436,6 +2505,8 @@ local HINT = {
   brave = 'A key from api-dashboard.search.brave.com ($5 of searches a month).',
   tavily = 'A key from app.tavily.com (1,000 searches a month free).',
   exa = 'A key from dashboard.exa.ai.',
+  keenable = 'Works without a key (limits per IP address). Your own key: keenable.ai (100,000 searches a month free). '
+    .. 'Keenable logs the queries, with or without a key.',
 }
 
 local cfg = { host = '', token = '', auth = '', size = 'medium', images = 'on', screen = 'portrait' }
@@ -2650,7 +2721,7 @@ local function ask_engine(rs, page)
   local E = Eng.get(rs.engine)
   if not E then status = 'Unknown engine: ' .. tostring(rs.engine); return end
   local c = engine_cfg(E)
-  if c.key == '' and E.id ~= 'marginalia' then
+  if c.key == '' and not E.no_key then
     sc.engine = E.id                               -- its page shows that engine (not saved)
     open_engine(screen)
     status = E.label .. ' needs an API key: tap API key below.'
@@ -2975,14 +3046,14 @@ local function eng_buttons()
 end
 local function option_value(E, o)
   local v = engine_cfg(E)[o[1]] or ''
-  if o[1] == 'key' then return v == '' and (E.id == 'marginalia' and '(shared key: public)' or '(none)') or (v:sub(1, 4) .. string.rep('*', math.min(8, math.max(0, #v - 4)))) end
+  if o[1] == 'key' then return v == '' and (E.no_key or '(none)') or (v:sub(1, 4) .. string.rep('*', math.min(8, math.max(0, #v - 4)))) end
   if o.names and o.names[v] then return o.names[v] end
   return v
 end
 local function option_rect(i)
   local _, top = eng_buttons()
   local r = grid_rows(engine().options, { search_depth = true, topic = true, time_range = true, type = true, category = true, dc = true, nsfw = true,
-                                          safesearch = true, freshness = true })[i]
+                                          safesearch = true, freshness = true, mode = true })[i]
   return r[1], top + r[2] * 80, r[3], 80
 end
 local function draw_engine(gg)

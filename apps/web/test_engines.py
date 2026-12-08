@@ -43,7 +43,7 @@ function require(n)
   __loaded[n] = v; return v
 end
 ''')
-for n in ('engines', 'brave', 'tavily', 'exa', 'langsearch', 'marginalia'):
+for n in ('engines', 'brave', 'tavily', 'exa', 'langsearch', 'marginalia', 'keenable'):
     g.__mods[n] = L.eval('function(src, name) return function() return assert(load(src, "@" .. name))() end end')(
         open(os.path.join(SRC, n + '.lua'), encoding='utf-8').read(), n + '.lua')
 Eng = L.eval('require')('engines')
@@ -65,7 +65,7 @@ def items(i, sample, page=1):
     return [dict(title=it.title, url=it.url, site=it.site, snippet=it.snippet) for it in its.values()], more
 
 
-check('engine order: free ones first', list(Eng.ids.values()) == ['langsearch', 'marginalia', 'brave', 'tavily', 'exa'], list(Eng.ids.values()))
+check('engine order: free ones first', list(Eng.ids.values()) == ['langsearch', 'marginalia', 'brave', 'tavily', 'exa', 'keenable'], list(Eng.ids.values()))
 for i in Eng.ids.values():
     o = list(eng(i).options.values())
     check(f'{i}: first option is the key', o[0][1] == 'key' and o[0][2] == 'API key' and o[0].text, o[0][1])
@@ -129,6 +129,39 @@ check('marginalia: items', its == [dict(title='M1', url='https://m.example/a', s
 check('marginalia: credit', 'Marginalia Search' in (eng('marginalia').credit or ''))
 check('marginalia: busy shared key', 'own free key' in eng('marginalia').parse_error(503, '', L.table_from({'key': ''})), eng('marginalia').parse_error(503, '', L.table_from({'key': ''})))
 check('no credit for the others', eng('brave').credit is None)
+# ---- Keenable
+o, body = req('keenable', {'key': '', 'mode': 'pro'})
+check('keenable: keyless POST, title header, no key header', o.method == 'POST' and o.url == 'https://api.keenable.ai/v1/search/public'
+      and o.headers['X-Keenable-Title'] == 'Web (touch-licorice-apps)' and o.headers['X-API-Key'] is None, o.url)
+check('keenable: body, page 2 asks for 20', body.get('query') == Q and body.get('max_results') == 20 and body.get('snippet_max_length') == 300
+      and body.get('disable_cards') is True and body.get('mode') == 'pro', body)
+o, body = req('keenable', {'key': 'KN', 'mode': 'realtime'}, 1)
+check('keenable: own key, same title header', o.url == 'https://api.keenable.ai/v1/search' and o.headers['X-API-Key'] == 'KN'
+      and o.headers['X-Keenable-Title'] == 'Web (touch-licorice-apps)' and body.get('max_results') == 10 and body.get('mode') == 'realtime', o.url)
+_, body = req('keenable', {'key': ''}, 9)
+check('keenable: at most 50', body.get('max_results') == 50, body)
+KN = {'results': [{'title': f'K{n}', 'url': f'https://k{n}.example/p', 'snippet': f's{n}', 'published_at': '2026-10-23T15:25:41Z'} for n in range(1, 21)]}
+its, more = items('keenable', KN, 2)
+check('keenable: page 2 = results 11..20', [x['title'] for x in its] == [f'K{n}' for n in range(11, 21)] and its[0]['snippet'] == 's11' and its[0]['site'] == 'k11.example', its[:1])
+check('keenable: more until 50', more is True)
+_, more = items('keenable', {'results': KN['results'][:7]}, 1)
+check('keenable: no more after a short page', more is False)
+MD = {'results': [{'title': '**Çay** demleme', 'url': 'https://cay.example/', 'description': '',
+                   'snippet': '### Su\n- **Taze** suyla ![demlik](https://i.example/d.png) [demlenen](https://cay.example/x) çay | 91 derece |\n* `ince` belli [bardak](https://c'}]}
+its, _ = items('keenable', MD)
+check('keenable: markdown taken out', its[0]['title'] == 'Çay demleme' and its[0]['snippet'] == 'Su Taze suyla demlenen çay 91 derece ince belli bardak', its)
+check('keenable: every title and url kept', [(x['title'], x['url']) for x in items('keenable', KN)[0]] == [(f'K{n}', f'https://k{n}.example/p') for n in range(1, 21)])
+its, _ = items('keenable', {'results': [{'title': 'D', 'url': 'https://d.example/', 'snippet': '', 'description': 'from the description'}, {'title': 'no url'}]})
+check('keenable: description when no snippet, no url left out', len(its) == 1 and its[0]['snippet'] == 'from the description', its)
+r = eng('keenable').parse(dec(json.dumps({'query': 'x', 'mode': 'pro'})), 1)
+check('keenable: an answer without results is an error', len(list(r[0].values())) == 0 and r[1] is False and r[2] == 'Keenable: no results in the answer', r[2])
+d = eng('keenable').parse(dec(json.dumps(KN)), 1)[0][1]
+check('keenable: date', d.date == '2026-10-23', d.date)
+check('keenable: keyless limit', 'free key' in eng('keenable').parse_error(429, '', L.table_from({'key': ''}))
+      and eng('keenable').parse_error(429, '', L.table_from({'key': 'KN'})) == 'Keenable: quota used up'
+      and eng('keenable').parse_error(401, '', L.table_from({'key': 'KN'})) == 'Keenable: key refused')
+check('keenable: no credit', eng('keenable').credit is None)
+check('keyless engines name it on the key option', eng('keenable').no_key and eng('marginalia').no_key and eng('tavily').no_key is None)
 # ---- details for the preview: the longest text an engine gives, and a date
 its, _ = items('exa', {'results': [{'title': 'X', 'url': 'https://x.example/', 'highlights': ['one.', 'two.'], 'publishedDate': '2026-11-02T10:00:00.000Z'}]})
 d = eng('exa').parse(dec(json.dumps({'results': [{'title': 'X', 'url': 'https://x.example/', 'highlights': ['one.', 'two.'], 'publishedDate': '2026-11-02T10:00:00.000Z'}]})), 1)[0][1]
