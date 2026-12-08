@@ -150,6 +150,10 @@ MD = {'results': [{'title': '**Çay** demleme', 'url': 'https://cay.example/', '
                    'snippet': '### Su\n- **Taze** suyla ![demlik](https://i.example/d.png) [demlenen](https://cay.example/x) çay | 91 derece |\n* `ince` belli [bardak](https://c'}]}
 its, _ = items('keenable', MD)
 check('keenable: markdown taken out', its[0]['title'] == 'Çay demleme' and its[0]['snippet'] == 'Su Taze suyla demlenen çay 91 derece ince belli bardak', its)
+its, _ = items('keenable', {'results': [{'title': 'United States Weather Radar | AccuWeather', 'url': 'https://a.example/',
+                                         'snippet': 'comprehensions](https://docs.python.org/3/x#y) are for loops | done'}]})
+check('keenable: a title keeps its "|" before the site name', its[0]['title'] == 'United States Weather Radar | AccuWeather', its[0]['title'])
+check('keenable: a link cut at the snippet start keeps its text', its[0]['snippet'] == 'comprehensions are for loops done', its[0]['snippet'])
 check('keenable: every title and url kept', [(x['title'], x['url']) for x in items('keenable', KN)[0]] == [(f'K{n}', f'https://k{n}.example/p') for n in range(1, 21)])
 its, _ = items('keenable', {'results': [{'title': 'D', 'url': 'https://d.example/', 'snippet': '', 'description': 'from the description'}, {'title': 'no url'}]})
 check('keenable: description when no snippet, no url left out', len(its) == 1 and its[0]['snippet'] == 'from the description', its)

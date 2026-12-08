@@ -1,7 +1,7 @@
 {
   "app_id": "web",
   "display_name": "Web Browser",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "omer-faruq",
   "description": "A text web browser: search with LangSearch, Marginalia, Brave, Tavily or Exa (your own key), read any page as text with its links and pictures through your rss-opds Worker. Saved results of your last searches, bookmarks, history, pages kept to read offline, highlights to Public/MyClippings.txt.",
   "entry": "index.lua",

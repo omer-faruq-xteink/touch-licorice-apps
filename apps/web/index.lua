@@ -2136,17 +2136,18 @@ function M.request(c, query, page)
 end
 
 -- snippets come as Markdown: pictures dropped, links as their text, emphasis, headings, list marks
--- and table bars taken out
-function M.plain(s)
+-- and table bars taken out; a title keeps its bars ("Weather Radar | AccuWeather")
+function M.plain(s, title)
   s = U.str(s)
   s = s:gsub('!%[[^%]]*%]%([^)]*%)', ' ')          -- ![alt](src)
   s = s:gsub('!%[[^%]]*%]', ' ')                   -- ![alt] (cut before its address)
   s = s:gsub('%[([^%]]*)%]%([^)]*%)', '%1')        -- [text](url)
   s = s:gsub('%[([^%]]*)%]%([^)]*$', '%1')         -- [text](url... cut at the snippet's end
+  s = s:gsub('^([^%[%]]*)%]%([^)]*%)', '%1')       -- text](url) cut at the snippet's start
   s = s:gsub('%*%*', ''):gsub('__', ''):gsub('`', '')
   s = s:gsub('\n%s*#+%s*', '\n'):gsub('^%s*#+%s*', '')
   s = s:gsub('\n%s*[-*+]%s+', '\n'):gsub('^%s*[-*+]%s+', '')
-  s = s:gsub('%s*|%s*', ' ')
+  if not title then s = s:gsub('%s*|%s*', ' ') end
   return s
 end
 
@@ -2158,7 +2159,7 @@ function M.parse(data, page)
   local out = U.slice(list, page, function(r)
     if type(r) ~= 'table' then return nil end
     local sn = U.str(r.snippet) ~= '' and r.snippet or r.description
-    return U.item(M.plain(r.title), r.url, nil, M.plain(sn), M.plain(sn), r.published_at)
+    return U.item(M.plain(r.title, true), r.url, nil, M.plain(sn), M.plain(sn), r.published_at)
   end)
   return out, #list >= 10 * page and 10 * page < M.MAX
 end
