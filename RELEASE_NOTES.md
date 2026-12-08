@@ -4,13 +4,18 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 ## Changed
 
-Nothing yet.
+- **Reading Home 1.1.0: a full-screen cover on the sleep screen.** Options > Sleep screen > Book cover now has **full**: the book's own cover fills the screen, and what you keep on (the date, the title and progress, today's reading, From your apps, the highlight) sits over it in white cards, low on the screen so the cover stays in view; your text stays at the bottom. Without a cover in the book it uses the shelf's cover. The reader draws the first sleep screen after reading in black and white, so Reading Home draws the cover once more in gray within 30 seconds. Large, small and off are unchanged.
+- **Web Browser 1.2.0: Keenable search.** Settings > Search engine has a sixth engine, Keenable, that works without a key (limits per IP address); your own free key from keenable.ai puts the limits on your account. It is only used when you pick it: LangSearch stays the default. Keenable logs the queries, with or without a key. Contributed by Karl-Gustav Kallasmaa (Keenable).
+- **RSS 1.10.0: a feed's menu, and large feeds that no longer close it.** Long-press a feed in a collection for Mark all as read, Clear cache (its stored texts go and the next opening fetches it whole; read and starred marks stay), Edit name, Edit address and Remove. A feed that unpacks very large (NASA's: 127 KB packed, 872 KB unpacked) closed RSS with "not enough memory" on firmware 26120701; it now comes through your Worker, or without one as much of it as the reader holds.
 
 ## Files
 
 | file | content |
 |---|---|
-| all packages | unchanged since v0.31.0 |
+| `inkhome.xtapp` | Reading Home 1.1.0 |
+| `rss.xtapp` | RSS 1.10.0 |
+| `web.xtapp` | Web Browser 1.2.0 |
+| all other packages | unchanged since v0.31.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
 
