@@ -14,6 +14,7 @@ _sp.run([_sys.executable, '-I', os.path.join(HERE, 'bundle.py')], check=True, st
 L = lua54.LuaRuntime(unpack_returned_tuples=True)
 
 calls = []          # (method, url, body, headers)
+bridge_tokens = {}   # pairing code -> token, returned once then deleted
 hl_saves = []       # highlights saved to Reader (the bodies)
 state = {'token_ok': True, 'throttle': False}
 
@@ -43,6 +44,13 @@ for d in later + archive + tagged: docs[d['id']] = d
 
 
 def answer(method, url, body, headers):
+    if url.startswith('http://127.0.0.1:8742/pair/'):   # the pairing bridge
+        code = url.rsplit('/', 1)[1]
+        if code in bridge_tokens:
+            return 200, json.dumps({'token': bridge_tokens.pop(code)})
+        return 404, '{}'
+    if url == 'https://readwise.io/api/v2/auth/':       # the token check
+        return (204, '') if headers.get('Authorization') == 'Token rwTOKEN123456' else (401, '{"detail":"Invalid token."}')
     m = re.fullmatch(r'https://readwise\.io/api/v3/update/(\w+)/', url)
     if m:                                                 # Reader's own update endpoint (API 2.18)
         if method != 'PATCH' or headers.get('Authorization') != 'Token rwTOKEN123456':
@@ -99,6 +107,12 @@ def fake_request(method, url, body, headers):
 L.globals().py_request = fake_request
 L.globals().py_json_decode = lambda s: L.table_from(json.loads(s), recursive=True)
 L.globals().py_b64 = lambda s: base64.b64encode(s.encode()).decode()
+_rand_counter = [0]
+def _rand_bytes(n):                        # deterministic, a different value on each call
+    _rand_counter[0] += 1
+    c = _rand_counter[0]
+    return bytes(((c + i) % 256 for i in range(n)))
+L.globals().py_rand_bytes = _rand_bytes
 
 L.execute(r'''
 drawn, store = {}, {}
@@ -114,19 +128,23 @@ local function M(t)
   return out
 end
 pending, inputs, input_opts = {}, {}, {}
+timers, qr_calls = {}, {}
+function fire_timers() local due, keep = {}, {}; for i, t in ipairs(timers) do if t.at <= fake_ms then due[#due + 1] = t.fn else keep[#keep + 1] = t end end; timers = keep; for _, f in ipairs(due) do f() end end
 files, extends, saved_sizes = {}, 0, {}       -- AppFiles (API 2.18 save), budget:extend calls
 fake_ms = 1000
 local function font(name, lh) local f = M({ measure = function(s) return #s * 10 end }); f.name = name; f.line_height = lh; return f end
 ctx = {
   invalidate = function() end, state = {}, api = { major = 2, minor = 18 },
+  after = function(_, ms, fn) timers[#timers + 1] = { at = fake_ms + ms, fn = fn }; return true end,
   storage = M({ write = function(n, d) store[n] = d; return true end, read = function(n) if store[n] then return store[n] end return nil, 'not_found' end,
                    remove = function(n) store[n] = nil; return true end,
                    list = function() local t = {} for k in pairs(store) do t[#t + 1] = k end return t end }),
   fonts = { small = font('small', 20), medium = font('medium', 24), large = font('large', 30) },
   input = M({ text = function(opts, fn) inputs[#inputs + 1] = fn; input_opts[#input_opts + 1] = opts end }),
   base64 = M({ encode = function(s) return py_b64(s) end }),
+  random = M({ bytes = function(n) return py_rand_bytes(n) end }),
   clock = M({ millis = function() return fake_ms end }),
-  qr = M({ encode = function(t) return setmetatable({}, { __index = { width = 33, height = 33, release = function() end } }) end }),
+  qr = M({ encode = function(t) qr_calls[#qr_calls + 1] = t; return setmetatable({}, { __index = { width = 33, height = 33, release = function() end } }) end }),
   net = M({ keep_wifi = function() end, request = function(opts, fn)
     local st, body = py_request(opts.method, opts.url, opts.body, opts.headers)
     local res = { ok = true, status = st, body = body, headers = {}, bytes = #body }
@@ -158,6 +176,15 @@ tap = L.eval("function(x, y) on_input(ctx, {type='pointer', phase='down', x=x, y
 long_press = L.eval("function(x, y) on_input(ctx, {type='pointer', phase='up', gesture='long', x=x, y=y}) end")
 key = L.eval("function(k) fake_ms = fake_ms + 300; on_input(ctx, {type='key', key=k}) end")
 draw = L.eval("function() drawn = {}; on_draw(ctx, gg); return drawn end")
+advance = L.eval("function(ms) fake_ms = fake_ms + ms; fire_timers() end")
+def settle(limit_ms=180000):
+    # virtual time, 1 s at a time, until no request is pending and no timer is due;
+    # the app chains its steps through ctx:after, so one flush alone never finishes them
+    for _ in range(limit_ms // 1000):
+        advance(1000); g.flush()
+        if len(g.pending) == 0 and len(g.timers) == 0:
+            return
+    raise AssertionError('did not settle: pending=%s timers=%s' % (len(g.pending), len(g.timers)))
 texts = lambda: [str(v.s) for v in draw().values()]
 def recs():
     return {str(r.s): (int(r.x), int(r.y)) for r in draw().values()}
@@ -184,7 +211,7 @@ g.on_load(g.ctx)
 t = texts()
 assert 'Access token (readwise.io/access_token)' in t and 'config.txt over USB.' in t, t
 tap(*SET(0)); type_in('  rwTOKEN123456  ')
-assert g.store['config.txt'] == 'token=rwTOKEN123456\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual', g.store['config.txt']
+assert g.store['config.txt'] == 'token=rwTOKEN123456\nbridge=\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual', g.store['config.txt']
 assert 'rwTO...3456' in texts()
 tap(*BAR(0))
 assert calls[-1][:2] == ('GET', 'https://readwise.io/api/v3/tags/') and calls[-1][3]['Authorization'] == 'Token rwTOKEN123456', calls[-1]
@@ -500,13 +527,16 @@ state['throttle_n'] = 1
 n = len(calls)
 tap_label('Download newest 5'); g.flush()
 assert any('limit=5&location=new' in c[1] for c in calls[n:]), calls[n:]
+settle()                       # the rate limit waits a minute, then the download runs on
 assert len(offline_ids()) == 5 and 'Close' in texts() and any('5 new' in x for x in texts()), (offline_ids(), texts())
 tap_label('Close')
 # a tag's long press downloads from that tag; Delete all empties the list
 tap(*MENU(5)); g.flush()
 long_press(100, row_y(0)); n = len(calls)
 tap_label('Download newest 5'); g.flush()
-assert any('limit=5&tag=Big%20Ideas' in c[1] for c in calls[n:]) and '01doc0060' in offline_ids(), calls[n:]
+assert any('limit=5&tag=Big%20Ideas' in c[1] for c in calls[n:])
+settle()                       # the download runs on, one timer step at a time
+assert '01doc0060' in offline_ids(), calls[n:]
 tap_label('Close'); key('back')
 assert 'Offline articles (6)' in texts(), texts()
 long_press(*MENU(6)); tap_label('Delete all (6)'); tap_label('Tap again: delete all (6)')
@@ -683,4 +713,72 @@ tap(r[val][0] + 5, r[val][1] + 5)
 assert 'hlsync=manual' in str(L.globals().store['config.txt']) and any(t.startswith('manual') for t in hl_texts()), hl_texts()
 assert all(int(v.y) < 740 for v in L.globals().hdraw().values() if v.k == 'text' and str(v.s) == 'config.txt over USB.'), 'Settings and its note fit above the status line'
 print('readwise: highlights to Readwise OK')
+# --- Pair by QR code ---
+PAIR_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+def pair_code(b):                       # the app's code from 4 random bytes, as in main.lua
+    n = ((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3]
+    s = ''
+    for _ in range(6):
+        s = PAIR_CHARS[n % 32] + s
+        n //= 32
+    return s
+
+# a bridge address but no token: the Pair row appears in Settings
+bridge_tokens.clear(); calls.clear()
+g.store['config.txt'] = ('token=\nbridge=http://127.0.0.1:8742\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual')
+g.store['resume.txt'] = None
+g.on_load(g.ctx); g.flush()
+t = texts()
+assert 'Pair by QR code (no typing)' in t, t
+tap(*SET(1)); g.flush()
+t = texts()
+assert 'Pair by QR code' in t, t
+qr = [str(v) for v in g.qr_calls.values()]
+assert qr[-1].startswith('http://127.0.0.1:8742/pair?code='), qr[-1]   # earlier tests drew article QRs too
+code = qr[-1].rsplit('code=', 1)[1]
+assert re.fullmatch(r'[A-Z2-9]{6}', code), code
+assert code == pair_code(bytes([1, 2, 3, 4])), code   # the stub's first random bytes
+assert 'Code: ' + code in t, t
+assert not [c for c in calls if '127.0.0.1:8742' in c[1]], calls   # nothing polled yet
+# first poll: the bridge has no token yet, so it waits and polls again
+advance(5000); g.flush()
+assert calls[-1][:2] == ('GET', 'http://127.0.0.1:8742/pair/' + code), calls[-1]
+assert 'waiting' in ' '.join(texts()).lower()
+n_before = len(calls)
+advance(5000); g.flush()
+assert len([c for c in calls[n_before:] if '127.0.0.1:8742' in c[1]]) == 1, calls[n_before:]
+# the token arrives on the bridge: it is checked with Readwise, then saved
+bridge_tokens[code] = 'rwTOKEN123456'
+advance(5000); g.flush()
+auth = [c for c in calls if c[1] == 'https://readwise.io/api/v2/auth/']
+assert len(auth) == 1 and auth[0][3]['Authorization'] == 'Token rwTOKEN123456', auth
+cfg = str(g.store['config.txt'])
+assert 'token=rwTOKEN123456' in cfg and 'bridge=http://127.0.0.1:8742' in cfg, cfg
+assert any('Paired' in x for x in texts())
+# New code starts a fresh pairing round with a different code
+tap_label('New code'); g.flush()
+qr2 = [str(v) for v in g.qr_calls.values()]
+assert len(qr2) == len(qr) + 1 and qr2[-1] != qr[-1], qr2[-3:]
+code2 = qr2[-1].rsplit('code=', 1)[1]
+assert code2 == pair_code(bytes([2, 3, 4, 5])), code2
+# a token Readwise rejects is not saved
+bridge_tokens[code2] = 'wrongtoken'
+advance(5000); g.flush()
+assert any('Readwise rejected that token' in x for x in texts()), texts()
+assert 'token=rwTOKEN123456' in str(g.store['config.txt']) and 'wrongtoken' not in str(g.store['config.txt']), g.store['config.txt']   # the good token stays, the bad one is not saved
+# Back stops the polling: no more bridge requests after the timers fire
+key('back')
+assert 'Pair by QR code (no typing)' in texts()
+n_before = len(calls)
+advance(30000); g.flush()
+assert not [c for c in calls[n_before:] if '127.0.0.1:8742' in c[1]], calls[n_before:]
+# no bridge address: the Pair screen says so and polls nothing
+calls.clear()
+g.store['config.txt'] = 'token=\nbridge=\nsize=default\nimages=0\nscreen=portrait\nhlsync=manual'   # bridge= empty: load_cfg only sets the keys the file has
+g.store['resume.txt'] = None
+g.on_load(g.ctx); g.flush()
+tap(*SET(1)); g.flush()
+assert 'No bridge address set yet.' in texts(), texts()
+assert not [c for c in calls if '127.0.0.1' in c[1]], calls
+print('readwise: pair by QR code OK')
 print('readwise tests passed')
