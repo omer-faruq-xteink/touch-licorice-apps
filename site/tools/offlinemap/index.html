@@ -51,6 +51,13 @@
         <button id="rarea" hidden>Use route area</button>
         <span id="area" class="note"></span>
       </div>
+      <p class="note">Or use a map file from another app (<strong>MBTiles</strong>: a topographic or hiking map, or a
+        vector map with OpenMapTiles or Shortbread layers). It is read here in the browser, never uploaded.</p>
+      <div class="row">
+        <label class="button quiet" id="fload">Open map file <input type="file" id="ffile" accept=".mbtiles,.sqlite,.db" hidden></label>
+        <button id="fclear" class="quiet" hidden>Stop using the file</button>
+        <span id="finfo" class="note"></span>
+      </div>
     </li>
     <li>
       <p><strong>Choose the detail.</strong></p>

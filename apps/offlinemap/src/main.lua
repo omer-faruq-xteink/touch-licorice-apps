@@ -26,14 +26,15 @@ local down = nil                -- where the finger went down
 local held = false              -- a long press answered on hold; its up is ignored
 local qr = nil
 local ERR = nil
-local settings = { orient = 'portrait', names = 'on' }
+local settings = { orient = 'portrait', names = 'on', top = '' }   -- top: the file of the pack tapped in Map packs
 local marker = nil              -- { lon7, lat7, pans }: a found place, until the map is moved twice
 local results, query, rpage = {}, '', 1
 local ROW_H = 64
 local overlay                   -- defined with the drawing (below)
 local route = nil               -- { name, points, len, thin = { [z] = points } }
 local list = nil                -- the list screen: { title, items = { {label, sub, fn, long} }, page, top = {..} }
-local VERSION = '1.1.2'
+local before_jump = nil         -- { z, cx, cy }: the view before the last jump; Back on the map goes there once
+local VERSION = '1.2.0'
 
 ------------------------------------------------------------------ helpers
 
@@ -56,11 +57,18 @@ local function load_settings()
   local t = kit.kv(kit.read('settings.txt'))
   if t.orient == 'landscape' then settings.orient = 'landscape' end
   if t.names == 'off' then settings.names = 'off' end
+  settings.top = t.top or ''
 end
-local function save_settings() kit.write('settings.txt', 'orient=' .. settings.orient .. '\nnames=' .. settings.names) end
+local function save_settings() kit.write('settings.txt', 'orient=' .. settings.orient .. '\nnames=' .. settings.names .. '\ntop=' .. settings.top) end
 
 local function save_view()
   if V then kit.write('view.txt', V.z .. ' ' .. V.cx .. ' ' .. V.cy) end
+end
+
+-- the pack tapped in Map packs: it draws first wherever it has tiles (two packs of one place)
+local function top_pack()
+  for _, p in ipairs(packs) do if p.name == settings.top then return p end end
+  return nil
 end
 
 local function update_limits()
@@ -71,7 +79,7 @@ end
 -- the pack under the centre of the screen
 local function centre_pack()
   if not V then return nil end
-  return choose.pick(packs, V.z, V.cx >> 8, V.cy >> 8)
+  return choose.pick(packs, V.z, V.cx >> 8, V.cy >> 8, V.prefer)
 end
 
 -- packnames.txt: file<TAB>name a line, the names given in Map packs (the card cannot rename a file,
@@ -129,7 +137,9 @@ local function make_view(z, cx, cy)
   if V then V:release() end
   V = view.new(ctx, W, map_h())
   V.packs = packs
+  V.prefer = top_pack()
   V.overlay = overlay
+  V.on_painted = function() kit.refresh() end   -- a picture finished from a timer
   V:set(z, cx, cy)
   update_limits()
 end
@@ -244,6 +254,11 @@ function overlay(g, left, top)
   g:rect(x - 3, y - 3, 7, 7)
 end
 
+-- every jump (search, bookmark, route, coordinates, a pack) keeps the view it left; a new jump
+-- replaces it, so Back on the map needs at most one extra press before it exits
+local function remember()
+  if V then before_jump = { V.z, V.cx, V.cy } end
+end
 local function after_pan()
   if marker then
     marker.pans = marker.pans + 1
@@ -258,6 +273,7 @@ local function jump(lon7, lat7, want, mark)
   marker = mark and { lon7 = lon7, lat7 = lat7, pans = 0, px = {} } or marker
   local x, y = geo.lonlat_px(z, lon7, lat7)
   screen = 'map'
+  remember()
   V:set(z, x, y)
   moved()
   return true
@@ -386,7 +402,7 @@ local function fit_route()
     local x1, y1 = geo.lonlat_px(z, e, s)
     if x1 - x0 <= V.w - 40 and y1 - y0 <= V.h - 40 then
       local cx, cy = geo.lonlat_px(z, mlon, mlat)
-      if choose.pick(packs, z, cx >> 8, cy >> 8) then screen = 'map'; V:set(z, cx, cy); moved(); return true end
+      if choose.pick(packs, z, cx >> 8, cy >> 8) then screen = 'map'; remember(); V:set(z, cx, cy); moved(); return true end
     end
   end
   screen = 'map'
@@ -456,7 +472,8 @@ local function pack_deleted(file)
     qr = okq and im or nil
     return
   end
-  if V then V.packs = packs; update_limits(); V:refresh() end
+  if settings.top == file then settings.top = ''; save_settings() end
+  if V then V.packs = packs; V.prefer = top_pack(); update_limits(); V:refresh() end
   open_packs()
 end
 
@@ -497,10 +514,16 @@ function open_packs()
   local items = {}
   for _, p in ipairs(packs) do
     items[#items + 1] = { p.title, 'z' .. p.zmin .. '-' .. p.zmax .. ', ' .. size_text(p.file_size) .. ', ' .. p.made,
-      function()                                   -- go to the pack
-        local z, x, y = first_view(p)
+      function()                                   -- this pack on top; go to it unless the map is in it now
+        settings.top = p.name
+        save_settings()
+        V.prefer = p
         screen = 'map'
-        V:set(z, x, y)
+        if p:has(V.z, V.cx >> 8, V.cy >> 8) then V:refresh()
+        else
+          remember()
+          V:set(first_view(p))
+        end
         moved()
       end,
       function() pack_menu(p.name, p.title, true) end }
@@ -862,6 +885,11 @@ function on_input(c, ev)
       if kit.modal() then
         if kit.modal().cancel then kit.modal().cancel() else kit.close() end
       elseif screen ~= 'map' and screen ~= 'start' then screen = 'map'
+      elseif screen == 'map' and before_jump and V then  -- once: the view before the last jump
+        local b = before_jump
+        before_jump = nil
+        V:set(b[1], b[2], b[3])
+        moved()
       else handled = false end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
       key(ev.key)

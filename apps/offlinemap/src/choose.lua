@@ -1,8 +1,10 @@
 -- Which pack draws a tile: of the packs that have that level at that place, the smallest area wins
--- (the most detailed), then the newest. And whether the view can zoom in or out at its centre.
+-- (the most detailed), then the newest; a pack chosen in Map packs (`prefer`) comes before them
+-- where it has the tile. And whether the view can zoom in or out at its centre.
 local C = {}
 
-function C.pick(packs, z, x, y)
+function C.pick(packs, z, x, y, prefer)
+  if prefer and prefer:has(z, x, y) then return prefer end
   local best
   for _, p in ipairs(packs) do
     if p:has(z, x, y) then

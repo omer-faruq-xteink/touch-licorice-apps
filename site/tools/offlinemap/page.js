@@ -9,6 +9,8 @@ import { TileFetcher } from './fetcher.js';
 import { renderPack, makeRouteGpx } from './render.js';
 import { lengthM, bboxWithMargin, parseGpx } from './route.js';
 import { writeChunked } from './copy.js';
+import { openMbtiles, MbtilesFetcher } from './mbtiles.js';
+import { rasterPack, rasterLevels } from './raster.js';
 
 const APP = 'offlinemap';
 const $ = (id) => document.getElementById(id);
@@ -22,6 +24,7 @@ const routeSource = forced || SOURCES.versatiles;   // a route only needs street
 const maplibregl = window.maplibregl;
 let bbox = null, packed = null, run = null, lastSearch = 0;
 let route = [], routeGpx = null;                  // route: [[lon, lat]]
+let mapFile = null;                               // a map file in use: { file (mbtiles.js), name }
 
 $('credits').innerHTML = `Map data © OpenStreetMap contributors (<a href="https://www.openstreetmap.org/copyright">ODbL</a>),
   vector tiles from <a href="https://openfreemap.org/">OpenFreeMap</a> (OpenMapTiles) for packs that fit its limits and
@@ -243,6 +246,42 @@ async function find() {
 $('find').addEventListener('click', find);
 $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') find(); });
 
+// ------------------------------------------------------------------ a map pack from a map file (MBTiles)
+const zoomText = (f) => (f.minzoom === f.maxzoom ? `zoom ${f.minzoom}` : `zoom ${f.minzoom}–${f.maxzoom}`);
+function fileText() {
+  if (!mapFile) return '';
+  const f = mapFile.file;
+  const what = f.kind === 'vector' ? `a vector map (${f.schema === 'openmaptiles' ? 'OpenMapTiles' : 'Shortbread'} layers)` : `an image map (${f.format || 'images'})`;
+  return `${mapFile.name}: ${what}, ${zoomText(f)}.`;
+}
+$('ffile').addEventListener('change', async () => {
+  const fl = $('ffile').files[0];
+  $('ffile').value = '';
+  if (!fl) return;
+  $('finfo').textContent = `Reading ${fl.name}…`;
+  try {
+    const f = await openMbtiles(fl);
+    if (f.kind === 'unknown') throw new Error(`Its tiles are “${f.format}”, which this tool cannot use (it reads PNG, JPEG, WebP and vector tiles).`);
+    if (f.kind === 'vector' && !f.schema) {
+      throw new Error(`Its vector layers (${f.layers.slice(0, 5).map((l) => l.id).join(', ') || 'not listed'}) are not OpenMapTiles or Shortbread, the two layouts this tool can draw.`);
+    }
+    mapFile = { file: f, name: fl.name };
+    $('fclear').hidden = false;
+    $('finfo').textContent = fileText();
+    if (!$('name').value.trim() || $('name').value === 'My map') $('name').value = String(f.meta.name || fl.name.replace(/\.[^.]+$/, '')).slice(0, 40);
+    if (f.bounds) {
+      setArea(f.bounds);
+      map.fitBounds([[f.bounds[0], f.bounds[1]], [f.bounds[2], f.bounds[3]]], { padding: 30 });
+    } else update();
+  } catch (e) {
+    mapFile = null;
+    $('fclear').hidden = true;
+    $('finfo').textContent = `${fl.name}: ${e.message || e}`;
+    update();
+  }
+});
+$('fclear').addEventListener('click', () => { mapFile = null; $('fclear').hidden = true; $('finfo').textContent = ''; update(); });
+
 // ------------------------------------------------------------------ a map pack: estimate, make, save
 function showPack(bytes) {
   packed = bytes;
@@ -255,6 +294,7 @@ const timeText = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ?
 function update() {
   showPack(null);
   if (!bbox) { message($('estimate'), 'Choose an area first.'); $('make').disabled = true; return; }
+  if (mapFile) { updateFile(); return; }
   const levels = PRESETS[preset()];
   const est = estimate(bbox, levels, (forced || SOURCES.versatiles).limits);
   if (est.refused) { message($('estimate'), esc(est.advice), 'err'); $('make').disabled = true; return; }
@@ -263,6 +303,32 @@ function update() {
     : 'Map data from OpenFreeMap, with peaks; from VersaTiles if the area is a dense city (checked when you press Make).';
   message($('estimate'), `${est.tiles.toLocaleString('en')} tiles, about ${bytesText(est.bytesLow)}–${bytesText(est.bytesHigh)} ` +
     `(countryside to dense city), roughly ${timeText(est.seconds)}; ${est.vectorTiles.toLocaleString('en')} map tiles to fetch. ${from}`);
+  $('make').disabled = !!run;
+}
+// the levels of a pack from the map file: for an image map, only the detail's levels the file holds
+function fileLevels() {
+  const f = mapFile.file, levels = PRESETS[preset()];
+  return f.kind === 'raster' ? rasterLevels(levels, f.minzoom, f.maxzoom) : levels;
+}
+function updateFile() {
+  const f = mapFile.file, levels = fileLevels();
+  if (!levels.length) {
+    message($('estimate'), `The file has ${zoomText(f)}, none of this detail's levels. Choose another detail.`, 'err');
+    $('make').disabled = true;
+    return;
+  }
+  const est = estimate(bbox, levels, { maxVectorTiles: Infinity });
+  if (est.refused) { message($('estimate'), esc(est.advice), 'err'); $('make').disabled = true; return; }
+  const b = f.bounds, outside = b && (bbox[0] < b[0] - 1e-6 || bbox[1] < b[1] - 1e-6 || bbox[2] > b[2] + 1e-6 || bbox[3] > b[3] + 1e-6);
+  const notes = [];
+  if (outside) notes.push('Part of the area is outside the file: it stays white.');
+  if (f.kind === 'raster') {
+    notes.push(`Levels ${levels[0]}–${levels.at(-1)} from the file, made black and white with dots for the colours; an image map has no names, so no search.`);
+  } else {
+    if (Math.min(...levels) - 1 < f.minzoom) notes.push(`The file starts at zoom ${f.minzoom}: the widest levels may stay white.`);
+    notes.push(`Drawn from the file${f.maxzoom < 14 ? ` (its deepest level is ${f.maxzoom})` : ''}, with names for search.`);
+  }
+  message($('estimate'), `${est.tiles.toLocaleString('en')} tiles from ${esc(mapFile.name)}, roughly ${timeText(est.tiles * 0.03)}. ${esc(notes.join(' '))}`);
   $('make').disabled = !!run;
 }
 for (const r of document.querySelectorAll('input[name=preset]')) r.addEventListener('change', update);
@@ -292,6 +358,24 @@ $('make').addEventListener('click', async () => {
         (p.eta !== null && p.done < p.total ? `, about ${timeText(p.eta)} left` : '') +
         ` · map tiles from ${src.title}: fetched ${p.vectorTiles.toLocaleString('en')}, from cache ${p.fromCache.toLocaleString('en')}`;
     } });
+  if (mapFile) {
+    try {
+      const out = await makeFromFile(ac);
+      showPack(out.bytes);
+      const st = out.stats;
+      message($('result'), `Done: ${bytesText(out.bytes.length)}, ${st.tiles.toLocaleString('en')} tiles (${st.empty.toLocaleString('en')} empty)` +
+        (mapFile.file.kind === 'raster' ? (st.unread ? `; ${st.unread.toLocaleString('en')} tiles this browser could not read stay white` : '') + '.'
+          : `, ${st.names.toLocaleString('en')} names for search.`) + ` From ${esc(mapFile.name)}.`, 'ok');
+    } catch (e) {
+      if (e.name === 'AbortError') message($('result'), 'Cancelled.');
+      else message($('result'), esc(e.message || e), 'err');
+    } finally {
+      run = null;
+      $('cancel').hidden = true;
+      $('make').disabled = !bbox;
+    }
+    return;
+  }
   try {
     $('ptext').textContent = 'Checking the area…';
     // the sampled tiles go through the pack's own fetcher: cached, and counted in its 50 MB
@@ -334,6 +418,20 @@ $('make').addEventListener('click', async () => {
   }
 });
 $('cancel').addEventListener('click', () => run?.abort());
+
+// a pack from the map file: a vector file through the renderer (as a tile server), an image file tile by tile
+async function makeFromFile(ac) {
+  const f = mapFile.file, levels = fileLevels(), name = $('name').value.trim() || 'My map';
+  const progress = (p) => {
+    $('fill').style.width = `${(100 * p.done / p.total).toFixed(1)}%`;
+    $('ptext').textContent = `${p.done.toLocaleString('en')} of ${p.total.toLocaleString('en')} tiles` +
+      (p.eta !== null && p.done < p.total ? `, about ${timeText(p.eta)} left` : '') + ` · from ${mapFile.name}`;
+  };
+  if (f.kind === 'raster') return rasterPack({ file: f, bbox, levels, name, title: mapFile.name, onProgress: progress, signal: ac.signal });
+  const src = f.source(mapFile.name);
+  return renderPack({ bbox, levels, name, lang: $('lang').value, source: src, schema: await schemaOf(src), maplibregl,
+    fetcher: new MbtilesFetcher(f), signal: ac.signal, onProgress: progress });
+}
 
 // copy a file into AppFiles/offlinemap/ on the reader's card; onProgress as in copy.js, first with done 0
 // once the card is chosen

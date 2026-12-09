@@ -197,10 +197,12 @@ end
 
 __mods['choose'] = function()
 -- Which pack draws a tile: of the packs that have that level at that place, the smallest area wins
--- (the most detailed), then the newest. And whether the view can zoom in or out at its centre.
+-- (the most detailed), then the newest; a pack chosen in Map packs (`prefer`) comes before them
+-- where it has the tile. And whether the view can zoom in or out at its centre.
 local C = {}
 
-function C.pick(packs, z, x, y)
+function C.pick(packs, z, x, y, prefer)
+  if prefer and prefer:has(z, x, y) then return prefer end
   local best
   for _, p in ipairs(packs) do
     if p:has(z, x, y) then
@@ -1001,8 +1003,9 @@ end
 __mods['view'] = function()
 -- The map view, put together in an offscreen layer: tiles are read a row at a time, unzipped,
 -- decoded at most 6 at a time and drawn in one layer:draw, and freed only after that draw returns
--- (a picture freed inside the draw is drawn blank on the device). A pan copies the old layer shifted
--- into the spare one and draws only the tiles that came into view. on_draw only shows the layer.
+-- (a picture freed inside the draw is drawn blank on the device). The new picture is made in the
+-- spare layer, in slices (V:paint), and swapped in when done. A pan copies the old layer shifted and
+-- draws only the tiles that came into view. on_draw only shows the layer.
 local choose = require('choose')
 
 local V = {}
@@ -1029,25 +1032,34 @@ end
 
 local function extend() pcall(function() ctx.budget:extend() end) end
 
+local function ms() local ok, t = pcall(function() return ctx.clock:millis() end); return ok and tonumber(t) or 0 end
+
+-- On the device (26120701) the reader sleeps about 1 s after a touch even while a callback is still
+-- working, until the next touch; the time budget runs on and the app is killed. So the picture is put
+-- together in slices of at most SLICE ms: a slice that runs out of time goes on from a timer.
+local SLICE = 300
+
 -- draw the tiles of the rectangles (global pixels) into `target`; `first` runs at the start of the
--- first layer:draw (clear, or the shifted old layer)
-function V:paint(target, rects, first)
-  extend()                                         -- before the reads, too
+-- first layer:draw (clear, or the shifted old layer); `done` runs when the last tile is drawn. A newer
+-- paint stops this one (self.gen).
+function V:paint(target, rects, first, done)
+  self.gen = (self.gen or 0) + 1
+  local gen = self.gen
+  self.busy = true
   local z, left, top = self.z, self:left(), self:top()
-  local seen, jobs, frames = {}, {}, {}
-  for _, r in ipairs(rects) do
+  local seen, jobs, frames, reads = {}, {}, {}, {}
+  for _, r in ipairs(rects) do                     -- what to read: per row, per pack, the run of tiles
     local tx0, ty0, tx1, ty1 = tiles_in(r[1], r[2], r[3], r[4])
     for ty = ty0, ty1 do
-      -- per pack, the run of tiles it draws in this row: one read of the index, one of the pictures
-      local runs = {}
+      local runs, order = {}, {}
       for tx = tx0, tx1 do
         local key = tx .. ',' .. ty
         if not seen[key] then
           seen[key] = true
-          local p = choose.pick(self.packs, z, tx, ty)
+          local p = choose.pick(self.packs, z, tx, ty, self.prefer)
           if p then
             local run = runs[p]
-            if not run then run = { p = p, a = tx, b = tx, want = {} }; runs[p] = run end
+            if not run then run = { p = p, ty = ty, a = tx, b = tx, want = {} }; runs[p] = run; order[#order + 1] = run end
             if tx < run.a then run.a = tx end
             if tx > run.b then run.b = tx end
             run.want[#run.want + 1] = tx
@@ -1056,20 +1068,23 @@ function V:paint(target, rects, first)
           end
         end
       end
-      for _, run in pairs(runs) do
-        local row = run.p:read_row(z, ty, run.a, run.b)
-        for _, tx in ipairs(run.want) do
-          local b = row[tx]
-          if b then jobs[#jobs + 1] = { b, tx * T - left, ty * T - top } end
-        end
-      end
+      for _, run in ipairs(order) do reads[#reads + 1] = run end
     end
   end
-  extend()
-  local i, started = 1, false
-  repeat
+  local ri, i, started = 1, 1, false
+  local function step(deadline)                    -- one row read, or one batch decoded and drawn; true at the end
+    if ri <= #reads then
+      local run = reads[ri]
+      ri = ri + 1
+      local row = run.p:read_row(z, run.ty, run.a, run.b)
+      for _, tx in ipairs(run.want) do
+        local b = row[tx]
+        if b then jobs[#jobs + 1] = { b, tx * T - left, run.ty * T - top } end
+      end
+      return false
+    end
     local batch = {}
-    while #batch < BATCH and i <= #jobs do
+    while #batch < BATCH and i <= #jobs and (#batch == 0 or ms() < deadline) do   -- a short batch when time is up
       local j = jobs[i]
       i = i + 1
       local okz, bmp = pcall(function() return ctx.zlib:decompress(j[1]) end)
@@ -1093,7 +1108,24 @@ function V:paint(target, rects, first)
     end)
     started = true
     for _, b in ipairs(batch) do pcall(function() b[1]:release() end) end   -- after the draw returned
-  until last
+    return last
+  end
+  local function run()
+    if self.gen ~= gen then return end            -- a newer paint, or the view was released
+    extend()
+    local t0 = ms()
+    repeat
+      if step(t0 + SLICE) then
+        self.busy = false
+        if done then done() end
+        if self.on_painted then self.on_painted() end
+        return
+      end
+    until ms() - t0 >= SLICE
+    local ok, t = pcall(function() return ctx:after(1, run) end)
+    if not ok or not t then return run() end       -- no timer: finish here
+  end
+  run()
 end
 
 -- how many visible tiles no pack has
@@ -1103,17 +1135,20 @@ function V:count_missing()
   local n = 0
   for ty = ty0, ty1 do
     for tx = tx0, tx1 do
-      if not choose.pick(self.packs, self.z, tx, ty) then n = n + 1 end
+      if not choose.pick(self.packs, self.z, tx, ty, self.prefer) then n = n + 1 end
     end
   end
   self.missing = n
   self.edge = n > 0
 end
 
+-- a whole new picture, made in the spare layer and shown when it is done (the old one meanwhile)
 function V:set(z, cx, cy)
   self.z, self.cx, self.cy = z, cx, cy
   local left, top = self:left(), self:top()
-  self:paint(self.layer, { { left, top, left + self.w - 1, top + self.h - 1 } }, function(g) g:clear(0) end)
+  local into = self.spare
+  self:paint(into, { { left, top, left + self.w - 1, top + self.h - 1 } }, function(g) g:clear(0) end,
+    function() self.layer, self.spare = into, self.layer end)
   self:count_missing()
 end
 
@@ -1121,16 +1156,16 @@ end
 function V:refresh() self:set(self.z, self.cx, self.cy) end
 
 function V:pan(dx, dy)
-  if math.abs(dx) >= self.w or math.abs(dy) >= self.h then return self:set(self.z, self.cx + dx, self.cy + dy) end
+  -- far, or the last picture is not finished (its layer is not whole): a new picture
+  if self.busy or math.abs(dx) >= self.w or math.abs(dy) >= self.h then return self:set(self.z, self.cx + dx, self.cy + dy) end
   self.cx, self.cy = self.cx + dx, self.cy + dy
   local left, top = self:left(), self:top()
   local r = {}
   local x1, y1 = left + self.w - 1, top + self.h - 1
   if dx > 0 then r[#r + 1] = { x1 - dx + 1, top, x1, y1 } elseif dx < 0 then r[#r + 1] = { left, top, left - dx - 1, y1 } end
   if dy > 0 then r[#r + 1] = { left, y1 - dy + 1, x1, y1 } elseif dy < 0 then r[#r + 1] = { left, top, x1, top - dy - 1 } end
-  local old = self.layer
-  self:paint(self.spare, r, function(g) g:clear(0); g:image(old, -dx, -dy) end)
-  self.layer, self.spare = self.spare, old
+  local old, into = self.layer, self.spare
+  self:paint(into, r, function(g) g:clear(0); g:image(old, -dx, -dy) end, function() self.layer, self.spare = into, old end)
   self:count_missing()
 end
 
@@ -1144,6 +1179,7 @@ end
 function V:draw(g, x, y) g:image(self.layer, x, y) end
 
 function V:release()
+  self.gen = (self.gen or 0) + 1                   -- a paint still going on stops
   pcall(function() self.layer:release() end)
   pcall(function() self.spare:release() end)
 end
@@ -1179,14 +1215,15 @@ local down = nil                -- where the finger went down
 local held = false              -- a long press answered on hold; its up is ignored
 local qr = nil
 local ERR = nil
-local settings = { orient = 'portrait', names = 'on' }
+local settings = { orient = 'portrait', names = 'on', top = '' }   -- top: the file of the pack tapped in Map packs
 local marker = nil              -- { lon7, lat7, pans }: a found place, until the map is moved twice
 local results, query, rpage = {}, '', 1
 local ROW_H = 64
 local overlay                   -- defined with the drawing (below)
 local route = nil               -- { name, points, len, thin = { [z] = points } }
 local list = nil                -- the list screen: { title, items = { {label, sub, fn, long} }, page, top = {..} }
-local VERSION = '1.1.2'
+local before_jump = nil         -- { z, cx, cy }: the view before the last jump; Back on the map goes there once
+local VERSION = '1.2.0'
 
 ------------------------------------------------------------------ helpers
 
@@ -1209,11 +1246,18 @@ local function load_settings()
   local t = kit.kv(kit.read('settings.txt'))
   if t.orient == 'landscape' then settings.orient = 'landscape' end
   if t.names == 'off' then settings.names = 'off' end
+  settings.top = t.top or ''
 end
-local function save_settings() kit.write('settings.txt', 'orient=' .. settings.orient .. '\nnames=' .. settings.names) end
+local function save_settings() kit.write('settings.txt', 'orient=' .. settings.orient .. '\nnames=' .. settings.names .. '\ntop=' .. settings.top) end
 
 local function save_view()
   if V then kit.write('view.txt', V.z .. ' ' .. V.cx .. ' ' .. V.cy) end
+end
+
+-- the pack tapped in Map packs: it draws first wherever it has tiles (two packs of one place)
+local function top_pack()
+  for _, p in ipairs(packs) do if p.name == settings.top then return p end end
+  return nil
 end
 
 local function update_limits()
@@ -1224,7 +1268,7 @@ end
 -- the pack under the centre of the screen
 local function centre_pack()
   if not V then return nil end
-  return choose.pick(packs, V.z, V.cx >> 8, V.cy >> 8)
+  return choose.pick(packs, V.z, V.cx >> 8, V.cy >> 8, V.prefer)
 end
 
 -- packnames.txt: file<TAB>name a line, the names given in Map packs (the card cannot rename a file,
@@ -1282,7 +1326,9 @@ local function make_view(z, cx, cy)
   if V then V:release() end
   V = view.new(ctx, W, map_h())
   V.packs = packs
+  V.prefer = top_pack()
   V.overlay = overlay
+  V.on_painted = function() kit.refresh() end   -- a picture finished from a timer
   V:set(z, cx, cy)
   update_limits()
 end
@@ -1397,6 +1443,11 @@ function overlay(g, left, top)
   g:rect(x - 3, y - 3, 7, 7)
 end
 
+-- every jump (search, bookmark, route, coordinates, a pack) keeps the view it left; a new jump
+-- replaces it, so Back on the map needs at most one extra press before it exits
+local function remember()
+  if V then before_jump = { V.z, V.cx, V.cy } end
+end
 local function after_pan()
   if marker then
     marker.pans = marker.pans + 1
@@ -1411,6 +1462,7 @@ local function jump(lon7, lat7, want, mark)
   marker = mark and { lon7 = lon7, lat7 = lat7, pans = 0, px = {} } or marker
   local x, y = geo.lonlat_px(z, lon7, lat7)
   screen = 'map'
+  remember()
   V:set(z, x, y)
   moved()
   return true
@@ -1539,7 +1591,7 @@ local function fit_route()
     local x1, y1 = geo.lonlat_px(z, e, s)
     if x1 - x0 <= V.w - 40 and y1 - y0 <= V.h - 40 then
       local cx, cy = geo.lonlat_px(z, mlon, mlat)
-      if choose.pick(packs, z, cx >> 8, cy >> 8) then screen = 'map'; V:set(z, cx, cy); moved(); return true end
+      if choose.pick(packs, z, cx >> 8, cy >> 8) then screen = 'map'; remember(); V:set(z, cx, cy); moved(); return true end
     end
   end
   screen = 'map'
@@ -1609,7 +1661,8 @@ local function pack_deleted(file)
     qr = okq and im or nil
     return
   end
-  if V then V.packs = packs; update_limits(); V:refresh() end
+  if settings.top == file then settings.top = ''; save_settings() end
+  if V then V.packs = packs; V.prefer = top_pack(); update_limits(); V:refresh() end
   open_packs()
 end
 
@@ -1650,10 +1703,16 @@ function open_packs()
   local items = {}
   for _, p in ipairs(packs) do
     items[#items + 1] = { p.title, 'z' .. p.zmin .. '-' .. p.zmax .. ', ' .. size_text(p.file_size) .. ', ' .. p.made,
-      function()                                   -- go to the pack
-        local z, x, y = first_view(p)
+      function()                                   -- this pack on top; go to it unless the map is in it now
+        settings.top = p.name
+        save_settings()
+        V.prefer = p
         screen = 'map'
-        V:set(z, x, y)
+        if p:has(V.z, V.cx >> 8, V.cy >> 8) then V:refresh()
+        else
+          remember()
+          V:set(first_view(p))
+        end
         moved()
       end,
       function() pack_menu(p.name, p.title, true) end }
@@ -2015,6 +2074,11 @@ function on_input(c, ev)
       if kit.modal() then
         if kit.modal().cancel then kit.modal().cancel() else kit.close() end
       elseif screen ~= 'map' and screen ~= 'start' then screen = 'map'
+      elseif screen == 'map' and before_jump and V then  -- once: the view before the last jump
+        local b = before_jump
+        before_jump = nil
+        V:set(b[1], b[2], b[3])
+        moved()
       else handled = false end
     elseif ev.type == 'key' and kit.key_accepted(ev) then
       key(ev.key)

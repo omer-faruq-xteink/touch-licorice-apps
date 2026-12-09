@@ -238,6 +238,40 @@ V.draw(V, L.globals().gg, 0, 34)
 L.execute('in_draw = false')
 check(int(L.globals().images_alive) == 0, 'drawing the view decodes nothing')
 
+# the user, on the device (26120701): the reader sleeps ~1 s after a touch even inside a callback;
+# a picture that takes longer is made in slices of at most 300 ms, the rest from timers
+L.execute('''timers = {}
+slow_decode = ctx.image.decode
+ctx.image.decode = function(self, b) fake_ms = fake_ms + 100; return slow_decode(self, b) end
+painted = 0''')
+V.on_painted = L.eval('function() painted = painted + 1 end')
+L.execute('decodes = 0')
+shown = V.layer
+V.set(V, 16, cx + 512, cy)
+n1 = int(L.globals().decodes)
+check(0 < n1 <= 4 and len(L.globals().timers) == 1 and V.busy is True and L.eval('rawequal')(V.layer, shown),
+      f'a slow picture: the first slice stops at 300 ms, a timer goes on, the old picture stays ({n1} decodes)')
+check(int(V.z) == 16 and int(V.cx) == cx + 512, 'the view has its new place at once')
+slices = 0
+while len(L.globals().timers) and slices < 20:
+    L.execute('local t = timers; timers = {}; for _, f in ipairs(t) do f() end')
+    slices += 1
+check(V.busy is False and not L.eval('rawequal')(V.layer, shown) and int(L.globals().painted) == 1 and int(L.globals().images_alive) == 0,
+      f'the timers finish it, swap it in and ask for a frame ({slices} more slices, {L.globals().decodes} decodes)')
+L.execute('decodes = 0; timers = {}')
+V.set(V, 16, cx, cy)
+stale = L.globals().timers[1]
+V.pan(V, 64, 0)
+check(V.busy is True and int(V.cx) == cx + 64, 'a pan while the picture is unfinished starts a whole new one')
+L.execute('decodes = 0')
+stale()
+check(int(L.globals().decodes) == 0, 'the older picture stops at its next slice')
+while len(L.globals().timers):
+    L.execute('local t = timers; timers = {}; for _, f in ipairs(t) do f() end')
+check(V.busy is False and int(L.globals().images_alive) == 0, 'the new one finishes')
+L.execute('ctx.image.decode = slow_decode; timers = {}')
+V.on_painted = None
+
 
 
 # ------------------------------------------------------------------ Task 9: the map screen
@@ -382,7 +416,34 @@ L.eval('ev_drag')(300, 400, 260, 400)
 check(g.api.state().marker is not None, 'the marker stays after one pan')
 L.eval('ev_drag')(300, 400, 260, 400)
 check(g.api.state().marker is None, 'and goes after the second')
-L.eval('ev_key')('back')
+# Back after a jump: once to the view before it (even after pans), then to the host
+st = seed_view(16, (2 * X15 + 5) * 256, (2 * Y15 + 3) * 256)
+before = (int(st.z), int(st.cx), int(st.cy))
+g.tap_label('Search')
+L.globals().inputs[len(L.globals().inputs)](L.globals().ctx, 'fener')
+g.tap_label('Fenerbahçe Parkı'.encode('utf-8').decode('latin-1'))
+L.eval('ev_drag')(300, 400, 260, 400)
+r = L.eval('ev_key')('back')
+st = g.api.state()
+check(r is True and (int(st.z), int(st.cx), int(st.cy)) == before and st.screen == 'map',
+      f'Back after a jump returns to the view before it ({before} -> {(st.z, st.cx, st.cy)})')
+check(str(L.globals().store['view.txt']) == f'{before[0]} {before[1]} {before[2]}', 'and that view is saved')
+r = L.eval('ev_key')('back')
+check(r is False, 'the second Back leaves it to the host (exit)')
+# a second jump replaces the saved view: one Back, then exit
+g.tap_label('Search')
+L.globals().inputs[len(L.globals().inputs)](L.globals().ctx, 'fener')
+g.tap_label('Fenerbahçe Parkı'.encode('utf-8').decode('latin-1'))
+mid = g.api.state(); mid = (int(mid.z), int(mid.cx), int(mid.cy))
+g.tap_label('Search')
+L.globals().inputs[len(L.globals().inputs)](L.globals().ctx, 'fener')
+g.tap_label('Fenerbahçe Parkı'.encode('utf-8').decode('latin-1'))
+r1 = L.eval('ev_key')('back'); st = g.api.state()
+r2 = L.eval('ev_key')('back')
+check(r1 is True and (int(st.z), int(st.cx), int(st.cy)) == mid and r2 is False, 'two jumps: one Back to the last view before a jump, then exit')
+# no jump since the app opened: Back exits at once
+st = seed_view(16, (2 * X15 + 5) * 256, (2 * Y15 + 3) * 256)
+check(L.eval('ev_key')('back') is False, 'no jump: Back leaves it to the host')
 
 # ------------------------------------------------------------------ Task 11: the menu
 gpx = g.api.gpx
@@ -529,6 +590,24 @@ g.tap_label('Menu'); g.tap_label('Map packs')
 g.tap_label('Overview')
 st = g.api.state()
 check(st.screen == 'map' and 8 <= int(st.z) <= 13 and 'Overview' in g.texts(), f'a tap on a pack goes to it: z{st.z}, {g.texts()[:3]}')
+
+# the user, on the device: two packs of the same place; the one tapped in Map packs draws there
+pk = choose.pick(packs, 16, 2 * X15 + 3, 2 * Y15 + 2, packs[1])
+check(pk is not None and str(pk.meta.name) == 'City', 'pick: a preferred pack wins where it has the tile')
+check(str(choose.pick(packs, 13, ox, Y15 >> 2, packs[1]).meta.name) == 'Overview', 'pick: where it has none, the usual pack')
+in_inner = ((2 * X15 + 3) * 256 + 128, (2 * Y15 + 2) * 256 + 128)
+st = seed_view(16, *in_inner)
+check('Inner' in g.texts(), 'inside the inner area the smaller pack draws at first')
+g.tap_label('Menu'); g.tap_label('Map packs'); g.tap_label('City')
+st = g.api.state()
+check(st.screen == 'map' and 'City' in g.texts() and 'Inner' not in g.texts() and (int(st.z), int(st.cx), int(st.cy)) == (16, *in_inner),
+      f'tapping the other pack of this place draws it here, the view stays: {g.texts()[:3]}')
+check(L.eval('ev_key')('back') is False, 'staying is not a jump: Back exits')
+g.restart()
+check('City' in g.texts(), 'the choice is kept after a restart')
+g.tap_label('Menu'); g.tap_label('Map packs'); g.tap_label('Inner')
+check('Inner' in g.texts() and (int(g.api.state().cx), int(g.api.state().cy)) == in_inner, 'and tapping the first one switches back')
+
 
 # the user, on the device: opening a route goes to it (no separate Fit needed)
 st = seed_view(8, ((X15 >> 7) * 256) + 128, ((Y15 >> 7) * 256) + 128)     # far out, at z8
