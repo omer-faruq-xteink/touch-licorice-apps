@@ -1,16 +1,17 @@
 # v0.33.0
 
-Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120902**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map **26111201** (API 2.26). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
+Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120902**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map and Contacts **26111201** (API 2.26). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
 
 ## Changed
 
-Nothing yet.
+- **New: Contacts, an offline address book with QR codes.** Import a .vcf or .csv file copied to `AppFiles/contacts/` (an export from your phone, Google Contacts or Outlook). A vCard shows how many contacts it has and which are already here; a CSV opens a check page first: each column with the value of a row and where it goes, guessed from the names row and changed with a tap, row by row, with the encoding (UTF-8, UTF-16, Western, Turkish) and the names row as switches. Search by name, company or number; edit, change a field's kind, add and delete (also with a long press in the list); Export all to a .vcf. A contact's page shows its QR code: a phone camera offers to add the contact. **Sleep screen** on a contact's page makes it the reader's sleep screen: a business card with the name, a large QR code, the job, phone and email.
 
 ## Files
 
 | file | content |
 |---|---|
-| all packages | unchanged since v0.32.0 |
+| `contacts.xtapp` | Contacts 1.0.0 (new) |
+| all other packages | unchanged since v0.32.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
 

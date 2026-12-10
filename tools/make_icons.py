@@ -868,6 +868,19 @@ def offlinemap(p):
     p.poly([(62, 34), (82, 34), (72, 54)])
 
 
+def contacts(p):
+    # a contact card: a person on the left, the QR code that hands it to a phone on the right
+    p.rect((8, 16, 88, 80), w=4, r=8)
+    p.ellipse((19, 27, 39, 47), fill=True)
+    p.poly([(14, 72), (15, 60), (22, 52), (36, 52), (43, 60), (44, 72)])
+    m, x0, y0 = 4, 52, 28
+    q = ['1110101', '1010011', '1110110', '0001010', '1101011', '0110110', '1011101']
+    for i, row in enumerate(q):
+        for j, c in enumerate(row):
+            if c == '1':
+                p.rect((x0 + j * m, y0 + i * m, x0 + j * m + m - 1, y0 + i * m + m - 1), fill=True)
+
+
 def hlreview(p):
     # a quotation mark over lines of a passage, and a circling arrow: it comes back
     for x in (14, 36):                            # an opening quote: two dots with tails up
@@ -904,7 +917,7 @@ ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': 
          'wordclock': wordclock, 'skytonight': skytonight, 'gamebook': gamebook,
          'tsumego': tsumego, 'textadv': textadv, 'wordhive': wordhive,
          'cryptogram': cryptogram, 'tarot': tarot, 'wordladder': wordladder,
-         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat, 'inkhome': inkhome}
+         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat, 'inkhome': inkhome, 'contacts': contacts}
 
 if __name__ == '__main__':
     for app in sys.argv[1:] or ICONS:

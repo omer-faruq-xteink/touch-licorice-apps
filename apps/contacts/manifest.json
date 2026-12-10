@@ -1,0 +1,17 @@
+{
+  "app_id": "contacts",
+  "display_name": "Contacts",
+  "version": "1.0.0",
+  "author": "omer-faruq",
+  "description": "An offline address book: import .vcf and .csv files (a CSV is checked column by column first), search, edit, and show a contact as a QR code a phone camera adds in one tap; a contact can be the sleep screen, as a business card.",
+  "entry": "index.lua",
+  "api": "2.26",
+  "requires": [
+    "pointer"
+  ],
+  "lockscreen": {
+    "enabled": true,
+    "entry": "lockscreen.lua",
+    "interval_sec": 3600
+  }
+}

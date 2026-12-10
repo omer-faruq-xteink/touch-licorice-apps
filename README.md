@@ -82,6 +82,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Reading Home** | a home screen about reading: the book you are reading with its time left, today's and this year's reading against your goals, a week chart that opens reading stats, recent books, a highlight of the day, pinned apps (API 2.34) |
 | **AI Chat** | chat with an AI using your own key (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama), straight to the service; saved chats, and Ask AI on a word or passage in the reader (API 2.39) |
 | **Notebook** | plain text notes written in blocks (Enter makes a new line; a long text goes on into the next block by itself), folders, tags, sorting and a search through all notes; kept as .txt files you can also edit on a computer |
+| **Contacts** | an offline address book: import .vcf and .csv files (a CSV is checked column by column first), search, edit and delete; a contact's QR code adds it to a phone in one tap; a contact can be the sleep screen, as a business card |
 | **Weather** | the forecast from Open-Meteo: now, the next hours and four days; can be the lock screen, which keeps itself up to date; needs firmware with API 2.26 |
 | **Calendar** | your Google (or any iCal) calendars in Day, Week, Month and Agenda views, and My calendar for events added on the reader (an .ics file); can be the lock screen, which syncs itself; needs firmware with API 2.26 |
 | **TBR Planner** | plan your to-be-read books: wishlist, dates, a month calendar, progress from the reader; can be the lock screen |
@@ -491,6 +492,17 @@ makes a new line, Save and Cancel sit above it, and a long text goes on into a n
 date; Search looks through every note and shows the line it found. Each note is a `.txt` file in
 `AppFiles/notebook/`, readable and writable on a computer. [More](apps/notebook/README.md)
 
+### Contacts
+
+An address book without a connection. Copy a `.vcf` (vCard) or `.csv` file to `AppFiles/contacts/`
+by USB, an export from your phone, Google Contacts or Outlook, and import it: a vCard shows how many
+contacts it has and which are already here; a CSV opens a check page with each column, the value of
+a row and where it goes (guessed from the header: Name, Mobile, E-mail, Şirket ...), which you
+change with a tap, row by row, with the text encoding (UTF-8, Western, Turkish) and the names row
+as switches. Search by name, company or number, edit and delete (also with a long press on a row),
+and Export all to a `.vcf`. A contact's page shows its QR code: a phone camera offers to add the
+contact, and any contact can be the sleep screen: a business card with its QR code. [More](apps/contacts/README.md)
+
 ### Web Browser
 
 A text web browser. Search with the engine you choose in Settings, each with its own key and
@@ -778,6 +790,7 @@ python -I apps/tasks/test_remote.py
 python -I apps/calendar/test_calendar.py
 python -I apps/tbr/test_tbr.py
 python -I apps/notebook/test_notebook.py
+python -I apps/contacts/test_contacts.py
 python -I apps/aichat/test_aichat.py
 python -I apps/inkhome/test_inkhome.py
 python -I apps/bookworm/test_bookworm.py
