@@ -57,4 +57,6 @@ Contacts are kept in the app's own files (deleted with the app); Export all keep
 - Up to 5000 CSV rows are read at a time.
 - API 2.26 (QR codes from 2.1, the app folder from 2.9, dark mode from 2.12).
 
+Thanks to [@Dtrieb](https://github.com/Dtrieb) for the idea.
+
 Test: `python -I apps/contacts/test_contacts.py`

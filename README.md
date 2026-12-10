@@ -501,7 +501,7 @@ a row and where it goes (guessed from the header: Name, Mobile, E-mail, Şirket 
 change with a tap, row by row, with the text encoding (UTF-8, Western, Turkish) and the names row
 as switches. Search by name, company or number, edit and delete (also with a long press on a row),
 and Export all to a `.vcf`. A contact's page shows its QR code: a phone camera offers to add the
-contact, and any contact can be the sleep screen: a business card with its QR code. [More](apps/contacts/README.md)
+contact, and any contact can be the sleep screen: a business card with its QR code. Idea by [@Dtrieb](https://github.com/Dtrieb). [More](apps/contacts/README.md)
 
 ### Web Browser
 

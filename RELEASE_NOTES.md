@@ -6,6 +6,10 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 - **New: Contacts, an offline address book with QR codes.** Import a .vcf or .csv file copied to `AppFiles/contacts/` (an export from your phone, Google Contacts or Outlook). A vCard shows how many contacts it has and which are already here; a CSV opens a check page first: each column with the value of a row and where it goes, guessed from the names row and changed with a tap, row by row, with the encoding (UTF-8, UTF-16, Western, Turkish) and the names row as switches. Search by name, company or number; edit, change a field's kind, add and delete (also with a long press in the list); Export all to a .vcf. A contact's page shows its QR code: a phone camera offers to add the contact. **Sleep screen** on a contact's page makes it the reader's sleep screen: a business card with the name, a large QR code, the job, phone and email.
 
+## Thanks
+
+Idea for Contacts by [@Dtrieb](https://github.com/Dtrieb).
+
 ## Files
 
 | file | content |
