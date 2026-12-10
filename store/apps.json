@@ -99,6 +99,15 @@
     "live_version": "1.0.1",
     "submitted": "2026-11-15"
   },
+  "contacts": {
+    "name": "Contacts",
+    "app_id": "u-471b60a5",
+    "listing_id": "u_1dcf5bd2c0c445d4afe509000dd2efcc",
+    "project_id": "1522ee15-1461-4730-bdfc-b9e8843b9d24",
+    "release_version": "1.0.0",
+    "status": "in review",
+    "submitted": "2026-12-10"
+  },
   "cryptogram": {
     "name": "Cryptogram",
     "app_id": "cryptogram",
