@@ -70,15 +70,12 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `nonogram` | Nonograms | `nonogram` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `9bf0893d-da29-41a1-9fb2-9c9be3fdd561` |
 | `notebook` | Notebook | `notebook` | 1.1.0 | published | 1.1.0 | 2026-12-07 | `bfdb56a1-5848-4583-8085-63262ad00636` |
 | `notes` | Notes | `notes` | 1.1.2 | published | 1.1.2 | 2026-11-15 | `10ee478f-e339-4bc9-a0d1-370a22228ec1` |
-| `offlinemap` | Offline Map | `offlinemap` | 1.1.2 | published | 1.1.2 | 2026-11-30 | `7f57203c-f82e-4665-88e8-549f97c8cca2` |
 | `pegsolitaire` | Peg Solitaire | `pegsolitaire` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `6870b261-a98d-4f66-af51-be27150a7c30` |
 | `pianofollow` | Piano Follow | `pianofollow` | 1.0.0 | published | 1.0.0 | 2026-11-12 | `c4df4a87-1974-41e8-a519-54004eba26a0` |
 | `portwren` | Port Wren | `portwren` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `b4065093-1a41-46a9-a686-083806b27f9c` |
 | `queens` | Queens | `queens` | 1.0.0 | published | 1.0.0 | 2026-11-03 | `bf6810f5-1e65-4774-8cf2-4428f90b18d5` |
-| `inkhome` | Reading Home | `inkhome` | 1.0.0 | published | 1.0.0 | 2026-12-08 | `3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3` |
 | `readwise` | Readwise | `readwise` | 1.7.0 | published | 1.7.0 | 2026-12-06 | `9f9f4778-901e-4a18-b863-033d9384a44c` |
 | `riverstead` | Riverstead | `riverstead` | 1.0.0 | published | 1.0.0 | 2026-11-14 | `298e583e-2292-44f7-837f-dc4a34d6440f` |
-| `rss` | RSS | `rss` | 1.9.0 | published | 1.9.0 | 2026-12-06 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
 | `slidepuzzle` | Slide Puzzle | `slidepuzzle` | 1.3.2 | published | 1.3.2 | 2026-11-15 | `115c852b-a613-4070-adab-d4ec60954c63` |
 | `sokoban` | Sokoban | `sokoban` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `be00b928-97d8-49c6-b97c-7852606ef8d8` |
 | `sudoku` | Sudoku | `sudoku` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `9fdc3d51-738a-4331-a16f-e6509c7d2aeb` |
@@ -90,11 +87,14 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `timekeeper` | Timekeeper | `timekeeper` | 1.0.1 | published | 1.0.1 | 2026-11-10 | `d80faaff-07e6-4c30-8d38-a15a1ee79e64` |
 | `wallabag` | wallabag | `wallabag` | 1.8.0 | published | 1.8.0 | 2026-12-06 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
 | `weather` | Weather | `weather` | 1.1.1 | published | 1.1.1 | 2026-11-14 | `7d246638-873f-49ee-918b-80b6151ef871` |
-| `web` | Web Browser | `web` | 1.1.0 | published | 1.1.0 | 2026-12-06 | `f5c8a90e-b066-4dc1-8bea-2865a2807bf5` |
 | `wikipedia` | Wikipedia | `wikipedia` | 1.2.0 | published | 1.2.0 | 2026-12-06 | `a7bacca0-d2fc-437d-a9f9-fae6d2b6efe6` |
 | `wordclock` | Word Clock | `wordclock` | 1.0.0 | published | 1.0.0 | 2026-11-15 | `cbe64711-6b8e-455e-8394-4a12e4435fbe` |
 | `wordhive` | Word Hive | `wordhive` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `7e35f8f2-a168-4c3c-b22a-492b83ef84ac` |
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
 | `xkcd` | xkcd | `xkcd` | 1.2.1 | published | 1.2.1 | 2026-12-07 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
+| `offlinemap` | Offline Map | `offlinemap` | 1.2.0 | in review | 1.1.2 | 2026-12-10 | `7f57203c-f82e-4665-88e8-549f97c8cca2` |
+| `inkhome` | Reading Home | `inkhome` | 1.1.0 | in review | 1.0.0 | 2026-12-10 | `3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3` |
+| `rss` | RSS | `rss` | 1.10.0 | in review | 1.9.0 | 2026-12-10 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
+| `web` | Web Browser | `web` | 1.2.0 | in review | 1.1.0 | 2026-12-10 | `f5c8a90e-b066-4dc1-8bea-2865a2807bf5` |
 
-61 published, 0 in review or draft, 61 in all.
+57 published, 4 in review or draft, 61 in all.

@@ -204,10 +204,10 @@
     "app_id": "inkhome",
     "listing_id": "u_56f8a9cbd3474e03a26568413670019f",
     "project_id": "3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3",
-    "release_version": "1.0.0",
-    "status": "published",
+    "release_version": "1.1.0",
+    "status": "in review",
     "live_version": "1.0.0",
-    "submitted": "2026-12-08"
+    "submitted": "2026-12-10"
   },
   "instapaper": {
     "name": "Instapaper",
@@ -344,10 +344,10 @@
     "app_id": "offlinemap",
     "listing_id": "u_bd72b15b5cfc4dfaa808ab9e6958fb25",
     "project_id": "7f57203c-f82e-4665-88e8-549f97c8cca2",
-    "release_version": "1.1.2",
-    "status": "published",
+    "release_version": "1.2.0",
+    "status": "in review",
     "live_version": "1.1.2",
-    "submitted": "2026-11-30"
+    "submitted": "2026-12-10"
   },
   "pegsolitaire": {
     "name": "Peg Solitaire",
@@ -414,10 +414,10 @@
     "app_id": "rss",
     "listing_id": "u_ab793ec31bec4a66affe7ec5ba71e9aa",
     "project_id": "89ca4ab2-9fb9-4017-8d88-31973aa0cc7d",
-    "release_version": "1.9.0",
-    "status": "published",
+    "release_version": "1.10.0",
+    "status": "in review",
     "live_version": "1.9.0",
-    "submitted": "2026-12-06"
+    "submitted": "2026-12-10"
   },
   "skytonight": {
     "name": "Ink Sky",
@@ -554,10 +554,10 @@
     "app_id": "web",
     "listing_id": "u_2c8d61215c264345a063a5f4c92232ef",
     "project_id": "f5c8a90e-b066-4dc1-8bea-2865a2807bf5",
-    "release_version": "1.1.0",
-    "status": "published",
+    "release_version": "1.2.0",
+    "status": "in review",
     "live_version": "1.1.0",
-    "submitted": "2026-12-06"
+    "submitted": "2026-12-10"
   },
   "wikipedia": {
     "name": "Wikipedia",
