@@ -149,23 +149,31 @@
   const matches = (a, words) => inCat(a) && (!device || (a.devices || []).includes(device)) &&
     words.every((w) => (a.name + ' ' + a.summary + ' ' + (catName[a.category] || '') + ' ' + (a.owner || '')).toLowerCase().includes(w));
 
+  // every visit shows each category in a new order, ours and community apps mixed; New and Updated
+  // apps stay first (sort is stable). The order is drawn once, so searching and filtering keep it.
+  const mixed = [...catalog.apps, ...community];
+  for (let i = mixed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  }
+  mixed.sort((a, b) => !!b.badge - !!a.badge);
+  const anyTile = (a) => a.community ? ctile(a) : tile(a);
+
   function render() {
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = catalog.apps.filter((a) => matches(a, words));
-    const others = community.filter((a) => matches(a, words));
+    const shown = mixed.filter((a) => matches(a, words));
     list.innerHTML = catalog.categories.map((c) => {
-      const l = shown.filter((a) => a.category === c.id), o = others.filter((a) => a.category === c.id);
-      const n = l.length + o.length;
-      return n ? `<div class="section-head"><h2>${esc(c.name)}</h2><span>${n} ${n === 1 ? 'app' : 'apps'}</span></div>` +
-        `<div class="tiles">${l.map(tile).join('')}${o.map(ctile).join('')}</div>` : '';
+      const l = shown.filter((a) => a.category === c.id);
+      return l.length ? `<div class="section-head"><h2>${esc(c.name)}</h2><span>${l.length} ${l.length === 1 ? 'app' : 'apps'}</span></div>` +
+        `<div class="tiles">${l.map(anyTile).join('')}</div>` : '';
     }).join('') + (() => {
       // a community app with no category, or one the site does not have: in a section of its own at the end
       const known = new Set(catalog.categories.map((c) => c.id));
-      const rest = others.filter((a) => !known.has(a.category));
+      const rest = shown.filter((a) => a.community && !known.has(a.category));
       return rest.length ? `<div class="section-head"><h2>Community apps</h2><span>${rest.length} ${rest.length === 1 ? 'app' : 'apps'}</span></div>` +
         `<div class="tiles">${rest.map(ctile).join('')}</div>` : '';
     })();
-    document.getElementById('empty').hidden = shown.length + others.length > 0;
+    document.getElementById('empty').hidden = shown.length > 0;
     pills.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cat === cat)));
     devs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dev === device)));
     reader.changed();          // the new tiles' copy buttons and status lines
