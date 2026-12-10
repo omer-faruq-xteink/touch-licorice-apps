@@ -544,15 +544,16 @@ mine = [d.y for d in dr if 'If found' in str(d.s) or 'Thank you' in str(d.s)]
 rest = [d.y for d in dr if not any(k in str(d.s) for k in ('Sunday', 'If found', 'Thank you'))]
 check(mine and min(mine) > 680, f'full: your text at the bottom as before ({mine})')
 check(rest and min(rest) >= 360 and max(rest) < min(mine), f'full: the info card low, above your text, the cover left free ({min(rest) if rest else None})')
-# the firmware draws the first session after reading in black and white (26120701): a timer session
-# 30 s later draws it in gray, and puts the hour back
+# 26120701 drew the first session after reading in black and white and 1.1.0 asked for a redraw in
+# 30 s; the next firmware draws it in gray (user, 2026-12-10): no early redraw, only the hour put back
+# where an earlier build left 30 s
 L.execute("ctx.screen = ctx.screen or {}; saved_gray = ctx.screen.gray_still; ctx.screen.gray_still = 4")
 L.execute("intervals = {}; ctx.lock = { reason = 'first', elapsed_sec = 0, interval_sec = 3600, set_interval = function(self, s) intervals[#intervals + 1] = s end }")
 full_lock()
-check(list(L.globals().intervals.values()) == [30], f"full, first session: a redraw in 30 s ({list(L.globals().intervals.values())})")
+check(list(L.globals().intervals.values()) == [], f"full, first session: no early redraw ({list(L.globals().intervals.values())})")
 L.execute("intervals = {}; ctx.lock.reason = 'timer'; ctx.lock.interval_sec = 30")
 full_lock()
-check(list(L.globals().intervals.values()) == [3600], f"full, the timer session: back to once an hour ({list(L.globals().intervals.values())})")
+check(list(L.globals().intervals.values()) == [3600], f"full, a session with 30 s left by an earlier build: back to once an hour ({list(L.globals().intervals.values())})")
 L.execute("intervals = {}; ctx.lock.interval_sec = 3600")
 full_lock()
 check(list(L.globals().intervals.values()) == [], 'full, an hourly session: the interval left alone')

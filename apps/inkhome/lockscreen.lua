@@ -315,13 +315,11 @@ function on_load(c)
       snap.cover = try(function() return ctx.reader:cover(id, { source = 'epub', max_w = 1200, max_h = H, gray = gray }) end)
                    or try(function() return ctx.reader:cover(id) end)
       snap.full = snap.cover ~= nil
-      -- 26120701 draws the first session after reading in black and white even with a gray image
-      -- (a timer session's gray frame works; seen on the reader 2026-12-08): wake again at the next
-      -- half minute for a gray one, then hourly again
+      -- an earlier build asked for a redraw in 30 s (26120701 drew the first session in black and
+      -- white; the next firmware draws it in gray): where that is still set, once an hour again
       local lk = ctx.lock
-      if snap.full and gray and lk and lk.set_interval then
-        if lk.reason == 'first' then pcall(function() lk:set_interval(30) end)
-        elseif (tonumber(lk.interval_sec) or 3600) < 3600 then pcall(function() lk:set_interval(3600) end) end
+      if lk and lk.set_interval and (tonumber(lk.interval_sec) or 3600) < 3600 then
+        pcall(function() lk:set_interval(3600) end)
       end
     elseif snap.book and show.cover ~= 'off' then snap.cover = try(function() return ctx.reader:cover(snap.book.id) end) end
     if show.apps then
