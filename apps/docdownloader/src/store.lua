@@ -18,6 +18,18 @@ local function pointer(ctx, key)
 end
 
 local function slot_name(key, slot) return 'list-' .. key .. '-' .. slot .. '.txt' end
+-- the folder index of a slot: "folder\tfiles\toffset\tlength\text:n,ext:n\n" per folder, so a folder view
+-- reads only its own part of the list and its counts per type come without reading files at all
+local function dirs_name(key, slot) return 'dirs-' .. key .. '-' .. slot .. '.txt' end
+
+-- the current folder index's name, or nil (a list made before the index existed)
+function S.dirs_file(ctx, key)
+  local slot = pointer(ctx, key)
+  if not slot then return nil end
+  local n = dirs_name(key, slot)
+  if ctx.files:exists(n) then return n end
+  return nil
+end
 
 -- the current list file's name, or nil when the link was never listed
 function S.file(ctx, key)
@@ -35,7 +47,23 @@ function S.begin(ctx, key)
   local cur = pointer(ctx, key)
   local slot = cur == 'a' and 'b' or 'a'
   ctx.files:remove(slot_name(key, slot))
-  open[key] = { slot = slot, buf = {}, size = 0, n = 0 }
+  ctx.files:remove(dirs_name(key, slot))
+  open[key] = { slot = slot, buf = {}, size = 0, n = 0, off = 0, dirs = {}, cur = nil }
+end
+
+local function close_dir(o)
+  if o.cur then
+    o.cur.len = o.off - o.cur.off
+    o.dirs[#o.dirs + 1] = o.cur
+    o.cur = nil
+  end
+end
+
+-- the listing moves to folder `path` ("/" for the link itself, "/A/B" below): its files follow
+function S.dir(ctx, key, path)
+  local o = open[key]
+  close_dir(o)
+  o.cur = { path = path, off = o.off, n = 0, ext = {} }
 end
 
 local function flush(ctx, key, o)
@@ -51,6 +79,11 @@ function S.add(ctx, key, path, size, id)
   local name = path:match('([^/]*)$') or path
   if name:sub(1, 1) == '!' then name = name:sub(2) end
   local line = path .. '\t' .. tostring(math.tointeger(size) or 0) .. '\t' .. (id or '') .. '\t' .. fold.fold(name) .. '\n'
+  if not o.cur then o.cur = { path = '/', off = o.off, n = 0, ext = {} } end
+  o.cur.n = o.cur.n + 1
+  local e = (name:match('%.([^./]+)$') or ''):lower()
+  o.cur.ext[e] = (o.cur.ext[e] or 0) + 1
+  o.off = o.off + #line
   o.buf[#o.buf + 1] = line
   o.size = o.size + #line
   o.n = o.n + 1
@@ -64,6 +97,28 @@ function S.commit(ctx, key)
   local ok, err = flush(ctx, key, o)
   if not ok then S.abort(ctx, key); return nil, err end
   if o.n == 0 then ctx.files:write(slot_name(key, o.slot), '') end
+  close_dir(o)
+  local parts, size = {}, 0
+  local first = true
+  local function out(t)
+    local okw, e
+    if first then okw, e = ctx.files:write(dirs_name(key, o.slot), t); first = false
+    else okw, e = ctx.files:append(dirs_name(key, o.slot), t) end
+    return okw, e
+  end
+  for _, d in ipairs(o.dirs) do
+    local ex = {}
+    for k, v in pairs(d.ext) do ex[#ex + 1] = k .. ':' .. v end
+    local line = d.path .. '\t' .. d.n .. '\t' .. d.off .. '\t' .. d.len .. '\t' .. table.concat(ex, ',') .. '\n'
+    parts[#parts + 1] = line
+    size = size + #line
+    if size >= FLUSH then
+      ok, err = out(table.concat(parts)); parts, size = {}, 0
+      if not ok then S.abort(ctx, key); return nil, err end
+    end
+  end
+  ok, err = out(table.concat(parts))
+  if not ok then S.abort(ctx, key); return nil, err end
   ok, err = ctx.files:write('list-' .. key .. '.txt', o.slot .. ' ' .. o.n .. '\n')
   open[key] = nil
   if not ok then return nil, err end
@@ -72,7 +127,7 @@ end
 
 function S.abort(ctx, key)
   local o = open[key]
-  if o then ctx.files:remove(slot_name(key, o.slot)) end
+  if o then ctx.files:remove(slot_name(key, o.slot)); ctx.files:remove(dirs_name(key, o.slot)) end
   open[key] = nil
 end
 
@@ -82,6 +137,8 @@ function S.remove(ctx, key)
   ctx.files:remove('list-' .. key .. '.txt')
   ctx.files:remove(slot_name(key, 'a'))
   ctx.files:remove(slot_name(key, 'b'))
+  ctx.files:remove(dirs_name(key, 'a'))
+  ctx.files:remove(dirs_name(key, 'b'))
   local all = ctx.files:list() or {}
   local pre = 'cov-' .. key .. '-'
   for _, f in ipairs(all) do

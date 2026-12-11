@@ -280,7 +280,7 @@ function C.page(ctx, link, key, item, service)
   if service == 'gdrive' then
     if not (item.id and gdrive.has_thumb(item.name or item.path)) then return end
     return fetch_image(ctx, my, gdrive.thumb_url(item.id, 600), function(data)
-      if data and my == gen then
+      if data and my == gen and page then
         make_room()
         page.img = ctx.image and ctx.image:decode(data, LARGE) or nil
       end
@@ -296,7 +296,7 @@ function C.page(ctx, link, key, item, service)
           -- an old address: ask the API for a fresh one
           return ask(ctx, my, link, item.path, 'L', function(u) with(u, true) end)
         end
-        if data and my == gen then
+        if data and my == gen and page then
           make_room()
           local img, err = nil, 'no ctx.image'
           if ctx.image then img, err = ctx.image:decode(data, LARGE) end
@@ -312,7 +312,10 @@ function C.page(ctx, link, key, item, service)
   else ask(ctx, my, link, item.path, 'L', function(u) with(u, true) end) end
 end
 
+-- leaving a file's page: its request is stopped and an answer still on its way is dropped
 function C.page_done()
+  gen = gen + 1
+  if net_job then net_job:cancel(); net_job = nil end
   if page and page.img then page.img:release() end
   page = nil
 end

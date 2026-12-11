@@ -60,15 +60,18 @@ fs['links.txt'] = ('yandex = Course notes | ' + YLINK + '\n'
 S = L.eval('__TEST.mods.store')
 key = S.key(YLINK)
 S.begin(ctx, key)
+S.dir(ctx, key, '/')
+S.add(ctx, key, '/Reading list.txt', 4200)
+S.dir(ctx, key, '/Classics')     # the folder index: each folder's files follow its entry
 books = ['Alice in Wonderland - Lewis Carroll.epub', 'Frankenstein - Mary Shelley.epub',
          'The Adventures of Sherlock Holmes - Arthur Conan Doyle.epub', 'Pride and Prejudice - Jane Austen.epub',
          'Moby Dick - Herman Melville.epub', 'Dracula - Bram Stoker.epub']
 for i, n in enumerate(books):
     S.add(ctx, key, '/Classics/' + n, 180000 + i * 97000)
 for i in range(1, 13):
+    S.dir(ctx, key, f'/Week {i:02d}')
     S.add(ctx, key, f'/Week {i:02d}/Lecture notes week {i:02d}.pdf', 420000 + i * 1000)
     S.add(ctx, key, f'/Week {i:02d}/Exercises week {i:02d}.pdf', 120000 + i * 1000)
-S.add(ctx, key, '/Reading list.txt', 4200)
 S.commit(ctx, key)
 # the covers of the Classics folder are already on the card
 for i, n in enumerate(books[:4], 1):

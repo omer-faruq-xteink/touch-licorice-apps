@@ -223,6 +223,9 @@ local store = require('store')
 local B = {}
 
 local CHUNK = 65536
+local SORT_MAX = 300      -- folders with at most this many files are sorted by name; bigger ones keep
+                          -- the server's order (sorting thousands of names is too slow on the reader)
+B.stats = { parsed = 0 }  -- lines parsed into rows (tests check that views stay lazy)
 
 -- calls fn(path, size, id, key) for every line of the key's list ("path\tsize\tid\tkey"; lists made
 -- before keys existed have "path\tsize"); stops early when fn returns true
@@ -269,7 +272,7 @@ end
 -- the folder `dir` ("/" = the link itself): { dirs = { {name, path, count} }, files = { {name, path, size} } };
 -- `types` (a set of lower-case extensions, or nil for all) keeps only those files, and folders
 -- count only those
-function B.folder(ctx, key, dir, types)
+local function slow_folder(ctx, key, dir, types)
   local prefix = dir == '/' and '/' or dir .. '/'
   local dirs, seen, files = {}, {}, {}
   each(ctx, key, function(path, size, id, k)
@@ -299,17 +302,13 @@ function B.folder(ctx, key, dir, types)
   table.sort(files, by_name)
   for _, d in ipairs(dirs) do d.key = nil end      -- the fold keys were only for sorting
   for _, f in ipairs(files) do f.key = nil end
-  return { dirs = dirs, files = files }
+  return { dirs = dirs, files = files, nfiles = #files, file = function(i) return files[i] end }
 end
 
 -- files whose folded name holds every folded word of `query`; at most `max`, and whether more matched
 -- `within`: a folder ("/" or nil = the whole link); only files in it and its subfolders
-function B.search(ctx, key, query, max, types, within)
-  local prefix = (within and within ~= '/') and (within .. '/') or nil
-  local words = {}
-  for w in fold.fold(query):gmatch('%S+') do words[#words + 1] = w end
+local function slow_search(ctx, key, words, max, types, prefix)
   local out, more = {}, false
-  if #words == 0 then return out, false end
   each(ctx, key, function(path, size, id, k)
     if types and not types[ext(path)] then return end
     if prefix and path:sub(1, #prefix) ~= prefix then return end
@@ -321,6 +320,191 @@ function B.search(ctx, key, query, max, types, within)
     if #out >= max then more = true; return true end
     out[#out + 1] = { name = name, path = path, dir = dir, size = size, id = id }
   end)
+  return out, more
+end
+
+---------------------------------------------------------------- with the folder index
+
+local function read_all(ctx, name)
+  local parts, off = {}, 0
+  while true do
+    local s = ctx.files:read(name, off, CHUNK)
+    if not s or s == '' then break end
+    parts[#parts + 1] = s
+    off = off + #s
+    if #s < CHUNK then break end
+  end
+  return table.concat(parts)
+end
+
+local function index(ctx, key)
+  local name = store.dirs_file(ctx, key)
+  if not name then return nil end
+  local out = {}
+  for dpath, dn, doff, dlen, exts in read_all(ctx, name):gmatch('([^\t\n]*)\t(%d+)\t(%d+)\t(%d+)\t([^\n]*)\n') do
+    local ec = {}
+    for e, c in exts:gmatch('([^:,]*):(%d+)') do ec[e] = tonumber(c) end
+    out[#out + 1] = { path = dpath, n = tonumber(dn), off = tonumber(doff), len = tonumber(dlen), ext = ec }
+  end
+  return out
+end
+
+local function count_of(r, types)
+  if not types then return r.n end
+  local c = 0
+  for e in pairs(types) do c = c + (r.ext[e] or 0) end
+  return c
+end
+
+-- one stored line -> a row
+local function row_of(line)
+  B.stats.parsed = B.stats.parsed + 1
+  local path, size, id, k = line:match('^([^\t]*)\t(%d+)\t([^\t]*)\t(.*)$')
+  if not path then return nil end
+  local dir, name = split(path)
+  return { name = name, path = path, dir = dir, size = tonumber(size), id = id ~= '' and id or nil, key = k }
+end
+
+-- offsets and lengths of the lines in [from, to) of the list, of the given types; only the reader's
+-- own string search runs per line here, nothing is parsed
+local function lines_in(ctx, list, from, to, types, rows)
+  local offs, lens = {}, {}
+  local at = from
+  while at < to do
+    if ctx.budget then ctx.budget:extend() end
+    local s = ctx.files:read(list, at, math.min(CHUNK, to - at))
+    if not s or s == '' then break end
+    local pos, last = 1, nil
+    while true do
+      local e = s:find('\n', pos, true)
+      if not e then break end
+      local ok = true
+      if types then
+        local t = s:find('\t', pos, true)
+        local ex = t and s:sub(pos, t - 1):match('%.([^./]+)$')
+        ok = ex ~= nil and types[ex:lower()] == true
+      end
+      if ok then
+        if rows then
+          local r = row_of(s:sub(pos, e - 1))
+          if r then rows[#rows + 1] = r end
+        else
+          offs[#offs + 1] = at + pos - 1; lens[#lens + 1] = e - pos
+        end
+      end
+      pos = e + 1
+      last = e
+    end
+    if not last then break end          -- a line longer than a piece: not ours to read
+    at = at + last
+  end
+  return offs, lens
+end
+
+-- the folder `dir` ("/" = the link itself): { dirs = { {name, path, count} }, nfiles, file(i) };
+-- `types` (a set of lower-case extensions, or nil for all) keeps only those files, and folders count
+-- only those (folders without any are left out)
+function B.folder(ctx, key, dir, types)
+  local idx = index(ctx, key)
+  if not idx then return slow_folder(ctx, key, dir, types) end
+  local list = store.file(ctx, key)
+  local prefix = dir == '/' and '/' or dir .. '/'
+  local dirs, seen, me = {}, {}, nil
+  for _, r in ipairs(idx) do
+    if r.path == dir then me = r
+    elseif r.path:sub(1, #prefix) == prefix then
+      local name = r.path:sub(#prefix + 1):match('^([^/]+)')
+      local d = seen[name]
+      if not d then
+        d = { name = name, path = prefix .. name, count = 0 }
+        seen[name] = d
+        dirs[#dirs + 1] = d
+      end
+      d.count = d.count + count_of(r, types)
+    end
+  end
+  local shown = {}
+  for _, d in ipairs(dirs) do if d.count > 0 then d.key = fold.fold(d.name); shown[#shown + 1] = d end end
+  table.sort(shown, by_name)
+  for _, d in ipairs(shown) do d.key = nil end
+  local view = { dirs = shown, nfiles = 0, file = function() return nil end }
+  if not me or me.len == 0 then return view end
+  if me.n <= SORT_MAX then
+    -- a small folder: its rows parsed from the part read, sorted by name
+    local files = {}
+    lines_in(ctx, list, me.off, me.off + me.len, types, files)
+    table.sort(files, by_name)
+    view.nfiles = #files
+    view.file = function(i) return files[i] end
+    return view
+  end
+  local offs, lens = lines_in(ctx, list, me.off, me.off + me.len, types)
+  view.nfiles = #offs
+  -- a big folder: rows read when shown
+  local cache = {}
+  view.file = function(i)
+    local r = cache[i]
+    if r == nil and offs[i] then
+      r = row_of(ctx.files:read(list, offs[i], lens[i]) or '') or false
+      cache[i] = r
+    end
+    return r or nil
+  end
+  return view
+end
+
+-- files whose folded name holds every folded word of `query`; at most `max`, and whether more matched;
+-- `within`: a folder ("/" or nil = the whole link): only files in it and its subfolders. With the
+-- folder index, the reader's own string search jumps from match to match of the longest word.
+function B.search(ctx, key, query, max, types, within)
+  local prefix = (within and within ~= '/') and (within .. '/') or nil
+  local words = {}
+  for w in fold.fold(query):gmatch('%S+') do words[#words + 1] = w end
+  if #words == 0 then return {}, false end
+  local list = store.file(ctx, key)
+  if not list or not store.dirs_file(ctx, key) then return slow_search(ctx, key, words, max, types, prefix) end
+  local w1 = words[1]
+  for _, w in ipairs(words) do if #w > #w1 then w1 = w end end
+  local out, more = {}, false
+  local at = 0
+  while true do
+    if ctx.budget then ctx.budget:extend() end
+    local s = ctx.files:read(list, at, CHUNK)
+    if not s or s == '' then break end
+    local lastnl = nil
+    do local p = 1; while true do local e = s:find('\n', p, true); if not e then break end; lastnl = e; p = e + 1 end end
+    if not lastnl then break end
+    local pos, ls = 1, 1
+    while true do
+      local p = s:find(w1, pos, true)
+      if not p or p > lastnl then break end
+      local e = s:find('\n', p, true)
+      -- the start of the line holding p
+      while true do
+        local nl = s:find('\n', ls, true)
+        if not nl or nl >= p then break end
+        ls = nl + 1
+      end
+      local line = s:sub(ls, e - 1)
+      local k = line:match('\t([^\t]*)$')
+      if k and k:find(w1, 1, true) then
+        local good = true
+        for _, w in ipairs(words) do if not k:find(w, 1, true) then good = false; break end end
+        if good then
+          local r = row_of(line)
+          if r and (not prefix or r.path:sub(1, #prefix) == prefix)
+            and (not types or types[(r.name:match('%.([^./]+)$') or ''):lower()]) then
+            if #out >= max then more = true; return out, more end
+            r.key = nil
+            out[#out + 1] = r
+          end
+        end
+      end
+      pos, ls = e + 1, e + 1
+    end
+    if #s < CHUNK then break end
+    at = at + lastnl
+  end
   return out, more
 end
 
@@ -610,7 +794,7 @@ function C.page(ctx, link, key, item, service)
   if service == 'gdrive' then
     if not (item.id and gdrive.has_thumb(item.name or item.path)) then return end
     return fetch_image(ctx, my, gdrive.thumb_url(item.id, 600), function(data)
-      if data and my == gen then
+      if data and my == gen and page then
         make_room()
         page.img = ctx.image and ctx.image:decode(data, LARGE) or nil
       end
@@ -626,7 +810,7 @@ function C.page(ctx, link, key, item, service)
           -- an old address: ask the API for a fresh one
           return ask(ctx, my, link, item.path, 'L', function(u) with(u, true) end)
         end
-        if data and my == gen then
+        if data and my == gen and page then
           make_room()
           local img, err = nil, 'no ctx.image'
           if ctx.image then img, err = ctx.image:decode(data, LARGE) end
@@ -642,7 +826,10 @@ function C.page(ctx, link, key, item, service)
   else ask(ctx, my, link, item.path, 'L', function(u) with(u, true) end) end
 end
 
+-- leaving a file's page: its request is stopped and an answer still on its way is dropped
 function C.page_done()
+  gen = gen + 1
+  if net_job then net_job:cancel(); net_job = nil end
   if page and page.img then page.img:release() end
   page = nil
 end
@@ -1153,6 +1340,7 @@ function G.crawl(ctx, link, key, on_progress, on_done)
       if h.dead then return end
       if #stack == 0 then return finish(true) end
       local dir = table.remove(stack)
+      store.dir(ctx, key, dir.path == '' and '/' or dir.path)
       local job, err = ctx.net:request({ url = G.folder_url(dir.id), save = { to = 'files', name = TMP }, timeout_ms = 30000 }, function(_, res)
         h.job = nil
         if h.dead then return end
@@ -1350,6 +1538,18 @@ local function pointer(ctx, key)
 end
 
 local function slot_name(key, slot) return 'list-' .. key .. '-' .. slot .. '.txt' end
+-- the folder index of a slot: "folder\tfiles\toffset\tlength\text:n,ext:n\n" per folder, so a folder view
+-- reads only its own part of the list and its counts per type come without reading files at all
+local function dirs_name(key, slot) return 'dirs-' .. key .. '-' .. slot .. '.txt' end
+
+-- the current folder index's name, or nil (a list made before the index existed)
+function S.dirs_file(ctx, key)
+  local slot = pointer(ctx, key)
+  if not slot then return nil end
+  local n = dirs_name(key, slot)
+  if ctx.files:exists(n) then return n end
+  return nil
+end
 
 -- the current list file's name, or nil when the link was never listed
 function S.file(ctx, key)
@@ -1367,7 +1567,23 @@ function S.begin(ctx, key)
   local cur = pointer(ctx, key)
   local slot = cur == 'a' and 'b' or 'a'
   ctx.files:remove(slot_name(key, slot))
-  open[key] = { slot = slot, buf = {}, size = 0, n = 0 }
+  ctx.files:remove(dirs_name(key, slot))
+  open[key] = { slot = slot, buf = {}, size = 0, n = 0, off = 0, dirs = {}, cur = nil }
+end
+
+local function close_dir(o)
+  if o.cur then
+    o.cur.len = o.off - o.cur.off
+    o.dirs[#o.dirs + 1] = o.cur
+    o.cur = nil
+  end
+end
+
+-- the listing moves to folder `path` ("/" for the link itself, "/A/B" below): its files follow
+function S.dir(ctx, key, path)
+  local o = open[key]
+  close_dir(o)
+  o.cur = { path = path, off = o.off, n = 0, ext = {} }
 end
 
 local function flush(ctx, key, o)
@@ -1383,6 +1599,11 @@ function S.add(ctx, key, path, size, id)
   local name = path:match('([^/]*)$') or path
   if name:sub(1, 1) == '!' then name = name:sub(2) end
   local line = path .. '\t' .. tostring(math.tointeger(size) or 0) .. '\t' .. (id or '') .. '\t' .. fold.fold(name) .. '\n'
+  if not o.cur then o.cur = { path = '/', off = o.off, n = 0, ext = {} } end
+  o.cur.n = o.cur.n + 1
+  local e = (name:match('%.([^./]+)$') or ''):lower()
+  o.cur.ext[e] = (o.cur.ext[e] or 0) + 1
+  o.off = o.off + #line
   o.buf[#o.buf + 1] = line
   o.size = o.size + #line
   o.n = o.n + 1
@@ -1396,6 +1617,28 @@ function S.commit(ctx, key)
   local ok, err = flush(ctx, key, o)
   if not ok then S.abort(ctx, key); return nil, err end
   if o.n == 0 then ctx.files:write(slot_name(key, o.slot), '') end
+  close_dir(o)
+  local parts, size = {}, 0
+  local first = true
+  local function out(t)
+    local okw, e
+    if first then okw, e = ctx.files:write(dirs_name(key, o.slot), t); first = false
+    else okw, e = ctx.files:append(dirs_name(key, o.slot), t) end
+    return okw, e
+  end
+  for _, d in ipairs(o.dirs) do
+    local ex = {}
+    for k, v in pairs(d.ext) do ex[#ex + 1] = k .. ':' .. v end
+    local line = d.path .. '\t' .. d.n .. '\t' .. d.off .. '\t' .. d.len .. '\t' .. table.concat(ex, ',') .. '\n'
+    parts[#parts + 1] = line
+    size = size + #line
+    if size >= FLUSH then
+      ok, err = out(table.concat(parts)); parts, size = {}, 0
+      if not ok then S.abort(ctx, key); return nil, err end
+    end
+  end
+  ok, err = out(table.concat(parts))
+  if not ok then S.abort(ctx, key); return nil, err end
   ok, err = ctx.files:write('list-' .. key .. '.txt', o.slot .. ' ' .. o.n .. '\n')
   open[key] = nil
   if not ok then return nil, err end
@@ -1404,7 +1647,7 @@ end
 
 function S.abort(ctx, key)
   local o = open[key]
-  if o then ctx.files:remove(slot_name(key, o.slot)) end
+  if o then ctx.files:remove(slot_name(key, o.slot)); ctx.files:remove(dirs_name(key, o.slot)) end
   open[key] = nil
 end
 
@@ -1414,6 +1657,8 @@ function S.remove(ctx, key)
   ctx.files:remove('list-' .. key .. '.txt')
   ctx.files:remove(slot_name(key, 'a'))
   ctx.files:remove(slot_name(key, 'b'))
+  ctx.files:remove(dirs_name(key, 'a'))
+  ctx.files:remove(dirs_name(key, 'b'))
   local all = ctx.files:list() or {}
   local pre = 'cov-' .. key .. '-'
   for _, f in ipairs(all) do
@@ -1588,6 +1833,7 @@ function W.crawl(ctx, link, key, on_progress, on_done, e)
     if h.dead then return end
     if #stack == 0 then return finish(true) end
     local dir = table.remove(stack)
+    store.dir(ctx, key, dir == '' and '/' or ('/' .. dir:gsub('/$', '')))
     local job, err = propfind(ctx, info.base .. pct(dir), auth, '1', true, function(_, res)
       h.job = nil
       if h.dead then return end
@@ -1737,6 +1983,7 @@ function Y.crawl(ctx, link, key, on_progress, on_done)
       if #stack == 0 then return finish(true) end
       dir = table.remove(stack)
       offset = 0
+      store.dir(ctx, key, dir == false and '/' or dir)
     end
     local url = Y.list_url(link, dir or nil, offset)
     if #url > MAX_URL then
@@ -1802,6 +2049,10 @@ local query = ''
 local view = nil         -- { dirs, files } of the folder, or { results, more } of a search
 local page = 1
 local file = nil         -- the file whose page is open
+local file_from = 'link' -- the screen a file's page goes back to
+local gquery = ''        -- the search over all links (start screen), its results and page
+local gview = nil
+local gpage = 1
 local crawl = nil        -- the running listing, with its file count so far
 local crawl_n = 0
 local add = { service = 'yandex', title = '', url = '', user = '', password = '', checking = false }
@@ -1927,16 +2178,19 @@ end
 ------------------------------------------------------------------ links screen
 
 local function links_layout()
-  local y0 = HEAD + 10
+  local box_y = HEAD + 8
+  local y0 = box_y + BTN + 10
   local per = (H - y0 - BTN - 24 - 36) // LROW
-  return y0, per
+  return y0, per, box_y
 end
 
 -- all links in one list, the service written beside each title; Add link lives in Settings
 local function draw_links(gg)
   draw_head(gg, 'Doc. Downloader', false, 'Settings')
-  local y0, per = links_layout()
+  local y0, per, box_y = links_layout()
   local list = entries_of(nil)
+  gg:rect(12, box_y, W - 24, BTN)
+  gg:text(24, box_y + 12, 'Search all links…', { font = F('small') })
   if #list == 0 then
     local y = y0 + 6
     local paras = {
@@ -2000,26 +2254,31 @@ local function link_layout()
   return box_y, y0, per
 end
 
-local function rows()
-  if not view then return {} end
-  if view.results then return view.results end
-  if not view.rows then
-    local out = {}
-    for _, d in ipairs(view.dirs) do d.is_dir = true; out[#out + 1] = d end
-    for _, f in ipairs(view.files) do out[#out + 1] = f end
-    view.rows, view.dirs, view.files = out, nil, nil
+-- the rows of the view: subfolders first, then files; a big folder's files are read when shown
+local function nrows()
+  if not view then return 0 end
+  if view.results then return #view.results end
+  return #view.dirs + view.nfiles
+end
+
+local function row(i)
+  if view.results then return view.results[i] end
+  if i <= #view.dirs then
+    local d = view.dirs[i]
+    d.is_dir = true
+    return d
   end
-  return view.rows
+  return view.file(i - #view.dirs)
 end
 
 local function visible()
   local _, _, per = link_layout()
-  local all = rows()
   local out = {}
   for i = 1, per do
-    local r = all[(page - 1) * per + i]
-    if not r then break end
-    out[#out + 1] = r
+    local k = (page - 1) * per + i
+    if k > nrows() then break end
+    local r = row(k)
+    if r then out[#out + 1] = r end
   end
   return out
 end
@@ -2054,7 +2313,7 @@ local function load_view()
     local n = ctx.files:size('debug.txt')
     if n and n > 30000 then return end
     ctx.files:append('debug.txt', 'view ' .. (query ~= '' and 'search' or 'folder') .. ' ' .. (now() - t0) .. ' ms, '
-      .. #(view.results or view.files or {}) .. ' files, ' .. (store.count(ctx, cur.key) or 0) .. ' in list\n')
+      .. nrows() .. ' rows, ' .. (store.count(ctx, cur.key) or 0) .. ' in list\n')
   end)
   page = 1
   shown_key = nil
@@ -2101,9 +2360,9 @@ local function draw_link(gg)
   if query == '' and dir ~= '/' then
     gg:text(12, box_y + BTN + 6, kit.short(cur.entry.title .. dir, 46), { font = F('small') })
   end
-  local all = rows()
-  if view and view.results and #all == 0 then gg:text(12, y0 + 10, 'Nothing found.', { font = F('small') }) end
-  if view and not view.results and #all == 0 then
+  local all = nrows()
+  if view and view.results and all == 0 then gg:text(12, y0 + 10, 'Nothing found.', { font = F('small') }) end
+  if view and not view.results and all == 0 then
     gg:text(12, y0 + 10, settings().types ~= '' and 'No ' .. settings().types .. ' files here.' or 'This folder is empty.', { font = F('small') })
   end
   for i, r in ipairs(visible()) do
@@ -2130,8 +2389,111 @@ local function draw_link(gg)
   if view and view.more then
     gg:text(12, H - BTN - 8 - 26, 'More than ' .. MAX_RESULTS .. ' found: add a word.', { font = F('small') })
   end
-  draw_pager(gg, page, pages(#all, per))
+  draw_pager(gg, page, pages(all, per))
   want_covers()
+end
+
+------------------------------------------------------------------ search over all links
+
+local MAX_ALL = 300
+
+-- every listed link searched in turn, one link per step (each step its own time allowance, and
+-- "Searching…" is drawn first); a list without the folder index is left out: searching it would be
+-- slow, and opening the link once lists it again with the index. Each result keeps its link.
+local all_gen = 0
+local function run_all_search(q)
+  all_gen = all_gen + 1
+  local my = all_gen
+  local types = links.types(settings().types)
+  local todo = {}
+  for _, it in ipairs(entries_of(nil)) do
+    if supported(it.e.service) then todo[#todo + 1] = it.e end
+  end
+  gview = { results = {}, more = false, skipped = 0, old = 0, searching = true, done = 0, total = #todo }
+  gpage = 1
+  local i = 0
+  local function step()
+    if my ~= all_gen or not gview then return end
+    i = i + 1
+    local e = todo[i]
+    if not e then gview.searching = false; kit.refresh(); return end
+    pcall(function() ctx.budget:extend() end)
+    local key = store.key(e.url)
+    if not store.count(ctx, key) then gview.skipped = gview.skipped + 1
+    elseif not store.dirs_file(ctx, key) then gview.old = gview.old + 1
+    elseif #gview.results >= MAX_ALL then gview.more = true
+    else
+      local ok, err = pcall(function()
+        local res, m = browse.search(ctx, key, q, MAX_ALL - #gview.results, types, nil)
+        for _, r in ipairs(res) do r.entry, r.lkey = e, key; gview.results[#gview.results + 1] = r end
+        if m then gview.more = true end
+      end)
+      if not ok then ERR = tostring(err) end
+    end
+    gview.done = i
+    kit.refresh()
+    ctx:after(1, step)
+  end
+  ctx:after(1, step)
+end
+
+local function all_layout()
+  local box_y = HEAD + 8
+  local y0 = box_y + BTN + 58
+  local per = (H - y0 - BTN - 16) // ROW
+  return box_y, y0, per
+end
+
+local function all_visible()
+  local _, _, per = all_layout()
+  local out = {}
+  for i = 1, per do
+    local r = gview and gview.results[(gpage - 1) * per + i]
+    if not r then break end
+    out[#out + 1] = r
+  end
+  return out
+end
+
+local function folder_label(r)
+  local d = r.dir or '/'
+  return r.entry.title .. (d == '/' and '' or (' › ' .. d:gsub('^/', ''):gsub('/', ' › ')))
+end
+
+local function draw_all(gg)
+  draw_head(gg, 'Search all links', true)
+  local box_y, y0, per = all_layout()
+  gg:rect(12, box_y, W - 24, BTN)
+  gg:text(24, box_y + 12, kit.short(gquery, 34), { font = F('medium') })
+  gg:text(W - 48, box_y + 12, 'X', { font = F('medium') })
+  local n = gview and #gview.results or 0
+  local info = (gview and gview.more) and ('More than ' .. n .. ' found: add a word.') or plural(n, 'file') .. ' found'
+  if gview and gview.searching then
+    info = 'Searching… ' .. gview.done .. ' of ' .. plural(gview.total, 'link') .. ', ' .. plural(n, 'file') .. ' so far'
+  end
+  if gview and gview.skipped > 0 then
+    info = info .. ' · ' .. plural(gview.skipped, 'link') .. ' not listed yet'
+  end
+  if gview and gview.old > 0 then
+    info = info .. ' · ' .. plural(gview.old, 'link') .. ' to open once'
+  end
+  for i, l in ipairs(kit.wrap(info, 'small', W - 24)) do
+    if i > 2 then break end
+    gg:text(12, box_y + BTN + 4 + (i - 1) * 24, l, { font = F('small') })
+  end
+  for i, r in ipairs(all_visible()) do
+    local y = y0 + (i - 1) * ROW
+    draw_cover_box(gg, 12, y + 6, 60, 84, r, nil)
+    gg:text(84, y + 6, kit.short(r.name, 30), { font = F('small') })
+    gg:text(84, y + 30, kit.short(folder_label(r), 34), { font = F('small') })
+    local st2 = download.state(r.path)
+    local sub = ((r.size or 0) > 0) and size_text(r.size) or ''
+    if st2 then sub = row_status(r) or sub end
+    gg:text(84, y + 56, kit.short(sub, 32), { font = F('small') })
+    kit.button(gg, W - 60, y + 24, 48, 48, 'v')
+    gg:line(12, y + ROW - 2, W - 12, y + ROW - 2)
+  end
+  draw_pager(gg, gpage, pages(n, per))
 end
 
 ------------------------------------------------------------------ a file's page
@@ -2277,7 +2639,7 @@ local function open_link(entry)
   s.service, s.last = entry.service, entry.url
   save_state()
   dir, query = '/', ''
-  if store.count(ctx, cur.key) then
+  if store.count(ctx, cur.key) and store.dirs_file(ctx, cur.key) then
     load_view()
     screen = 'link'
     return
@@ -2399,6 +2761,7 @@ end
 
 local function open_file(r)
   file = r
+  file_from = screen == 'all' and 'all' or 'link'
   screen = 'file'
   covers.page(ctx, cur.entry.url, cur.key, r, cur.entry.service)
 end
@@ -2406,13 +2769,14 @@ end
 local function leave_file()
   covers.page_done()
   file = nil
-  screen = 'link'
+  screen = file_from
   shown_key = nil
 end
 
 local function back()
   if kit.modal() then kit.close(); return true end
   if screen == 'file' then leave_file(); return true end
+  if screen == 'all' then screen = 'links'; gview = nil; return true end
   if screen == 'link' then
     if query ~= '' then query = ''; load_view(); return true end
     if dir ~= '/' then dir = dir:match('^(.*)/[^/]*$'); if dir == '' then dir = '/' end; load_view(); return true end
@@ -2437,7 +2801,10 @@ local function turn(d)
     lpage = math.max(1, math.min(pages(#entries_of(nil), per), lpage + d))
   elseif screen == 'link' then
     local _, _, per = link_layout()
-    page = math.max(1, math.min(pages(#rows(), per), page + d))
+    page = math.max(1, math.min(pages(nrows(), per), page + d))
+  elseif screen == 'all' and gview then
+    local _, _, per = all_layout()
+    gpage = math.max(1, math.min(pages(#gview.results, per), gpage + d))
   end
 end
 
@@ -2453,8 +2820,39 @@ local function tap(x, y)
       end
       return
     end
+    local _, _, box_y = links_layout()
+    if y >= box_y and y < box_y + BTN then
+      ask_text('Search all links', gquery, function(q)
+        gquery = q:gsub('^%s+', ''):gsub('%s+$', '')
+        if gquery == '' then return end
+        run_all_search(gquery)
+        screen = 'all'
+      end)
+      return
+    end
     local it = links_row_at(x, y)
     if it then open_link(it.e) end
+  elseif screen == 'all' then
+    local box_y, y0, per = all_layout()
+    if y >= box_y and y < box_y + BTN then
+      if x > W - 70 then back(); return end
+      ask_text('Search all links', gquery, function(q)
+        gquery = q:gsub('^%s+', ''):gsub('%s+$', '')
+        if gquery == '' then back(); return end
+        run_all_search(gquery)
+      end)
+      return
+    end
+    if y >= H - BTN - 8 and gview and pages(#gview.results, per) > 1 then
+      if x < 100 then turn(-1) elseif x > W - 100 then turn(1) end
+      return
+    end
+    if y >= y0 and y < y0 + per * ROW then
+      local r = all_visible()[(y - y0) // ROW + 1]
+      if not r then return end
+      cur = { entry = r.entry, key = r.lkey }
+      if x >= W - 64 then start_download(r) else open_file(r) end
+    end
   elseif screen == 'link' then
     if y < HEAD and x > W - 120 then refresh_link(); return end
     local box_y, y0, per = link_layout()
@@ -2466,7 +2864,7 @@ local function tap(x, y)
       end)
       return
     end
-    if y >= H - BTN - 8 and pages(#rows(), per) > 1 then
+    if y >= H - BTN - 8 and pages(nrows(), per) > 1 then
       if x < 100 then turn(-1) elseif x > W - 100 then turn(1) end
       return
     end
@@ -2546,7 +2944,8 @@ function on_draw(_c, gg)
     elseif screen == 'file' then draw_file(gg)
     elseif screen == 'settings' then draw_settings(gg)
     elseif screen == 'add' then draw_add(gg)
-    elseif screen == 'listing' then draw_listing(gg) end
+    elseif screen == 'listing' then draw_listing(gg)
+    elseif screen == 'all' then draw_all(gg) end
     draw_msg(gg)
     if kit.modal() then kit.draw_modal(gg) end
   end)
@@ -2597,6 +2996,6 @@ if rawget(_G, '__TEST') then
   __TEST.api = {
     state = function() return { screen = screen, dir = dir, query = query, service = service, msg = msg,
       modal = kit.modal() and kit.modal().title or nil, file = file and file.path or nil, err = ERR,
-      cur = cur and cur.entry.title or nil, rows = #rows() } end,
+      cur = cur and cur.entry.title or nil, rows = nrows() } end,
   }
 end

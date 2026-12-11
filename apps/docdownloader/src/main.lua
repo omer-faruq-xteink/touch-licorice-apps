@@ -35,6 +35,10 @@ local query = ''
 local view = nil         -- { dirs, files } of the folder, or { results, more } of a search
 local page = 1
 local file = nil         -- the file whose page is open
+local file_from = 'link' -- the screen a file's page goes back to
+local gquery = ''        -- the search over all links (start screen), its results and page
+local gview = nil
+local gpage = 1
 local crawl = nil        -- the running listing, with its file count so far
 local crawl_n = 0
 local add = { service = 'yandex', title = '', url = '', user = '', password = '', checking = false }
@@ -160,16 +164,19 @@ end
 ------------------------------------------------------------------ links screen
 
 local function links_layout()
-  local y0 = HEAD + 10
+  local box_y = HEAD + 8
+  local y0 = box_y + BTN + 10
   local per = (H - y0 - BTN - 24 - 36) // LROW
-  return y0, per
+  return y0, per, box_y
 end
 
 -- all links in one list, the service written beside each title; Add link lives in Settings
 local function draw_links(gg)
   draw_head(gg, 'Doc. Downloader', false, 'Settings')
-  local y0, per = links_layout()
+  local y0, per, box_y = links_layout()
   local list = entries_of(nil)
+  gg:rect(12, box_y, W - 24, BTN)
+  gg:text(24, box_y + 12, 'Search all links…', { font = F('small') })
   if #list == 0 then
     local y = y0 + 6
     local paras = {
@@ -233,26 +240,31 @@ local function link_layout()
   return box_y, y0, per
 end
 
-local function rows()
-  if not view then return {} end
-  if view.results then return view.results end
-  if not view.rows then
-    local out = {}
-    for _, d in ipairs(view.dirs) do d.is_dir = true; out[#out + 1] = d end
-    for _, f in ipairs(view.files) do out[#out + 1] = f end
-    view.rows, view.dirs, view.files = out, nil, nil
+-- the rows of the view: subfolders first, then files; a big folder's files are read when shown
+local function nrows()
+  if not view then return 0 end
+  if view.results then return #view.results end
+  return #view.dirs + view.nfiles
+end
+
+local function row(i)
+  if view.results then return view.results[i] end
+  if i <= #view.dirs then
+    local d = view.dirs[i]
+    d.is_dir = true
+    return d
   end
-  return view.rows
+  return view.file(i - #view.dirs)
 end
 
 local function visible()
   local _, _, per = link_layout()
-  local all = rows()
   local out = {}
   for i = 1, per do
-    local r = all[(page - 1) * per + i]
-    if not r then break end
-    out[#out + 1] = r
+    local k = (page - 1) * per + i
+    if k > nrows() then break end
+    local r = row(k)
+    if r then out[#out + 1] = r end
   end
   return out
 end
@@ -287,7 +299,7 @@ local function load_view()
     local n = ctx.files:size('debug.txt')
     if n and n > 30000 then return end
     ctx.files:append('debug.txt', 'view ' .. (query ~= '' and 'search' or 'folder') .. ' ' .. (now() - t0) .. ' ms, '
-      .. #(view.results or view.files or {}) .. ' files, ' .. (store.count(ctx, cur.key) or 0) .. ' in list\n')
+      .. nrows() .. ' rows, ' .. (store.count(ctx, cur.key) or 0) .. ' in list\n')
   end)
   page = 1
   shown_key = nil
@@ -334,9 +346,9 @@ local function draw_link(gg)
   if query == '' and dir ~= '/' then
     gg:text(12, box_y + BTN + 6, kit.short(cur.entry.title .. dir, 46), { font = F('small') })
   end
-  local all = rows()
-  if view and view.results and #all == 0 then gg:text(12, y0 + 10, 'Nothing found.', { font = F('small') }) end
-  if view and not view.results and #all == 0 then
+  local all = nrows()
+  if view and view.results and all == 0 then gg:text(12, y0 + 10, 'Nothing found.', { font = F('small') }) end
+  if view and not view.results and all == 0 then
     gg:text(12, y0 + 10, settings().types ~= '' and 'No ' .. settings().types .. ' files here.' or 'This folder is empty.', { font = F('small') })
   end
   for i, r in ipairs(visible()) do
@@ -363,8 +375,111 @@ local function draw_link(gg)
   if view and view.more then
     gg:text(12, H - BTN - 8 - 26, 'More than ' .. MAX_RESULTS .. ' found: add a word.', { font = F('small') })
   end
-  draw_pager(gg, page, pages(#all, per))
+  draw_pager(gg, page, pages(all, per))
   want_covers()
+end
+
+------------------------------------------------------------------ search over all links
+
+local MAX_ALL = 300
+
+-- every listed link searched in turn, one link per step (each step its own time allowance, and
+-- "Searching…" is drawn first); a list without the folder index is left out: searching it would be
+-- slow, and opening the link once lists it again with the index. Each result keeps its link.
+local all_gen = 0
+local function run_all_search(q)
+  all_gen = all_gen + 1
+  local my = all_gen
+  local types = links.types(settings().types)
+  local todo = {}
+  for _, it in ipairs(entries_of(nil)) do
+    if supported(it.e.service) then todo[#todo + 1] = it.e end
+  end
+  gview = { results = {}, more = false, skipped = 0, old = 0, searching = true, done = 0, total = #todo }
+  gpage = 1
+  local i = 0
+  local function step()
+    if my ~= all_gen or not gview then return end
+    i = i + 1
+    local e = todo[i]
+    if not e then gview.searching = false; kit.refresh(); return end
+    pcall(function() ctx.budget:extend() end)
+    local key = store.key(e.url)
+    if not store.count(ctx, key) then gview.skipped = gview.skipped + 1
+    elseif not store.dirs_file(ctx, key) then gview.old = gview.old + 1
+    elseif #gview.results >= MAX_ALL then gview.more = true
+    else
+      local ok, err = pcall(function()
+        local res, m = browse.search(ctx, key, q, MAX_ALL - #gview.results, types, nil)
+        for _, r in ipairs(res) do r.entry, r.lkey = e, key; gview.results[#gview.results + 1] = r end
+        if m then gview.more = true end
+      end)
+      if not ok then ERR = tostring(err) end
+    end
+    gview.done = i
+    kit.refresh()
+    ctx:after(1, step)
+  end
+  ctx:after(1, step)
+end
+
+local function all_layout()
+  local box_y = HEAD + 8
+  local y0 = box_y + BTN + 58
+  local per = (H - y0 - BTN - 16) // ROW
+  return box_y, y0, per
+end
+
+local function all_visible()
+  local _, _, per = all_layout()
+  local out = {}
+  for i = 1, per do
+    local r = gview and gview.results[(gpage - 1) * per + i]
+    if not r then break end
+    out[#out + 1] = r
+  end
+  return out
+end
+
+local function folder_label(r)
+  local d = r.dir or '/'
+  return r.entry.title .. (d == '/' and '' or (' › ' .. d:gsub('^/', ''):gsub('/', ' › ')))
+end
+
+local function draw_all(gg)
+  draw_head(gg, 'Search all links', true)
+  local box_y, y0, per = all_layout()
+  gg:rect(12, box_y, W - 24, BTN)
+  gg:text(24, box_y + 12, kit.short(gquery, 34), { font = F('medium') })
+  gg:text(W - 48, box_y + 12, 'X', { font = F('medium') })
+  local n = gview and #gview.results or 0
+  local info = (gview and gview.more) and ('More than ' .. n .. ' found: add a word.') or plural(n, 'file') .. ' found'
+  if gview and gview.searching then
+    info = 'Searching… ' .. gview.done .. ' of ' .. plural(gview.total, 'link') .. ', ' .. plural(n, 'file') .. ' so far'
+  end
+  if gview and gview.skipped > 0 then
+    info = info .. ' · ' .. plural(gview.skipped, 'link') .. ' not listed yet'
+  end
+  if gview and gview.old > 0 then
+    info = info .. ' · ' .. plural(gview.old, 'link') .. ' to open once'
+  end
+  for i, l in ipairs(kit.wrap(info, 'small', W - 24)) do
+    if i > 2 then break end
+    gg:text(12, box_y + BTN + 4 + (i - 1) * 24, l, { font = F('small') })
+  end
+  for i, r in ipairs(all_visible()) do
+    local y = y0 + (i - 1) * ROW
+    draw_cover_box(gg, 12, y + 6, 60, 84, r, nil)
+    gg:text(84, y + 6, kit.short(r.name, 30), { font = F('small') })
+    gg:text(84, y + 30, kit.short(folder_label(r), 34), { font = F('small') })
+    local st2 = download.state(r.path)
+    local sub = ((r.size or 0) > 0) and size_text(r.size) or ''
+    if st2 then sub = row_status(r) or sub end
+    gg:text(84, y + 56, kit.short(sub, 32), { font = F('small') })
+    kit.button(gg, W - 60, y + 24, 48, 48, 'v')
+    gg:line(12, y + ROW - 2, W - 12, y + ROW - 2)
+  end
+  draw_pager(gg, gpage, pages(n, per))
 end
 
 ------------------------------------------------------------------ a file's page
@@ -510,7 +625,7 @@ local function open_link(entry)
   s.service, s.last = entry.service, entry.url
   save_state()
   dir, query = '/', ''
-  if store.count(ctx, cur.key) then
+  if store.count(ctx, cur.key) and store.dirs_file(ctx, cur.key) then
     load_view()
     screen = 'link'
     return
@@ -632,6 +747,7 @@ end
 
 local function open_file(r)
   file = r
+  file_from = screen == 'all' and 'all' or 'link'
   screen = 'file'
   covers.page(ctx, cur.entry.url, cur.key, r, cur.entry.service)
 end
@@ -639,13 +755,14 @@ end
 local function leave_file()
   covers.page_done()
   file = nil
-  screen = 'link'
+  screen = file_from
   shown_key = nil
 end
 
 local function back()
   if kit.modal() then kit.close(); return true end
   if screen == 'file' then leave_file(); return true end
+  if screen == 'all' then screen = 'links'; gview = nil; return true end
   if screen == 'link' then
     if query ~= '' then query = ''; load_view(); return true end
     if dir ~= '/' then dir = dir:match('^(.*)/[^/]*$'); if dir == '' then dir = '/' end; load_view(); return true end
@@ -670,7 +787,10 @@ local function turn(d)
     lpage = math.max(1, math.min(pages(#entries_of(nil), per), lpage + d))
   elseif screen == 'link' then
     local _, _, per = link_layout()
-    page = math.max(1, math.min(pages(#rows(), per), page + d))
+    page = math.max(1, math.min(pages(nrows(), per), page + d))
+  elseif screen == 'all' and gview then
+    local _, _, per = all_layout()
+    gpage = math.max(1, math.min(pages(#gview.results, per), gpage + d))
   end
 end
 
@@ -686,8 +806,39 @@ local function tap(x, y)
       end
       return
     end
+    local _, _, box_y = links_layout()
+    if y >= box_y and y < box_y + BTN then
+      ask_text('Search all links', gquery, function(q)
+        gquery = q:gsub('^%s+', ''):gsub('%s+$', '')
+        if gquery == '' then return end
+        run_all_search(gquery)
+        screen = 'all'
+      end)
+      return
+    end
     local it = links_row_at(x, y)
     if it then open_link(it.e) end
+  elseif screen == 'all' then
+    local box_y, y0, per = all_layout()
+    if y >= box_y and y < box_y + BTN then
+      if x > W - 70 then back(); return end
+      ask_text('Search all links', gquery, function(q)
+        gquery = q:gsub('^%s+', ''):gsub('%s+$', '')
+        if gquery == '' then back(); return end
+        run_all_search(gquery)
+      end)
+      return
+    end
+    if y >= H - BTN - 8 and gview and pages(#gview.results, per) > 1 then
+      if x < 100 then turn(-1) elseif x > W - 100 then turn(1) end
+      return
+    end
+    if y >= y0 and y < y0 + per * ROW then
+      local r = all_visible()[(y - y0) // ROW + 1]
+      if not r then return end
+      cur = { entry = r.entry, key = r.lkey }
+      if x >= W - 64 then start_download(r) else open_file(r) end
+    end
   elseif screen == 'link' then
     if y < HEAD and x > W - 120 then refresh_link(); return end
     local box_y, y0, per = link_layout()
@@ -699,7 +850,7 @@ local function tap(x, y)
       end)
       return
     end
-    if y >= H - BTN - 8 and pages(#rows(), per) > 1 then
+    if y >= H - BTN - 8 and pages(nrows(), per) > 1 then
       if x < 100 then turn(-1) elseif x > W - 100 then turn(1) end
       return
     end
@@ -779,7 +930,8 @@ function on_draw(_c, gg)
     elseif screen == 'file' then draw_file(gg)
     elseif screen == 'settings' then draw_settings(gg)
     elseif screen == 'add' then draw_add(gg)
-    elseif screen == 'listing' then draw_listing(gg) end
+    elseif screen == 'listing' then draw_listing(gg)
+    elseif screen == 'all' then draw_all(gg) end
     draw_msg(gg)
     if kit.modal() then kit.draw_modal(gg) end
   end)
@@ -830,6 +982,6 @@ if rawget(_G, '__TEST') then
   __TEST.api = {
     state = function() return { screen = screen, dir = dir, query = query, service = service, msg = msg,
       modal = kit.modal() and kit.modal().title or nil, file = file and file.path or nil, err = ERR,
-      cur = cur and cur.entry.title or nil, rows = #rows() } end,
+      cur = cur and cur.entry.title or nil, rows = nrows() } end,
   }
 end

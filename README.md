@@ -510,8 +510,8 @@ Files from shared Yandex Disk and Google Drive links and WebDAV folders (Koofr, 
 the reader. Add a link with a title in the app (Add link),
 or as lines like `yandex = Course notes | https://disk.yandex.com/d/...` in
 `AppFiles/docdownloader/links.txt`. Pick the service, then a title: the first time, the app lists the
-whole link (a few seconds per thousand files) and keeps the list on the card, so search and folders
-work without the network; File types (e.g. `epub,pdf`) limits what is shown. A file's page shows a
+whole link (a few seconds per thousand files) and keeps the list on the card, so search (also
+across all links) and folders work without the network; File types (e.g. `epub,pdf`) limits what is shown. A file's page shows a
 large cover; the arrow on a row downloads at once.
 Files go to Downloads, Documents or Public, in a folder named after the link; files over 8 MB come in
 8 MB parts, and leaving the app keeps the parts done so far. For WebDAV, a free Koofr account works

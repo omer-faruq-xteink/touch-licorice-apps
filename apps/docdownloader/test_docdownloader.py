@@ -307,10 +307,14 @@ crawl(LINK, 'k4')
 ev('run_timers')()
 
 
+def files_of(r):
+    return [r.file(i) for i in range(1, int(r.nfiles) + 1)]
+
+
 def folder(key, d):
     r = B.folder(ctx, key, u(d))
     return ([(py(x.name), int(x.count)) for x in r.dirs.values()],
-            [(py(x.name), py(x.path), int(x.size)) for x in r.files.values()])
+            [(py(x.name), py(x.path), int(x.size)) for x in files_of(r)])
 
 
 dirs, files = folder('k4', '/')
@@ -347,6 +351,22 @@ for i in range(1000):
 S.commit(ctx, 'kb')
 r, _ = search('kb', 'xyz')
 check(len(r) == 1 and r[0][0] == 'target-xyz.epub', 'chunk_boundary')
+
+# a folder index is written while listing: each folder's place in the list and its counts per type
+idx = py(L.globals().files_store[py(S.dirs_file(ctx, 'k4'))])
+check('/\t2\t' in idx and '/Kitaplar\t450\t' in idx and 'epub:450' in idx and '/Пушкин\t1\t' in idx, 'store_dirs_index')
+# a big folder parses only the rows it shows; search jumps to the matches
+run('__TEST.mods.browse.stats.parsed = 0')
+r = B.folder(ctx, 'k4', u('/Kitaplar'))
+parsed_view = int(ev('__TEST.mods.browse.stats.parsed'))
+first = r.file(1)
+check(int(r.nfiles) == 450 and parsed_view == 0 and py(first.name) == 'f000.epub', 'folder_lazy_rows')
+run('__TEST.mods.browse.stats.parsed = 0')
+res, _ = B.search(ctx, 'k4', u('f449'), 50)
+check(len(res) == 1 and int(ev('__TEST.mods.browse.stats.parsed')) <= 2, 'search_jumps_to_matches')
+run('__TEST.mods.browse.stats.parsed = 0')
+r = B.folder(ctx, 'k4', u('/'))
+check(int(ev('__TEST.mods.browse.stats.parsed')) <= 2, 'folder_root_parses_only_its_files')
 
 # names are folded once while listing; search and folders only compare the stored keys
 run('''fold_calls = 0
@@ -784,9 +804,9 @@ def ftypes(*xs):
     return L.table_from({x: True for x in xs})
 r = B.folder(ctx, 'k4', '/', ftypes('epub'))
 check([(py(d.name), int(d.count)) for d in r.dirs.values()] == [('Kitaplar', 450), ('Пушкин', 1)]
-      and [py(f.name) for f in r.files.values()] == ['Işık notları.epub'], 'types_folder')
+      and [py(f.name) for f in files_of(r)] == ['Işık notları.epub'], 'types_folder')
 r = B.folder(ctx, 'k4', '/', ftypes('txt'))
-check(len(r.dirs) == 0 and [py(f.name) for f in r.files.values()] == ['a.txt'], 'types_hide_empty_folders')
+check(len(r.dirs) == 0 and [py(f.name) for f in files_of(r)] == ['a.txt'], 'types_hide_empty_folders')
 res, _ = B.search(ctx, 'k4', u('ı'), 50, ftypes('txt'))
 check(len(res) == 0, 'types_search')
 tset, tnorm = M('links').types(u(' TXT, .epub ,, pdf'))
@@ -906,7 +926,7 @@ check("/Alice's Adventures.epub\t0\t1AliceDDDDDDDDDDDDDDDDDDDDDDDDDDD\talice s a
 check(len(drive_page('1SubFolderCCCCCCCCCCCCCCCCCCCCCCC')) > 131072, 'gdrive_big_page_over_limit')
 r = B.folder(ctx, 'g1', '/')
 check([(py(d.name), int(d.count)) for d in r.dirs.values()] == [('Ders & Notlar', 300)]
-      and [(py(f.name), py(f.id)) for f in r.files.values()] == [("Alice's Adventures.epub", '1AliceDDDDDDDDDDDDDDDDDDDDDDDDDDD'), ('Büyük kitap.pdf', '1BigPdfEEEEEEEEEEEEEEEEEEEEEEEEEE')],
+      and [(py(f.name), py(f.id)) for f in files_of(r)] == [("Alice's Adventures.epub", '1AliceDDDDDDDDDDDDDDDDDDDDDDDDDDD'), ('Büyük kitap.pdf', '1BigPdfEEEEEEEEEEEEEEEEEEEEEEEEEE')],
       'gdrive_folder_ids')
 res, _ = B.search(ctx, 'g1', u('kitap 150'), 10)
 check(len(res) == 1 and py(res[1].id).startswith('1Many150'), 'gdrive_search_ids')
@@ -1108,6 +1128,97 @@ ev('run_timers')()
 W.check(ctx, DAV_BASE, lambda good, err=None: ok.update(b=(good, py(err))), BAD)
 ev('run_timers')()
 check(ok.get('r') == (True, None) and ok.get('b') == (False, 'wrong_login'), 'dav_check')
+
+# a link whose list has no folder index (made by an older build) is listed again when opened
+g.restart()
+api = g.api
+L.globals().net_answer = cover_server
+k_old = py(S.key(LINK))
+L.globals().files_store['links.txt'] = 'yandex = Eski | ' + LINK + '\n'
+L.globals().files_store['list-' + k_old + '.txt'] = 'a 1\n'
+L.globals().files_store['list-' + k_old + '-a.txt'] = '/x.epub\t1\t\tx epub\n'
+for k in [str(k) for k in L.globals().files_store.keys() if str(k).startswith('dirs-' + k_old)]:
+    L.globals().files_store[k] = None
+g.restart()
+api = g.api
+tap_text('Eski')
+check(py(stt().screen) == 'listing', 'old_list_relisted_on_open')
+ev('run_timers')()
+check(py(stt().screen) == 'link' and int(stt().rows) == 4, 'old_list_relisted_view')
+
+# ---------------------------------------------------------------- search all links from the start screen
+L.globals().net_answer = dav_server
+L.globals().files_store['links.txt'] = ('yandex = Kurs | ' + LINK + '\n' + 'gdrive = Drive kitap | ' + GLINK + '\n'
+                                         'yandex = Bos | https://disk.yandex.com.tr/d/NOTLISTED\n')
+ctx.state.types = ''
+ctx.state.folder = 'Downloads'
+ctx.state.subfolder = True
+for lk_, k_ in ((LINK, py(S.key(LINK))), (GLINK, py(S.key(GLINK)))):
+    for kk in [str(k) for k in L.globals().files_store.keys() if str(k).startswith('list-' + k_) or str(k).startswith('dirs-' + k_)]:
+        L.globals().files_store[kk] = None
+crawl(LINK, py(S.key(LINK)))
+ev('run_timers')()
+gcrawl(GLINK, py(S.key(GLINK)))
+ev('run_timers')()
+g.restart()
+api = g.api
+t = texts()
+check('Search all links…' in t, 'all_search_box')
+tap_text('Search all links…')
+inp().fn(ctx, u('kitap 00'))
+ev('run_timers')()
+t = texts()
+check(py(stt().screen) == 'all' and 'Kitap 001.epub' in t and any('Drive kitap' in (x or '') and 'Ders & Notlar' in (x or '') for x in t), 'all_search_results_name_link_folder')
+check(any('1 link not listed' in (x or '') for x in t), 'all_search_counts_unlisted')
+tap_text('Search all links…' if 'Search all links…' in t else 'kitap 00')
+inp().fn(ctx, u('f001'))
+ev('run_timers')()
+t = texts()
+check('f001.epub' in t and any('Kurs' in (x or '') and 'Kitaplar' in (x or '') for x in t), 'all_search_other_link')
+cv['log'] = []
+tap_text('f001.epub')
+ev('run_timers')()
+check(py(stt().screen) == 'file' and py(stt().cur) == 'Kurs' and any('Kurs' in (x or '') and 'Kitaplar' in (x or '') for x in texts()), 'all_search_opens_file_page')
+back_up()
+check(py(stt().screen) == 'all', 'all_search_back_to_results')
+ry = {py(k): v for k, v in g.recs().items()}['f001.epub'][1] - 6
+DATA['/Kitaplar/f001.epub'] = blob(1001, 30)
+g.tap(480 - 36, ry + 48)
+ev('run_timers')()
+check(pub('Downloads/Kurs/f001.epub') == DATA['/Kitaplar/f001.epub'], 'all_search_arrow_downloads_to_its_link')
+back_up()
+check(py(stt().screen) == 'links', 'all_search_back_to_links')
+
+# a link whose list has no folder index is not searched (it would be slow); the results say to open it
+kk = py(S.key(LINK))
+saved_dirs = {str(k): L.globals().files_store[k] for k in list(L.globals().files_store.keys()) if str(k).startswith('dirs-' + kk)}
+for k in saved_dirs:
+    L.globals().files_store[k] = None
+run('__TEST.mods.browse.stats.parsed = 0')
+tap_text('Search all links…')
+inp().fn(ctx, u('f001'))
+t = texts()
+check(py(stt().screen) == 'all' and any('Searching' in (x or '') for x in t), 'all_search_shows_searching_first')
+ev('run_timers')()
+t = texts()
+check('f001.epub' not in t and '1 link to open once' in ' '.join(x or '' for x in t)
+      and int(ev('__TEST.mods.browse.stats.parsed')) == 0, 'all_search_skips_old_lists')
+for k, v in saved_dirs.items():
+    L.globals().files_store[k] = v
+back_up()
+
+# leaving a file's page before its large cover arrives: the late answer is dropped, nothing breaks
+C.release_all()
+alive_before = int(ev('function() return images_alive end')())
+ok_late = True
+try:
+    C.page(ctx, LINK, 'kx', items(['/a.txt'])[1], 'yandex')
+    C.page_done()
+    ev('run_timers')()
+except Exception as e:
+    ok_late = False
+    print('   ', e)
+check(ok_late and C.page_image() is None and int(ev('function() return images_alive end')()) == alive_before, 'page_left_before_cover_arrives')
 
 print()
 print('ALL OK' if not fails else f'{len(fails)} FAILED: {fails}')

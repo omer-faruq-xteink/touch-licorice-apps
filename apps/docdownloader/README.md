@@ -67,10 +67,17 @@ webdav = Club library | https://cloud.example.org/s/aBcDeFgHiJkLmNo
 ## Listing, search and folders
 
 The first time a link is opened, the app lists the whole share, folder by folder (Yandex sends 200
-names per request, so 4,600 files take about 27 requests), and keeps the list on the card. From then
-on search and folders work without the network. Search finds every word anywhere in a file name,
-with case and accents ignored (Turkish İ/ı, ş, ğ and Cyrillic letters included). A failed Refresh
-keeps the old list.
+names per request, so 4,600 files take about 27 requests), and keeps the list on the card with a
+small index of where each folder's files are. From then on search and folders work without the
+network, and quickly even in big shares: a folder view reads only its own part of the list, and
+folders of more than 300 files keep the server's order (smaller ones are sorted by name).
+
+- **Search in a link** finds every word anywhere in a file name, with case and accents ignored
+  (Turkish İ/ı, ş, ğ and Cyrillic letters included), in the open folder and its subfolders.
+- **Search all links** (the box on the start screen) searches every listed link at once; each result
+  shows its link and folder, and its page and arrow use that link.
+- A failed Refresh keeps the old list. A list made by an earlier version is listed again the first
+  time its link is opened.
 
 ## Google Drive
 

@@ -119,6 +119,7 @@ function Y.crawl(ctx, link, key, on_progress, on_done)
       if #stack == 0 then return finish(true) end
       dir = table.remove(stack)
       offset = 0
+      store.dir(ctx, key, dir == false and '/' or dir)
     end
     local url = Y.list_url(link, dir or nil, offset)
     if #url > MAX_URL then

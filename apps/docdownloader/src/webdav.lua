@@ -150,6 +150,7 @@ function W.crawl(ctx, link, key, on_progress, on_done, e)
     if h.dead then return end
     if #stack == 0 then return finish(true) end
     local dir = table.remove(stack)
+    store.dir(ctx, key, dir == '' and '/' or ('/' .. dir:gsub('/$', '')))
     local job, err = propfind(ctx, info.base .. pct(dir), auth, '1', true, function(_, res)
       h.job = nil
       if h.dead then return end
