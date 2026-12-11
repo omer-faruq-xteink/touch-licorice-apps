@@ -75,7 +75,7 @@
   const q = document.getElementById('q');
   let cat = '', device = '';
 
-  document.getElementById('facts').innerHTML = [`${catalog.apps.length} apps`, 'Free and open source', 'Touch and side buttons']
+  document.getElementById('facts').innerHTML = [`${catalog.apps.length + community.length} apps`, 'Free and open source', 'Touch and side buttons']
     .map((f) => `<li>${f}</li>`).join('');
 
   // the hero's screen shows a few apps in turn
