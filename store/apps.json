@@ -617,5 +617,13 @@
     "status": "published",
     "live_version": "1.2.1",
     "submitted": "2026-12-07"
+  },
+  "docdownloader": {
+    "name": "Doc. Downloader",
+    "listing_id": "u_bbddfc6c144f4dec8f31bd5ca7a1291c",
+    "project_id": "7b8346f2-a621-4680-9574-d33bc0911fa8",
+    "release_version": "1.0.0",
+    "status": "in review",
+    "submitted": "2026-12-11"
   }
 }
