@@ -620,6 +620,7 @@
   },
   "docdownloader": {
     "name": "Doc. Downloader",
+    "app_id": "docdownloader",
     "listing_id": "u_bbddfc6c144f4dec8f31bd5ca7a1291c",
     "project_id": "7b8346f2-a621-4680-9574-d33bc0911fa8",
     "release_version": "1.0.0",

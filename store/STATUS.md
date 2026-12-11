@@ -93,9 +93,10 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
 | `xkcd` | xkcd | `xkcd` | 1.2.1 | published | 1.2.1 | 2026-12-07 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
 | `contacts` | Contacts | `u-471b60a5` | 1.0.0 | in review | - | 2026-12-10 | `1522ee15-1461-4730-bdfc-b9e8843b9d24` |
+| `docdownloader` | Doc. Downloader | `docdownloader` | 1.0.0 | in review | - | 2026-12-11 | `7b8346f2-a621-4680-9574-d33bc0911fa8` |
 | `offlinemap` | Offline Map | `offlinemap` | 1.2.0 | in review | 1.1.2 | 2026-12-10 | `7f57203c-f82e-4665-88e8-549f97c8cca2` |
 | `inkhome` | Reading Home | `inkhome` | 1.1.0 | in review | 1.0.0 | 2026-12-10 | `3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3` |
 | `rss` | RSS | `rss` | 1.10.0 | in review | 1.9.0 | 2026-12-10 | `89ca4ab2-9fb9-4017-8d88-31973aa0cc7d` |
 | `web` | Web Browser | `web` | 1.2.0 | in review | 1.1.0 | 2026-12-10 | `f5c8a90e-b066-4dc1-8bea-2865a2807bf5` |
 
-57 published, 5 in review or draft, 62 in all.
+57 published, 6 in review or draft, 63 in all.
