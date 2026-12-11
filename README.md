@@ -83,6 +83,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **AI Chat** | chat with an AI using your own key (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama), straight to the service; saved chats, and Ask AI on a word or passage in the reader (API 2.39) |
 | **Notebook** | plain text notes written in blocks (Enter makes a new line; a long text goes on into the next block by itself), folders, tags, sorting and a search through all notes; kept as .txt files you can also edit on a computer |
 | **Contacts** | an offline address book: import .vcf and .csv files (a CSV is checked column by column first), search, edit and delete; a contact's QR code adds it to a phone in one tap; a contact can be the sleep screen, as a business card |
+| **Doc. Downloader** | files from shared Yandex Disk and Google Drive links and WebDAV folders (Koofr, Nextcloud): add links with a title, list a link once and search every file name offline, see a file's cover, and save files to Downloads, Documents or Public |
 | **Weather** | the forecast from Open-Meteo: now, the next hours and four days; can be the lock screen, which keeps itself up to date; needs firmware with API 2.26 |
 | **Calendar** | your Google (or any iCal) calendars in Day, Week, Month and Agenda views, and My calendar for events added on the reader (an .ics file); can be the lock screen, which syncs itself; needs firmware with API 2.26 |
 | **TBR Planner** | plan your to-be-read books: wishlist, dates, a month calendar, progress from the reader; can be the lock screen |
@@ -503,6 +504,19 @@ as switches. Search by name, company or number, edit and delete (also with a lon
 and Export all to a `.vcf`. A contact's page shows its QR code: a phone camera offers to add the
 contact, and any contact can be the sleep screen: a business card with its QR code. Idea by [@Dtrieb](https://github.com/Dtrieb). [More](apps/contacts/README.md)
 
+### Doc. Downloader
+
+Files from shared Yandex Disk and Google Drive links and WebDAV folders (Koofr, Nextcloud, NAS) onto
+the reader. Add a link with a title in the app (Add link),
+or as lines like `yandex = Course notes | https://disk.yandex.com/d/...` in
+`AppFiles/docdownloader/links.txt`. Pick the service, then a title: the first time, the app lists the
+whole link (a few seconds per thousand files) and keeps the list on the card, so search and folders
+work without the network; File types (e.g. `epub,pdf`) limits what is shown. A file's page shows a
+large cover; the arrow on a row downloads at once.
+Files go to Downloads, Documents or Public, in a folder named after the link; files over 8 MB come in
+8 MB parts, and leaving the app keeps the parts done so far. For WebDAV, a free Koofr account works
+well (step by step in the app's README). Only links you add are used. [More](apps/docdownloader/README.md)
+
 ### Web Browser
 
 A text web browser. Search with the engine you choose in Settings, each with its own key and
@@ -791,6 +805,7 @@ python -I apps/calendar/test_calendar.py
 python -I apps/tbr/test_tbr.py
 python -I apps/notebook/test_notebook.py
 python -I apps/contacts/test_contacts.py
+python -I apps/docdownloader/test_docdownloader.py
 python -I apps/aichat/test_aichat.py
 python -I apps/inkhome/test_inkhome.py
 python -I apps/bookworm/test_bookworm.py

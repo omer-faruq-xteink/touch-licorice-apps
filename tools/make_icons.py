@@ -904,6 +904,18 @@ def web(p):
     p.poly([(64, 62), (88, 74), (77, 77), (84, 88), (79, 90), (72, 79), (64, 86)], fill=True)
 
 
+def docdownloader(p):
+    # a cloud with an arrow down into an open tray
+    p.ellipse((14, 22, 42, 50), fill=True)
+    p.ellipse((32, 10, 66, 44), fill=True)
+    p.ellipse((54, 22, 82, 50), fill=True)
+    p.rect((26, 34, 70, 50), fill=True)
+    p.white_rect((44, 28, 52, 46))
+    p.rect((44, 46, 52, 64), fill=True)
+    p.poly([(34, 58), (62, 58), (48, 74)])
+    p.line([(14, 66), (14, 84), (82, 84), (82, 66)], 5)
+
+
 ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': game2048, 'sudoku': sudoku, 'sokoban': sokoban, 'notes': notes, 'rss': rss,
          'merchant': merchant, 'dict': dict_, 'instapaper': instapaper, 'suguru': suguru,
          'slidepuzzle': slidepuzzle, 'knightstour': knightstour, 'nonogram': nonogram,
@@ -917,7 +929,7 @@ ICONS = {'web': web, 'hlreview': hlreview,'offlinemap': offlinemap, 'game2048': 
          'wordclock': wordclock, 'skytonight': skytonight, 'gamebook': gamebook,
          'tsumego': tsumego, 'textadv': textadv, 'wordhive': wordhive,
          'cryptogram': cryptogram, 'tarot': tarot, 'wordladder': wordladder,
-         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat, 'inkhome': inkhome, 'contacts': contacts}
+         'hashi': hashi, 'kakuro': kakuro, 'delve': delve, 'pianofollow': pianofollow, 'portwren': portwren, 'riverstead': riverstead, 'icebound': icebound, 'lastseen': lastseen, 'aichat': aichat, 'inkhome': inkhome, 'contacts': contacts, 'docdownloader': docdownloader}
 
 if __name__ == '__main__':
     for app in sys.argv[1:] or ICONS:

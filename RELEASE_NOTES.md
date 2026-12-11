@@ -1,10 +1,11 @@
 # v0.33.0
 
-Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120902**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map and Contacts **26111201** (API 2.26). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
+Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on build **26120902**. Instapaper, wallabag, RSS, Readwise, Hacker News, Wikipedia, Highlight Review and Web Browser need **26112401** or later (API 2.33), Piano Follow **26110501** (API 2.21), Weather, Calendar, Tasks and xkcd **26111201** (API 2.26), Offline Map and Contacts **26111201** (API 2.26), Doc. Downloader **26120701** (API 2.41). AI Chat and the reader buttons of Highlight Review, Anki and Notebook need firmware with API 2.39 or later.
 
 ## Changed
 
 - **New: Contacts, an offline address book with QR codes.** Import a .vcf or .csv file copied to `AppFiles/contacts/` (an export from your phone, Google Contacts or Outlook). A vCard shows how many contacts it has and which are already here; a CSV opens a check page first: each column with the value of a row and where it goes, guessed from the names row and changed with a tap, row by row, with the encoding (UTF-8, UTF-16, Western, Turkish) and the names row as switches. Search by name, company or number; edit, change a field's kind, add and delete (also with a long press in the list); Export all to a .vcf. A contact's page shows its QR code: a phone camera offers to add the contact. **Sleep screen** on a contact's page makes it the reader's sleep screen: a business card with the name, a large QR code, the job, phone and email.
+- **New: Doc. Downloader, files from shared links onto the reader.** Add **Yandex Disk** or **Google Drive** links shared as "anyone with the link", or **WebDAV** folders with your own login (Koofr, Nextcloud, ownCloud, a NAS), in the app (Settings > Add link) or as lines in `AppFiles/docdownloader/links.txt` (`yandex = Title | link`, `webdav = Title | address | user;password`). A link is listed once and kept on the card: search (in the open folder and its subfolders, case and accents ignored) and folders then work without the network; **File types** (e.g. `epub,pdf`) limits what is shown. A file's page shows a large cover (Yandex; PDFs and pictures on Drive), the arrow on a row downloads at once into Downloads, Documents or Public, in a folder named after the link; files over 8 MB come in 8 MB parts and continue after leaving the app. For WebDAV a free Koofr account with an app password works well. Only links you add are used. Needs **26120701** or later (API 2.41).
 
 ## Thanks
 
@@ -15,6 +16,7 @@ Idea for Contacts by [@Dtrieb](https://github.com/Dtrieb).
 | file | content |
 |---|---|
 | `contacts.xtapp` | Contacts 1.0.0 (new) |
+| `docdownloader.xtapp` | Doc. Downloader 1.0.0 (new) |
 | all other packages | unchanged since v0.32.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.

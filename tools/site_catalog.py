@@ -19,11 +19,11 @@ RELEASE = REPO + '/releases/latest/download/'
 STORE = 'https://xtapp-ai.xteink.cc/store'
 
 # the firmware an API version first came with; older APIs run on every build the apps support
-FIRMWARE = {'2.18': '26110201', '2.21': '26110501', '2.26': '26111201'}
+FIRMWARE = {'2.18': '26110201', '2.21': '26110501', '2.26': '26111201', '2.41': '26120701'}
 
 CATEGORIES = [
     ('read', 'Reading', ['rss', 'instapaper', 'wallabag', 'readwise', 'hackernews', 'xkcd', 'wikipedia', 'bookworm', 'hlreview', 'web']),
-    ('tools', 'Tools and lock screens', ['tasks', 'notebook', 'contacts', 'aichat', 'inkhome', 'timekeeper', 'calendar', 'weather', 'tbr', 'notes', 'calculator', 'offlinemap',
+    ('tools', 'Tools and lock screens', ['tasks', 'notebook', 'contacts', 'docdownloader', 'aichat', 'inkhome', 'timekeeper', 'calendar', 'weather', 'tbr', 'notes', 'calculator', 'offlinemap',
                                          'skytonight', 'litclock', 'wordclock']),
     ('learn', 'Learning', ['pianofollow', 'anki', 'dict', 'tarot']),
     ('stories', 'Stories', ['gamebook', 'textadv']),
@@ -98,7 +98,7 @@ def plain(md):
 AI = ('AI questions (optional)', True)
 SECTIONS = {'calendar': [('Adding a calendar', False)], 'rss': [AI], 'hackernews': [AI], 'instapaper': [('Setup', False), AI],
             'readwise': [AI], 'wallabag': [AI], 'web': [('Search engines', False), AI], 'tasks': [('Todoist, Google Tasks and TickTick', False)],
-            'calculator': [('Manual', True)]}
+            'calculator': [('Manual', True)], 'docdownloader': [('Writing links.txt by hand', False), ('WebDAV (Koofr, Nextcloud, NAS)', False)]}
 
 
 def slug_of(title):

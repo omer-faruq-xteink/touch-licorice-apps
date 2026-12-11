@@ -1,0 +1,16 @@
+{
+  "app_id": "docdownloader",
+  "display_name": "Doc. Downloader",
+  "version": "1.0.0",
+  "author": "omer-faruq",
+  "description": "Download files from shared Yandex Disk links: add links with a title, search every file name offline, see a cover, and save files to Downloads, Documents or Public.",
+  "entry": "index.lua",
+  "api": "2.41",
+  "permissions": [
+    "net",
+    "folders"
+  ],
+  "requires": [
+    "pointer"
+  ]
+}
