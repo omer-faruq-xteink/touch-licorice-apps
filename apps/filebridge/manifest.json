@@ -1,0 +1,16 @@
+{
+  "app_id": "filebridge",
+  "display_name": "File Bridge",
+  "version": "0.1.0",
+  "author": "omer-faruq",
+  "description": "Receive files from a Mac on the same Wi-Fi: the Mac's outbox is listed here, each file is downloaded in 64 KB pieces and can resume after a break.",
+  "entry": "index.lua",
+  "api": "2.41",
+  "permissions": [
+    "net",
+    "folders"
+  ],
+  "requires": [
+    "pointer"
+  ]
+}
