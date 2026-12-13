@@ -84,6 +84,7 @@ the [Worker setup](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools
 | **Notebook** | plain text notes written in blocks (Enter makes a new line; a long text goes on into the next block by itself), folders, tags, sorting and a search through all notes; kept as .txt files you can also edit on a computer |
 | **Contacts** | an offline address book: import .vcf and .csv files (a CSV is checked column by column first), search, edit and delete; a contact's QR code adds it to a phone in one tap; a contact can be the sleep screen, as a business card |
 | **Doc. Downloader** | files from shared Yandex Disk and Google Drive links and WebDAV folders (Koofr, Nextcloud): add links with a title, list a link once and search every file name offline, see a file's cover, and save files to Downloads, Documents or Public |
+| **File Bridge** | move files between the reader and a computer on the same Wi-Fi, with no cable: receive from the computer's outbox folder, send from the reader back to its inbox; large files resume where they stopped |
 | **Weather** | the forecast from Open-Meteo: now, the next hours and four days; can be the lock screen, which keeps itself up to date; needs firmware with API 2.26 |
 | **Calendar** | your Google (or any iCal) calendars in Day, Week, Month and Agenda views, and My calendar for events added on the reader (an .ics file); can be the lock screen, which syncs itself; needs firmware with API 2.26 |
 | **TBR Planner** | plan your to-be-read books: wishlist, dates, a month calendar, progress from the reader; can be the lock screen |
@@ -516,6 +517,10 @@ large cover; the arrow on a row downloads at once.
 Files go to Downloads, Documents or Public, in a folder named after the link; files over 8 MB come in
 8 MB parts, and leaving the app keeps the parts done so far. For WebDAV, a free Koofr account works
 well (step by step in the app's README). Only links you add are used. [More](apps/docdownloader/README.md)
+
+### File Bridge
+
+Move files between the reader and a computer on the same Wi-Fi, with no cable and no SD card swap. Receive downloads what the computer puts in its outbox folder into Public; Send copies a file from the reader back to the computer's inbox. Files move in 64 KB pieces, so a broken connection resumes where it stopped. The computer runs `tools/filebridge_server.py` (Python 3, standard library only) and shows a PIN each time it starts. [More](apps/filebridge/README.md)
 
 ### Web Browser
 
