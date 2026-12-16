@@ -53,6 +53,13 @@ for longer intervals or a list of your own) (firmware 26111201 or later, API 2.2
 app needs Wi-Fi only for these lists, and loads their code only once one is set up. Unticking a
 Google task needs firmware 26110201 or later (API 2.18).
 
+**Todoist filters**: your saved filters show as lists after your projects ("Todoist filter"), the
+starred ones first, at most 10 for an account and 100 tasks each. Late tasks come first, then by date
+and priority, each with its project. A tick there is the task's own: it is ticked in its project too. A new task needs a project, so Add
+is for project lists. A filter can be the lock screen like any list (`today | overdue` makes a good
+one), and then only that filter is fetched while the reader is locked. A filter of several queries
+("today, p1") shows them as one list. One that Todoist refuses says so; the others still sync.
+
 **Several accounts** of one service (personal and work) each get a file of their own,
 `todoist-NAME.txt`, `google-NAME.txt` or `ticktick-NAME.txt`; NAME marks their lists ("Google (work)"). An account that
 fails (a token no longer accepted) keeps its lists as they were and does not stop the others; the

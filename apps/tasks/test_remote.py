@@ -36,7 +36,23 @@ def todoist_state():
     return {'projects': [{'id': 'p2', 'name': 'Home', 'child_order': 1, 'inbox_project': False, 'is_archived': False},
                          {'id': 'p1', 'name': 'Inbox', 'child_order': 0, 'inbox_project': True, 'is_archived': False},
                          {'id': 'p9', 'name': 'Old', 'child_order': 2, 'is_archived': True}],
-            'tasks': tasks, 'next': 100}
+            'tasks': tasks, 'next': 100, 'filters': [], 'lang': 'en', 'sync': 200}
+
+
+def todoist_filter(query, lang):
+    """the tasks of one filter query, or None when Todoist refuses it (commas are not supported there)"""
+    if re.search(r'(?<!\\),', query) or query == 'nonsense':
+        return None
+    due = lambda t: (t['due'] or {}).get('date', '')[:10]  # noqa: E731
+    if query in ('today | overdue', 'bugün') and (query != 'bugün' or lang == 'tr'):
+        return [t for t in T['tasks'] if due(t) and due(t) <= '2026-11-09']
+    if query == 'p1':
+        return [t for t in T['tasks'] if t.get('priority') == 4]
+    if query == 'search: a\\, b':
+        return [t for t in T['tasks'] if 'a, b' in t['content']]
+    if query == 'all':
+        return list(T['tasks'])
+    return None
 
 
 T = todoist_state()
@@ -62,6 +78,17 @@ def todoist(method, path, q, body, h):
     if method == 'GET' and path == '/tasks':
         assert int(q['limit']) <= 50
         return 200, json.dumps(page(T['tasks'], q.get('cursor'), int(q['limit'])))
+    if method == 'GET' and path == '/tasks/filter':
+        assert int(q['limit']) <= 50 and len(q['query']) <= 1024
+        hit = todoist_filter(q['query'], q.get('lang'))
+        if hit is None:
+            return 400, '{"error":"Invalid argument value","http_code":400}'
+        return 200, json.dumps(page(hit, q.get('cursor'), int(q['limit'])))
+    if method == 'POST' and path == '/sync':
+        assert h['content-type'] == 'application/x-www-form-urlencoded'
+        f = {k: v[0] for k, v in urllib.parse.parse_qs(body).items()}
+        assert f['sync_token'] == '*' and json.loads(f['resource_types']) == ['filters', 'user'], f
+        return T['sync'], json.dumps({'filters': T['filters'], 'user': {'lang': T['lang'], 'email': 'me@example.com'}, 'sync_token': 'x'})
     m = re.match(r'^/tasks/([^/]+)/(close|reopen)$', path)
     if method == 'POST' and m:
         t = next((x for x in T['tasks'] if x['id'] == m.group(1)), None)
@@ -582,5 +609,144 @@ flush()
 re_ = [c for c in calls if c[1].endswith('/open/v1/task/tt2')]
 assert re_ and json.loads(re_[0][2]) == {'id': 'tt2', 'projectId': 'tp1', 'status': 0}, calls
 assert TT['tasks']['tp1'][1]['status'] == 0
+
+# ---------------------------------------------------------------- Todoist's saved filters
+def td_calls(part): return [c for c in calls if c[1].startswith('https://api.todoist.com') and part in c[1]]
+def lists_py(): return to_py(L.eval('__TEST.api.remote().lists()'))
+def list_named(name): return next(x for x in lists_py() if x['name'] == name and x['acc'] == 'todoist')
+def query_of(c): return urllib.parse.parse_qs(urllib.parse.urlparse(c[1]).query)['query'][0]
+
+
+def fl(fid, name, query, order, **kw):
+    return dict({'id': fid, 'name': name, 'query': query, 'item_order': order, 'is_deleted': False, 'is_favorite': False, 'is_frozen': False}, **kw)
+
+
+def task(tid, text, pid, due=None, prio=1, order=1):
+    return {'id': tid, 'content': text, 'project_id': pid, 'child_order': order, 'checked': False, 'parent_id': None, 'priority': prio,
+            'due': due and {'date': due, 'is_recurring': False, 'string': due}}
+
+
+TOKEN = 'tdTOKEN123'
+T = todoist_state()
+T['tasks'] = [task('a1', 'Milk', 'p1', '2026-11-09'), task('a2', 'Taxes', 'p2', '2026-11-03', 4),
+              task('a3', 'Call Ann', 'p2', '2026-11-09T09:00:00', 4, 5), task('a4', 'Someday', 'p2', None, 4), task('a5', 'x a, b', 'p1')]
+T['filters'] = [fl('1', 'Important', 'p1', 1), fl('2', 'Gone', 'all', 2, is_deleted=True), fl('3', 'Broken', 'nonsense', 3),
+                fl('4', 'My day', 'today | overdue', 4, is_favorite=True), fl('5', 'Two parts', 'p1, today | overdue', 5),
+                fl('6', 'Frozen', 'all', 6, is_frozen=True), fl('7', 'Comma', 'search: a\\, b', 7)]
+files['todoist.txt'] = TOKEN + '\n'
+calls.clear()
+g.tap_label('Sources'); g.tap_label('Read files')
+flush()
+n = [x['name'] for x in lists_py() if x['acc'] == 'todoist']
+assert n == ['Inbox', 'Home', 'My day', 'Important', 'Broken', 'Two parts', 'Comma'], n      # projects, then filters, starred first
+assert len(td_calls('/api/v1/sync')) == 1 and len(td_calls('/tasks/filter')) == 6, td_calls('/tasks/filter')
+assert 'p1, today | overdue' not in [query_of(c) for c in td_calls('/tasks/filter')]
+assert all('lang=' not in c[1] for c in td_calls('/tasks/filter'))
+# late first, then by date, then by priority, undated last; the project of each
+assert [(i['text'], i['proj']) for i in list_named('My day')['items']] == [('Taxes', 'Home'), ('Call Ann', 'Home'), ('Milk', 'Inbox')], list_named('My day')
+assert [i['text'] for i in list_named('Important')['items']] == ['Taxes', 'Call Ann', 'Someday']
+# a filter of several queries: each asked for, a task in both shown once
+assert [i['text'] for i in list_named('Two parts')['items']] == ['Taxes', 'Call Ann', 'Milk', 'Someday']
+assert [i['text'] for i in list_named('Comma')['items']] == ['x a, b']                       # \, is part of a query
+# one Todoist refuses says so; the account is fine
+assert list_named('Broken')['err'] and list_named('Broken')['items'] == []
+t = []
+for _ in range(3):
+    t += g.texts()
+    L.execute("on_input(ctx, {type='pointer', phase='up', gesture='swipe_up', x=200, y=400})")
+for _ in range(3):
+    L.execute("on_input(ctx, {type='pointer', phase='up', gesture='swipe_down', x=200, y=400})")
+assert 'Todoist filter, 3 to do' in ' '.join(t) and any('Todoist filter' in x and 'refused' in x for x in t), t
+assert not any('failed' in x for x in t), t
+open_list('My day')
+t = g.texts()
+assert any(x.startswith('Home, late 6 days') for x in t) and any(x.startswith('Inbox, due today') for x in t), t
+# nothing is added to a filter
+k = int(L.eval('#inputs'))
+g.tap_label('Add')
+assert int(L.eval('#inputs')) == k and any('project list' in x for x in g.texts()), g.texts()
+# a tick there is the task's: also in its project, sent once
+calls.clear()
+tick_text('Taxes')
+assert next(i for i in list_named('Home')['items'] if i['text'] == 'Taxes')['done'] is True
+assert next(i for i in list_named('Important')['items'] if i['text'] == 'Taxes')['done'] is True
+tick_text('Taxes')
+assert next(i for i in list_named('Home')['items'] if i['text'] == 'Taxes')['done'] is False
+tick_text('Taxes')
+online[0] = False
+flush()
+online[0] = True
+g.restart()                                               # kept between visits: filter, project names, the tick
+assert list_named('My day')['filter'] is True and list_named('My day')['items'][0]['proj'] == 'Home'
+assert next(i for i in list_named('Home')['items'] if i['text'] == 'Taxes')['done'] is True
+flush()
+assert len(td_calls('/tasks/a2/close')) == 1 and 'Taxes' not in json.dumps(lists_py())       # sent once
+# Reading Home's file names a task once, not once more for each filter
+L.execute("today_text = nil; ctx.files.folder = function(self, name) return { mkdir = function() return true end, "
+          "write = function(_, n, s) today_text = s; return true end } end")
+g.tap_label('Sync'); flush()
+assert str(G.today_text).count('\tCall Ann\n') == 1 and str(G.today_text).count('\tMilk\n') == 1, str(G.today_text)
+
+# the lock screen on a filter: one request for that filter only, the other lists kept
+open_list('My day')
+g.tap_label('List')
+t = ' '.join(g.texts())
+assert 'A filter in Todoist' in t, t
+g.tap_label('Lock screen'); g.tap_label('Every hour')
+assert 'lock=todoist:f:4' in g.store['settings.txt'] and g.store['lock.txt'].startswith('My day\nCall Ann\nMilk'), g.store['lock.txt']
+L.execute("app_clock = ctx.clock.now; now_sec = 1794200000 + 2 * 3600; ctx.clock.now = function(self) local d = os.date('!*t', now_sec); "
+          "return { epoch_sec = now_sec, valid = true, year = d.year, month = d.month, day = d.day, hour = d.hour, minute = d.min, second = d.sec } end")
+G.store['remote_synced.txt'] = '1794200000'
+T['tasks'].append(task('a6', 'Pay the bill', 'p1', '2026-11-08'))
+calls.clear()
+t = lock_session()
+assert len(calls) == 1 and query_of(calls[0]) == 'today | overdue', calls
+assert g.store['lock.txt'] == 'My day\nPay the bill\nCall Ann\nMilk' and 'Pay the bill' in t and lock_done() == 1, t
+kept = json.loads(g.store['remote.json'])
+assert [x['name'] for x in kept if x['acc'] == 'todoist'] == ['Inbox', 'Home', 'My day', 'Important', 'Broken', 'Two parts', 'Comma'], kept
+assert next(i for x in kept if x['name'] == 'My day' for i in x['items'] if i['text'] == 'Pay the bill')['proj'] == 'Inbox'
+# on a project: no filters asked for, they are kept
+G.store['settings.txt'] = G.store['settings.txt'].replace('lock=todoist:f:4', 'lock=todoist:p1')
+L.execute('now_sec = now_sec + 2 * 3600')
+calls.clear()
+t = lock_session()
+assert calls and not td_calls('/filter') and not td_calls('/sync') and 'Pay the bill' in t, calls
+assert 'My day' in [x['name'] for x in json.loads(g.store['remote.json'])]
+G.store['settings.txt'] = G.store['settings.txt'].replace('lock=todoist:p1', 'lock=')
+L.execute('ctx.clock.now = app_clock; ctx.lock = nil')
+g.restart()
+flush()
+
+# filters written in the account's language; one in English still works there
+T['lang'] = 'tr'
+T['filters'] = [fl('8', 'Bugün', 'bugün', 1), fl('9', 'Important', 'p1', 2)]
+calls.clear()
+g.tap_label('Sync'); flush()
+assert [c[1].split('lang=')[1] for c in td_calls('/tasks/filter')] == ['tr', 'tr']
+assert [i['text'] for i in list_named('Bugün')['items']] == ['Pay the bill', 'Call Ann', 'Milk'] and not list_named('Bugün').get('err')
+# the filters do not come (a server error): the old ones stay, the projects are fresh
+T['sync'] = 500
+T['tasks'].append(task('a7', 'New one', 'p1'))
+g.tap_label('Sync'); flush()
+assert 'Bugün' in names() and any(i['text'] == 'New one' for i in list_named('Inbox')['items'])
+T['sync'] = 200
+# at most 10 filters, at most 100 tasks of one
+T['lang'] = 'en'
+T['tasks'] += [task('m%d' % k, 'many %d' % k, 'p2') for k in range(300)]
+T['filters'] = [fl('f%d' % k, 'F%d' % k, 'p1', k) for k in range(14)]
+T['filters'][3]['query'] = 'all'
+calls.clear()
+g.tap_label('Sync'); flush()
+n = [x for x in lists_py() if x.get('filter')]
+assert len(n) == 10 and len(next(x for x in n if x['name'] == 'F3')['items']) == 100, [(x['name'], len(x['items'])) for x in n]
+# the saved copy stays under the reader's 262144 bytes a file: without the filters' tasks when it must
+assert len(g.store['remote.json']) <= 262144
+T['tasks'] += [task('w%d' % k, 'wide %d ' % k + 'x' * 180, 'p2', '2026-11-01') for k in range(800)]
+T['filters'] = [fl('g%d' % k, 'G%d' % k, 'all', k) for k in range(10)]
+g.tap_label('Sync'); flush()
+assert len(list_named('G1')['items']) == 100
+kept = json.loads(g.store['remote.json'])
+assert len(g.store['remote.json']) <= 262144, len(g.store['remote.json'])
+assert next(x for x in kept if x['name'] == 'G1')['items'] == [] and len(next(x for x in kept if x['name'] == 'Home')['items']) > 1000
 g.no_err()
 print('tasks remote tests passed')

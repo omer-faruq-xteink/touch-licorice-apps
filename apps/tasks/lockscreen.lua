@@ -116,9 +116,9 @@ local function try_sync(key, every)
     R.load()
   end)
   if not ok or not R.configured() then return end
-  local acc = key:match('^(.-):')
+  local acc, rid = key:match('^(.-):(.*)$')
   pending = true
-  pcall(function() R.sync(acc) end)
+  pcall(function() R.sync(acc, rid) end)
   if not R.busy() then pending = false end            -- nothing went out
 end
 

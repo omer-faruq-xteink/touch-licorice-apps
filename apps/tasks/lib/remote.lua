@@ -12,7 +12,8 @@
 -- and deleted from the card: todoist.txt or todoist-NAME.txt (the API token), google.txt or
 -- google-NAME.txt (client_id, client_secret, refresh_token); NAME tells two accounts of one
 -- service apart ("Google (work)"). A Todoist token can also be typed in Sources.
--- Todoist: REST API v1 (https://api.todoist.com/api/v1), a personal API token.
+-- Todoist: REST API v1 (https://api.todoist.com/api/v1), a personal API token. Its saved filters show
+-- as lists after the projects (rid "f:ID", filter = true): the tasks each one matches, from any project.
 -- TickTick: its Open API (https://api.ticktick.com/open/v1) with the user's own app from
 -- developer.ticktick.com: ticktick.txt holds an access token (got on a computer with curl), or the
 -- app's client_id and client_secret and a sign-in code, which the reader trades for a token when
@@ -39,7 +40,8 @@ return function(env)
   local NAMES = { todoist = 'Todoist', google = 'Google', ticktick = 'TickTick' }
 
   local accounts = {}       -- { { id, src, label, token | g_id, g_secret, g_refresh, g_access, g_exp } }
-  local rlists = {}         -- { { acc, src, rid, name, items = { { text, done, rid, depth, due, rec } } } }
+  local rlists = {}         -- { { acc, src, rid, name, items = { { text, done, rid, depth, due, rec } } } }; a
+                            -- Todoist filter also has filter, query, lang, err; its items proj (the project's name)
   local pending = {}        -- { { acc, src, op = close|reopen|add, list, item, text } }
   local errors = {}         -- account id -> what went wrong in the last sync
   local busy = false
@@ -58,7 +60,7 @@ return function(env)
   local function str(v) return type(v) == 'string' and v or (type(v) == 'number' and tostring(math.tointeger(v) or v)) or nil end
 
   local function urlenc(s)
-    return (tostring(s):gsub('[^%w%-%._~]', function(c) return string.format('%%%02X', c:byte()) end))
+    return (tostring(s):gsub('[^A-Za-z0-9%-%._~]', function(c) return string.format('%%%02X', c:byte()) end))
   end
 
   local function now_sec()
@@ -110,7 +112,17 @@ return function(env)
   end
 
   local function save_lists()
-    kit.write('remote.json', json_enc(rlists) or '[]')
+    local s = json_enc(rlists) or '[]'
+    if #s > 262144 then
+      -- more than a file may hold: the filters' tasks (they are in their projects too) wait for the next sync
+      local slim = {}
+      for i, l in ipairs(rlists) do
+        slim[i] = not l.filter and l or { acc = l.acc, src = l.src, rid = l.rid, name = l.name, filter = true,
+                                          query = l.query, lang = l.lang, err = l.err, items = {} }
+      end
+      s = json_enc(slim) or '[]'
+    end
+    kit.write('remote.json', s)
     kit.write('remote_pending.json', #pending > 0 and (json_enc(pending) or '[]') or '[]')
   end
 
@@ -132,10 +144,11 @@ return function(env)
         for _j, it in ipairs(type(x.items) == 'table' and x.items or {}) do
           if type(it) == 'table' and type(it.text) == 'string' then
             items[#items + 1] = { text = it.text, done = it.done == true, rid = str(it.rid), depth = tonumber(it.depth) or 0,
-                                  due = str(it.due), rec = str(it.rec) }
+                                  due = str(it.due), rec = str(it.rec), proj = str(it.proj) }
           end
         end
-        rlists[#rlists + 1] = { acc = str(x.acc), src = x.src, rid = str(x.rid), name = x.name, items = items }
+        rlists[#rlists + 1] = { acc = str(x.acc), src = x.src, rid = str(x.rid), name = x.name, items = items,
+                                filter = x.filter == true or nil, query = str(x.query), lang = str(x.lang), err = str(x.err) }
       end
     end
     local p = json_dec(kit.read('remote_pending.json'))
@@ -381,14 +394,22 @@ return function(env)
     return nil
   end
 
+  -- a Todoist task can be in its project and in several filters: ticked in one, ticked in all
+  local function mark(acc, src, list_rid, item_rid, done)
+    for _k, l in ipairs(rlists) do
+      if l.acc == acc and (l.rid == list_rid or src == 'todoist') then
+        for _j, it in ipairs(l.items) do if it.rid == item_rid then it.done = done end end
+      end
+    end
+  end
+
   -- the changes still waiting, laid over freshly fetched lists
   local function apply_pending()
     for _k, op in ipairs(pending) do
-      local l, it = find(op.acc, op.list, op.item)
-      if l then
-        if op.op == 'add' then l.items[#l.items + 1] = { text = op.text, done = false, depth = 0 }
-        elseif it then it.done = op.op == 'close' end
-      end
+      if op.op == 'add' then
+        local l = find(op.acc, op.list)
+        if l then l.items[#l.items + 1] = { text = op.text, done = false, depth = 0 } end
+      else mark(op.acc, op.src, op.list, op.item, op.op == 'close') end
     end
   end
 
@@ -489,23 +510,128 @@ return function(env)
     return date and date:sub(1, 10) or nil, (d.is_recurring == true) and str(d.string) or nil
   end
 
-  local function queue_todoist(a)
+  local MAX_FILTERS = 10           -- a request or more each, in every sync
+  local MAX_FILTER_TASKS = 100
+  local NO_DATE = '9999'
+
+  -- a saved filter can hold several queries, "today, p1"; the API takes one at a time. "\," is a comma
+  -- inside a query.
+  local function filter_parts(q)
+    local out, cur, i = {}, '', 1
+    local function put()
+      cur = cur:gsub('^%s+', ''):gsub('%s+$', '')
+      if cur ~= '' then out[#out + 1] = cur end
+      cur = ''
+    end
+    while i <= #q do
+      local ch = q:sub(i, i)
+      if ch == '\\' and i < #q then cur = cur .. q:sub(i, i + 1); i = i + 1
+      elseif ch == ',' then put()
+      else cur = cur .. ch end
+      i = i + 1
+    end
+    put()
+    return out
+  end
+
+  -- only: nil fetches everything; the rid of one list (the lock screen's short session) only what that
+  -- list needs: a filter its own query, a project the projects without the filters
+  local function queue_todoist(a, only)
     local projects, tasks = {}, {}
-    local function page(path, sink, cursor, done_fn)
-      local url = TODOIST .. path .. '?limit=50' .. (cursor and ('&cursor=' .. urlenc(cursor)) or '')
+    -- o (filters): more = the query's parameters, max = tasks at most, on_err(status) instead of failing
+    local function page(path, sink, cursor, done_fn, o)
+      o = o or {}
+      local url = TODOIST .. path .. '?limit=50' .. (o.more or '') .. (cursor and ('&cursor=' .. urlenc(cursor)) or '')
       send({ url = url, headers = headers(a, false) }, function(res)
         if offline(res) then return false end
+        local d = res.status == 200 and json_dec(res.body) or nil
+        if type(d) ~= 'table' and o.on_err then o.on_err(res.status) return end
         if res.status == 401 or res.status == 403 then fail(a, 'the token was not accepted') return false end
-        local d = json_dec(res.body)
-        if res.status ~= 200 or type(d) ~= 'table' then fail(a, 'HTTP ' .. tostring(res.status)) return false end
+        if type(d) ~= 'table' then fail(a, 'HTTP ' .. tostring(res.status)) return false end
         for _k, x in ipairs(type(d.results) == 'table' and d.results or {}) do sink[#sink + 1] = x end
         local nxt = str(d.next_cursor)
-        if nxt and nxt ~= '' and #sink < 2000 then
-          table.insert(queue, 1, { acc = a.id, fn = function() page(path, sink, nxt, done_fn) end })
+        if nxt and nxt ~= '' and #sink < (o.max or 2000) then
+          table.insert(queue, 1, { acc = a.id, fn = function() page(path, sink, nxt, done_fn, o) end })
         else
           done_fn()
         end
       end)
+    end
+
+    -- one filter: its queries one after another, the tasks in one list by date and priority
+    local function fetch_filter(f, names, put)
+      local parts, raw, seen, err = filter_parts(f.query), {}, {}, nil
+      local function part(k, lang)
+        local sink = {}
+        local function next_part()
+          if parts[k + 1] then
+            table.insert(queue, 1, { acc = a.id, fn = function() part(k + 1, f.lang) end })
+            return
+          end
+          table.sort(raw, function(x, y)
+            if x.at ~= y.at then return x.at < y.at end
+            if x.prio ~= y.prio then return x.prio > y.prio end
+            return x.n < y.n
+          end)
+          local items = {}
+          for i = 1, math.min(#raw, MAX_FILTER_TASKS) do
+            local t = raw[i]
+            items[i] = { text = t.text, done = false, rid = t.rid, depth = 0, due = t.due, rec = t.rec, proj = t.proj }
+          end
+          put({ acc = a.id, src = 'todoist', rid = f.rid, name = f.name, filter = true, query = f.query, lang = f.lang,
+                err = err, items = items })
+        end
+        page('/tasks/filter', sink, nil, function()
+          for _k, t in ipairs(sink) do
+            local id = str(t.id)
+            if id and not seen[id] and type(t.content) == 'string' and t.checked ~= true then
+              seen[id] = true
+              local due, rec = todoist_due(t.due)
+              raw[#raw + 1] = { text = t.content, rid = id, due = due, rec = rec, proj = names[str(t.project_id) or ''],
+                                at = (type(t.due) == 'table' and str(t.due.date) or NO_DATE):sub(1, 10),
+                                prio = tonumber(t.priority) or 1, n = #raw }
+            end
+          end
+          next_part()
+        end, { more = '&query=' .. urlenc(parts[k]) .. (lang and ('&lang=' .. urlenc(lang)) or ''), max = MAX_FILTER_TASKS,
+               on_err = function(status)
+          -- a query typed in English on an account in another language
+          if status == 400 and lang then
+            table.insert(queue, 1, { acc = a.id, fn = function() part(k, nil) end })
+            return
+          end
+          err = status == 400 and 'refused by Todoist' or ('not fetched (HTTP ' .. tostring(status) .. ')')
+          next_part()
+        end })
+      end
+      part(1, f.lang)
+    end
+
+    local function old(is_filter)
+      local out = {}
+      for _k, l in ipairs(rlists) do
+        if l.acc == a.id and (l.filter == true) == is_filter then out[#out + 1] = l end
+      end
+      return out
+    end
+
+    if only and only:sub(1, 2) == 'f:' then
+      local f = find(a.id, only)
+      if not (f and f.query and #filter_parts(f.query) > 0) then return end
+      queue[#queue + 1] = { acc = a.id, fn = function()
+        local names = {}
+        for _k, l in ipairs(old(false)) do names[l.rid or ''] = l.name end
+        fetch_filter(f, names, function(new)
+          for _k, l in ipairs(rlists) do
+            if l.acc == a.id then
+              if l == f and new.err then new.items = f.items end
+              fresh[#fresh + 1] = l == f and new or l
+            end
+          end
+          got[a.id] = true
+        end)
+      end }
+      return
     end
     queue[#queue + 1] = { acc = a.id, fn = function() page('/projects', projects, nil, function() end) end }
     queue[#queue + 1] = { acc = a.id, fn = function()
@@ -532,6 +658,50 @@ return function(env)
                                 items = tree(by[pid] or {}, function(t) return t.order end) }
         end
         got[a.id] = true
+        if only then for _k, l in ipairs(old(true)) do fresh[#fresh + 1] = l end end
+      end)
+    end }
+    if only then return end
+    -- the saved filters (the starred first), and the language they are written in
+    queue[#queue + 1] = { acc = a.id, fn = function()
+      send({ url = TODOIST .. '/sync', method = 'POST',
+             headers = { authorization = 'Bearer ' .. (a.token or ''), ['content-type'] = 'application/x-www-form-urlencoded' },
+             body = 'sync_token=*&resource_types=' .. urlenc('["filters","user"]') }, function(res)
+        if offline(res) then return false end
+        local d = res.status == 200 and json_dec(res.body) or nil
+        if type(d) ~= 'table' then
+          errors[a.id] = 'the filters did not come (HTTP ' .. tostring(res.status) .. ')'
+          for _k, l in ipairs(old(true)) do fresh[#fresh + 1] = l end
+          return
+        end
+        local lang = type(d.user) == 'table' and str(d.user.lang) or nil
+        if lang == 'en' then lang = nil end
+        local names, fs = {}, {}
+        for _k, p in ipairs(projects) do names[str(p.id) or ''] = str(p.name) end
+        for _k, f in ipairs(type(d.filters) == 'table' and d.filters or {}) do
+          local id, name, query = str(f.id), str(f.name), str(f.query)
+          if id and name and query and f.is_deleted ~= true and f.is_frozen ~= true and #filter_parts(query) > 0 then
+            fs[#fs + 1] = { rid = 'f:' .. id, name = name, query = query, lang = lang, star = f.is_favorite == true,
+                            order = tonumber(f.item_order) or 0, key = str(f.order_key) or '', n = #fs }
+          end
+        end
+        table.sort(fs, function(x, y)
+          if x.star ~= y.star then return x.star end
+          if x.order ~= y.order then return x.order < y.order end
+          if x.key ~= y.key then return x.key < y.key end
+          return x.n < y.n
+        end)
+        for i = math.min(#fs, MAX_FILTERS), 1, -1 do
+          local f = fs[i]
+          table.insert(queue, 1, { acc = a.id, fn = function()
+            fetch_filter(f, names, function(new)
+              -- not fetched this time (too many requests, a server error): what it had
+              local was = new.err and new.err:find('HTTP', 1, true) and find(a.id, f.rid)
+              if was and #new.items == 0 then new.items = was.items end
+              fresh[#fresh + 1] = new
+            end)
+          end })
+        end
       end)
     end }
   end
@@ -701,8 +871,8 @@ return function(env)
   end
 
   -- send the waiting changes, then fetch every list again; account by account (only: one account's
-  -- id, as the lock screen syncs only the account of the list it shows)
-  function R.sync(only)
+  -- id, as the lock screen syncs only the account of the list it shows; rid: that list)
+  function R.sync(only, rid)
     if busy or not R.configured() then return end
     if not ctx.net then status = 'No network access'; return end
     busy, queue, fresh, got, errors = true, {}, {}, {}, {}
@@ -711,7 +881,7 @@ return function(env)
     for _k, a in ipairs(accounts) do
       if ready(a) and (not only or a.id == only) then
         queue_ops(a)
-        if a.src == 'todoist' then queue_todoist(a)
+        if a.src == 'todoist' then queue_todoist(a, rid)
         elseif a.src == 'ticktick' then queue_ticktick(a)
         else queue_google(a) end
       end
@@ -755,6 +925,7 @@ return function(env)
   function R.tick(l, it)
     if not it.rid then return end            -- an item added here and not synced yet
     it.done = not it.done
+    mark(l.acc, l.src, l.rid, it.rid, it.done)
     -- untick before the tick was sent: the two cancel out
     for i, op in ipairs(pending) do
       if op.acc == l.acc and op.item == it.rid and (op.op == 'close' or op.op == 'reopen') then
@@ -768,6 +939,7 @@ return function(env)
   end
 
   function R.add(l, text)
+    if l.filter then return end            -- a filter only finds tasks; a new one needs a project
     l.items[#l.items + 1] = { text = text, done = false, depth = 0 }
     push({ acc = l.acc, src = l.src, op = 'add', list = l.rid, text = text })
   end

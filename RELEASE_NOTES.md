@@ -4,13 +4,14 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 ## Changed
 
-Nothing yet.
+- **Tasks 1.5.0: Todoist filters.** Your saved Todoist filters show as lists after your projects, the starred ones first (up to 10 for an account, 100 tasks each), with nothing new to set up. Late tasks come first, then by date and priority, each with its project; a tick there also ticks the task in its project. A filter can be the lock screen, such as `today | overdue`. Create and change filters in Todoist; add new tasks in a project list.
 
 ## Files
 
 | file | content |
 |---|---|
-| all packages | unchanged since v0.33.0 |
+| `tasks.xtapp` | Tasks 1.5.0 |
+| all other packages | unchanged since v0.33.0 |
 
 All packages are included so one release has everything. `SHA256SUMS.txt` has the checksums.
 

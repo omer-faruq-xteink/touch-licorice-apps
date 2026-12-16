@@ -55,6 +55,8 @@ local function all()
   for _k, l in ipairs(R.lists()) do out[#out + 1] = l end
   return out
 end
+-- "Todoist", "Todoist filter", "Google (work)"
+local function src_label(l) return R.label(l) .. (l.filter and ' filter' or '') end
 local function key_of(l) return l.src and ((l.acc or l.src) .. ':' .. tostring(l.rid)) or l.name end
 local function current() return all()[cur] or lists[1] end
 
@@ -214,7 +216,8 @@ local function write_today()
   end
   if R then
     for _k, l in ipairs(R.lists()) do
-      for _j, it in ipairs(l.items or {}) do
+      -- a filter's tasks are in their projects already
+      for _j, it in ipairs(l.filter and {} or l.items or {}) do
         if not it.done then add(type(it.due) == 'string' and it.due:match('^%d%d%d%d%-%d%d%-%d%d') or '-', it.text) end
       end
     end
@@ -404,7 +407,8 @@ end
 local function list_menu(k)
   local l = all()[k]
   if l.src then
-    kit.show({ title = l.name, lines = { 'A list in ' .. remote().label(l) .. ': rename or delete it there.',
+    kit.show({ title = l.name, lines = { l.filter and ('A filter in ' .. remote().label(l) .. ' (' .. kit.short(l.query or '', 60) .. '): change it there.')
+                                           or ('A list in ' .. remote().label(l) .. ': rename or delete it there.'),
                                          lock_name == key_of(l) and ('This list is on the lock screen' .. (LOCK_NET and (', ' .. every_text(lock_every)) or '') .. '.')
                                            or 'Lock screen: its open items when the reader locks.' },
                rows = { { { lock_name == key_of(l) and 'Lock screen off' or 'Lock screen',
@@ -549,8 +553,9 @@ function on_draw(c, gg)
       local l = current()
       local open, done = counts(l)
       gg:text(12, 12, kit.short(l.name, 26), { font = kit.font('large') })
-      gg:text(12, 52, open .. ' to do, ' .. done .. ' done' .. (l.src and ('    ' .. R.label(l)) or '') ..
-              (lock_name == key_of(l) and '    on the lock screen' or ''), { font = kit.font('small') })
+      gg:text(12, 52, l.err and (src_label(l) .. ': ' .. l.err) or
+              (open .. ' to do, ' .. done .. ' done' .. (l.src and ('    ' .. src_label(l)) or '') ..
+               (lock_name == key_of(l) and '    on the lock screen' or '')), { font = kit.font('small') })
     end
     gg:line(0, 88, W, 88)
     if kit.modal() then kit.draw_modal(gg); return end
@@ -562,8 +567,9 @@ function on_draw(c, gg)
       if screen == 'lists' then
         local open, done = counts(r)
         gg:text(20, y + 8, kit.short(r.name, 30), { font = kit.font('medium') })
-        gg:text(20, y + 36, (r.src and (R.label(r) .. ', ') or '') .. open .. ' to do, ' .. done .. ' done' ..
-                (lock_name == key_of(r) and ', lock screen' or ''), { font = kit.font('small') })
+        gg:text(20, y + 36, r.err and (src_label(r) .. ': ' .. r.err) or
+                ((r.src and (src_label(r) .. ', ') or '') .. open .. ' to do, ' .. done .. ' done' ..
+                 (lock_name == key_of(r) and ', lock screen' or '')), { font = kit.font('small') })
       else
         -- a service's sub-item is drawn further in
         local ind = 24 * (r.depth or 0)
@@ -571,6 +577,8 @@ function on_draw(c, gg)
         local f = kit.font('medium')
         local tx, tw = 64 + ind, W - 90 - ind
         local status = r.every and repeat_status(r) or ((r.due or r.rec) and due_status(r)) or nil
+        -- in a filter: the project each task is in
+        if r.proj then status = kit.short(kit.short(r.proj, 20) .. (status and (', ' .. status) or ''), 44) end
         if status then
           -- one line of text, the repeat or the date under it
           local s = r.text
@@ -588,7 +596,11 @@ function on_draw(c, gg)
       end
       gg:line(12, y + ROW_H - 2, W - 12, y + ROW_H - 2)
     end
-    if #rs == 0 then gg:text(20, TOP + 20, screen == 'lists' and 'No lists.' or 'Nothing to do. Add something.', { font = kit.font('medium') }) end
+    if #rs == 0 then
+      local l = screen == 'list' and current() or nil
+      gg:text(20, TOP + 20, not l and 'No lists.' or (l.filter and (l.err and 'Check this filter in Todoist.' or 'Nothing matches this filter.'))
+              or 'Nothing to do. Add something.', { font = kit.font('medium') })
+    end
     if pp < ROWS then
       gg:text(20, PAGE_Y + 14, top .. '-' .. math.min(#rs, top + pp - 1) .. ' of ' .. #rs, { font = kit.font('medium') })
       kit.button(gg, PREV_BTN.x, PREV_BTN.y, PREV_BTN.w, PREV_BTN.h, 'Prev', { font = 'medium', line_width = top > 1 and 2 or 1 })
@@ -620,11 +632,12 @@ local function press(b)
                                           'In a list: tap the box to tick an item, tap its text (or long-press) to edit, move or delete it.',
                                           'Repeat (in that menu): a ticked item comes back when it is due again, such as every week or every 3 months.',
                                           'The lists are the file lists.txt in ' .. kit.storage_dir('XTApps/tasks/files') .. '/: "# name" and "[ ] item" lines.',
-                                          'Sources: your Todoist and Google Tasks lists after these; tick and add items here, Sync fetches them again.' },
+                                          'Sources: your Todoist lists and filters, Google Tasks and TickTick lists after these; tick and add items here, Sync fetches them again.' },
                rows = { { { 'Close', kit.close } } }, cancel = kit.close })
   elseif b == 'Back' then screen, top, open_key = 'lists', 1, nil
   elseif b == 'Add' then
     local l = current()
+    if l.filter then msg = 'Add it in a project list.'; return end
     ask('New item', '', function(s)
       if l.src then remote().add(l, s); return end
       local items = l.items; items[#items + 1] = { text = s, done = false }
