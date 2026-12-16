@@ -105,8 +105,9 @@
     "listing_id": "u_1dcf5bd2c0c445d4afe509000dd2efcc",
     "project_id": "1522ee15-1461-4730-bdfc-b9e8843b9d24",
     "release_version": "1.0.0",
-    "status": "in review",
-    "submitted": "2026-12-10"
+    "status": "published",
+    "submitted": "2026-12-10",
+    "live_version": "1.0.0"
   },
   "cryptogram": {
     "name": "Cryptogram",
@@ -214,8 +215,8 @@
     "listing_id": "u_56f8a9cbd3474e03a26568413670019f",
     "project_id": "3e9e48ff-6c2c-4dcb-83d2-d136d2d6ffc3",
     "release_version": "1.1.0",
-    "status": "in review",
-    "live_version": "1.0.0",
+    "status": "published",
+    "live_version": "1.1.0",
     "submitted": "2026-12-10"
   },
   "instapaper": {
@@ -354,8 +355,8 @@
     "listing_id": "u_bd72b15b5cfc4dfaa808ab9e6958fb25",
     "project_id": "7f57203c-f82e-4665-88e8-549f97c8cca2",
     "release_version": "1.2.0",
-    "status": "in review",
-    "live_version": "1.1.2",
+    "status": "published",
+    "live_version": "1.2.0",
     "submitted": "2026-12-10"
   },
   "pegsolitaire": {
@@ -424,8 +425,8 @@
     "listing_id": "u_ab793ec31bec4a66affe7ec5ba71e9aa",
     "project_id": "89ca4ab2-9fb9-4017-8d88-31973aa0cc7d",
     "release_version": "1.10.0",
-    "status": "in review",
-    "live_version": "1.9.0",
+    "status": "published",
+    "live_version": "1.10.0",
     "submitted": "2026-12-10"
   },
   "skytonight": {
@@ -493,10 +494,10 @@
     "app_id": "tasks",
     "listing_id": "u_85cae7d4e8a84cbe902b72067623adaa",
     "project_id": "547d9981-6d6c-43a4-878d-612452ce57f0",
-    "release_version": "1.4.0",
-    "status": "published",
+    "release_version": "1.5.0",
+    "status": "in review",
     "live_version": "1.4.0",
-    "submitted": "2026-12-07"
+    "submitted": "2026-12-16"
   },
   "tbr": {
     "name": "TBR Planner",
@@ -564,8 +565,8 @@
     "listing_id": "u_2c8d61215c264345a063a5f4c92232ef",
     "project_id": "f5c8a90e-b066-4dc1-8bea-2865a2807bf5",
     "release_version": "1.2.0",
-    "status": "in review",
-    "live_version": "1.1.0",
+    "status": "published",
+    "live_version": "1.2.0",
     "submitted": "2026-12-10"
   },
   "wikipedia": {
@@ -624,7 +625,8 @@
     "listing_id": "u_bbddfc6c144f4dec8f31bd5ca7a1291c",
     "project_id": "7b8346f2-a621-4680-9574-d33bc0911fa8",
     "release_version": "1.0.0",
-    "status": "in review",
-    "submitted": "2026-12-11"
+    "status": "published",
+    "submitted": "2026-12-11",
+    "live_version": "1.0.0"
   }
 }
