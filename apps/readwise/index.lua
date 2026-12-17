@@ -2652,7 +2652,7 @@ local function net_submit(opts, label, timeout, on_result, user)
   net_queue[#net_queue + 1] = { opts = opts, label = label, timeout = timeout, on_result = on_result, user = user }
   net_pump()
 end
-local cfg = { token = '', size = 'default', images = false, screen = 'portrait', hlsync = 'manual' }
+local cfg = { token = '', bridge = '', size = 'default', images = false, screen = 'portrait', hlsync = 'manual' }
 for k, v in pairs(A.DEFAULTS) do cfg[k] = v end   -- AI: aion, aiprov, aiurl, aikey, aimodel, ailang, aiextra
 -- Text size for articles and the preview: one of the three system sizes (the fastest; they shift
 -- which system font the body, the headings and the feed / date line use), or the body's size in
@@ -2716,6 +2716,7 @@ local suppress_up = false     -- the release that ends a long press must not als
 local preview_can             -- defined with the preview navigation; draw_preview needs it
 local open_preview            -- defined with the preview; tag edits and moves refresh it
 local settings_list, setting_rect   -- defined with Settings
+local pair_start, pair_stop, draw_pair, pair_btn   -- QR pairing (defined in its block below)
 local sync_screen             -- defined after the preview; every callback starts with it
 local article_back            -- Back from an article: to its preview if it was opened there
 -- feeds screen
@@ -2781,6 +2782,7 @@ end
 
 local function save_cfg()
   pcall(function() ctx.storage:write('config.txt', 'token=' .. cfg.token
+    .. '\nbridge=' .. (cfg.bridge or '')
     .. '\nsize=' .. cfg.size .. '\nimages=' .. (cfg.images and (cfg.imgtap and 'tap' or '1') or '0') .. '\nscreen=' .. cfg.screen
     .. '\nhlsync=' .. (cfg.hlsync == 'auto' and 'auto' or 'manual') .. A.cfg_lines(cfg)) end)
 end
@@ -4204,7 +4206,8 @@ end
 
 local MENU = { { 'Inbox', 'new' }, { 'Later', 'later' }, { 'Shortlist', 'shortlist' }, { 'Archive', 'archive' },
                { 'Feed', 'feed' }, { 'Tags', 'feeds' }, { 'Offline articles', 'offline' }, { 'Settings', 'settings' } }
-local SETTINGS = { { 'token', 'Access token (readwise.io/access_token)' }, { 'size', 'Text size (articles and previews)' },
+local SETTINGS = { { 'token', 'Access token (readwise.io/access_token)' }, { 'pair', 'Pair by QR code (no typing)' },
+                   { 'size', 'Text size (articles and previews)' },
                    { 'images', 'Images in articles' }, { 'hlsync', 'Send highlights' },
                    { 'cache', 'Recently opened copies (the latest ' .. CACHE_KEEP .. ' stay)' } }
 
@@ -4484,6 +4487,7 @@ local function draw_settings(gg)
     gg:text(x, y, fit(s[2], F and F.small, w), { font = F and F.small })
     gg:rect(x, y + 24, w, 48)
     local v = s[1] == 'full' and (cfg.full and 'on' or 'off') or cfg[s[1]]
+    if s[1] == 'pair' then v = 'scan the code with your phone' end
     if s[1] == 'images' then v = not cfg.images and 'off' or cfg.imgtap and 'on tap' or 'automatic' end
     if s[1] == 'hlsync' then v = cfg.hlsync == 'auto' and 'automatic' or 'manual' end
     if s[1] == 'size' then v = (size_px(cfg.size) and (cfg.size .. ' px') or cfg.size) .. '   (tap to change)' end
@@ -4494,7 +4498,7 @@ local function draw_settings(gg)
     if s[1] == 'auth' and v ~= '' then v = v:gsub(':.*$', ':****') end
     gg:text(x + 12, y + 36, fit(v ~= '' and v or '(empty)', F and F.medium, w - 24), { font = F and F.medium })
   end
-  if cols() > 1 then draw_status(gg); return end     -- landscape: no room for the note
+  if cols() > 1 or cfg.token ~= '' then draw_status(gg); return end   -- landscape: no room for the note; with a token set, nothing to explain
   local _, y = setting_rect(#list_ + 1)
   local sp = ctx.files and type(ctx.files.path) == 'string' and ctx.files.path:match('^/?AppFiles/([^/]+)$'); local sdir = sp and ('XTApps/' .. sp .. '/files') or 'XTApps/readwise/files'   -- a store copy: u-xxxxxxxx
   for _, l in ipairs({ 'Or write token=... into ' .. sdir .. '/', 'config.txt over USB.' }) do
@@ -4512,6 +4516,7 @@ local function draw_impl(gg)
   elseif screen == 'feeds' then draw_feeds(gg)
   elseif screen == 'article' then if FULL.is_open() then FULL.draw(gg) else draw_article(gg) end
   elseif screen == 'settings' then draw_settings(gg)
+  elseif screen == 'pair' then draw_pair(gg)
   elseif screen == 'textsize' then TSZ.draw(gg)
   elseif UI.handles(screen) then UI.draw(gg) end
 end
@@ -4540,12 +4545,196 @@ function on_draw(c, gg)
   if not ok then pcall(function() G:text(6, H - 70, short('draw ERR ' .. tostring(e), wide(46))) end) end
 end
 
+------------------------------------------------------------------ pair by QR code
+
+-- Pairing without typing on the reader: the reader shows a QR code for the pairing bridge
+-- (tools/readwise-pairing/bridge.py, on your laptop), you scan it, paste the Readwise token
+-- into the page it opens, and the reader picks the token up by polling the bridge. The
+-- bridge's address comes from config.txt over USB (bridge=http://<laptop-ip>:8742), one line
+-- typed on the laptop, never on the reader. The token is checked with Reader's auth endpoint
+-- before it is saved, exactly where a typed token is stored (save_cfg).
+--
+-- The block keeps the app's top-level locals under Lua 5.5's limit of 200: only the four
+-- names above are chunk locals, everything else lives inside the block.
+do
+  local PAIR_POLL_MS, PAIR_MAX_POLLS = 5000, 120   -- every 5 s, for 10 minutes (the bridge's expiry)
+  local PAIR_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   -- no 0/O/1/I: nothing to misread
+  local pair = { state = 'idle', code = nil, url = nil, img = nil, polls = 0, gen = 0, msg = '' }
+  local pair_poll, pair_check   -- forward: the timer set in pair_poll_later calls pair_poll
+
+  local function pair_bridge()
+    local b = type(cfg.bridge) == 'string' and cfg.bridge:gsub('%s+$', '') or ''
+    return (b:gsub('/+$', ''))
+  end
+
+  local function pair_code()
+    -- 6 characters from 32: 30 bits, from 4 random bytes when the host has them
+    local ok, b = pcall(function() return ctx.random:bytes(4) end)
+    local n
+    if ok and type(b) == 'string' and #b >= 4 then
+      n = ((b:byte(1) * 256 + b:byte(2)) * 256 + b:byte(3)) * 256 + b:byte(4)
+    else
+      local t = now_ms() or 0
+      math.randomseed(t == 0 and 1 or t)
+      n = math.random(0, 2 ^ 31 - 1) * 65536 + math.random(0, 65535)
+    end
+    local s = ''
+    for _ = 1, 6 do
+      s = PAIR_CHARS:sub((n % 32) + 1, (n % 32) + 1) .. s
+      n = math.floor(n / 32)
+    end
+    return s
+  end
+
+  local function pair_release()
+    if pair.img then pcall(function() pair.img:release() end) end
+    pair.img = nil
+  end
+
+  pair_stop = function()
+    pair.gen = pair.gen + 1
+    pair.state = 'idle'
+    pair_release()
+  end
+
+  local function pair_poll_later()
+    local gen = pair.gen
+    pcall(function()
+      ctx:after(PAIR_POLL_MS, function()
+        if gen == pair.gen and pair.state == 'waiting' then pair_poll() end
+      end)
+    end)
+  end
+
+  -- the token the bridge holds, checked with Reader before it is saved
+  pair_check = function(tok)
+    pair.state = 'checking'
+    pair.msg = 'checking the token with Readwise…'
+    refresh()
+    keep_wifi()
+    net_submit({ url = 'https://readwise.io/api/v2/auth/', method = 'GET', headers = { ['Authorization'] = 'Token ' .. tok } },
+      'checking the token…', 15000, function(resp, err)
+        if pair.state ~= 'checking' then return end
+        local st = type(resp) == 'table' and (tonumber(resp.status) or tonumber(resp.code)) or nil
+        if err then pair.state = 'error'; pair.msg = 'no answer from Readwise — tap New code to try again'
+        elseif st == 204 or st == 200 then
+          cfg.token = tok
+          save_cfg()
+          pair.state = 'done'
+          pair.msg = 'paired — token saved'
+          pair_release()
+          note('paired — token saved')
+        elseif st == 401 or st == 403 then
+          pair.state = 'error'; pair.msg = 'Readwise rejected that token — check it and try again'
+        else
+          pair.state = 'error'; pair.msg = 'Readwise HTTP ' .. tostring(st)
+        end
+        refresh()
+      end, true)
+  end
+
+  pair_poll = function()
+    if pair.state ~= 'waiting' or screen ~= 'pair' then return end
+    if pair.polls >= PAIR_MAX_POLLS then pair.state = 'expired'; pair.msg = 'code expired — tap New code'; refresh(); return end
+    pair.polls = pair.polls + 1
+    keep_wifi()
+    net_submit({ url = pair_bridge() .. '/pair/' .. pair.code, method = 'GET', headers = { ['Accept'] = 'application/json' } },
+      'waiting for pairing…', 10000, function(resp, err)
+        if pair.state ~= 'waiting' then return end
+        if err then pair.msg = 'no answer from the bridge — check Wi-Fi'; pair_poll_later(); refresh(); return end
+        local st = type(resp) == 'table' and (tonumber(resp.status) or tonumber(resp.code)) or nil
+        if st == 200 then
+          local okj, d = pcall(function() return ctx.json:decode(resp.body or '') end)
+          local tok = okj and type(d) == 'table' and type(d.token) == 'string' and d.token:gsub('%s+', '') or ''
+          if tok == '' then pair.msg = 'the bridge answered without a token'; pair_poll_later()
+          else pair_check(tok) end
+        elseif st == 404 then pair.msg = 'waiting — scan the code, then paste the token'; pair_poll_later()
+        elseif st == 410 then pair.state = 'expired'; pair.msg = 'code expired — tap New code'
+        else pair.msg = 'bridge HTTP ' .. tostring(st); pair_poll_later() end
+        refresh()
+      end, true)
+  end
+
+  pair_start = function()
+    pair_stop()
+    pair.polls = 0
+    pair.msg = ''
+    local b = pair_bridge()
+    if b == '' then
+      pair.state = 'nobridge'
+      return
+    end
+    pair.code = pair_code()
+    pair.url = b .. '/pair?code=' .. pair.code
+    local ok, img = pcall(function() return ctx.qr:encode(pair.url) end)
+    pair.img = (ok and img) and img or nil
+    pair.state = 'waiting'
+    pair.msg = 'waiting — scan the code, then paste the token'
+    pair_poll_later()
+  end
+
+  draw_pair = function(gg)
+    local F = ctx.fonts
+    bar(gg, { 'Back' })
+    gg:text(16, 66, 'Pair by QR code', { font = F and F.large })
+    local y = 110
+    if pair.state == 'nobridge' then
+      for _, l in ipairs({
+        'No bridge address set yet.',
+        'On your laptop, run:',
+        '  python3 tools/readwise-pairing/bridge.py',
+        'Then, over USB, add one line to',
+        '  XTApps/readwise/files/config.txt:',
+        '  bridge=http://<laptop-ip>:8742',
+        'Come back here and the QR code',
+        'will appear.',
+      }) do
+        gg:text(16, y, l, { font = F and F.small }); y = y + 28
+      end
+      draw_status(gg)
+      return
+    end
+    gg:text(16, y, 'Scan with your phone, then paste', { font = F and F.small }); y = y + 26
+    gg:text(16, y, 'your Readwise token on the page.', { font = F and F.small }); y = y + 34
+    if pair.state ~= 'done' then
+      if pair.img then
+        -- the QR code, its modules scaled up by whole steps (as in RSS's draw_qr)
+        local w = tonumber(pair.img.width) or 0
+        local px = math.min(280, W - 64)
+        local size = px
+        if w > 0 then size = w * math.max(1, px // w) end
+        gg:image(pair.img, math.floor((W - size) / 2), y, { w = size, h = size })
+        y = y + size + 16
+      else
+        gg:text(16, y, '(the QR code could not be drawn)', { font = F and F.small }); y = y + 30
+      end
+      gg:text(16, y, 'Code: ' .. tostring(pair.code or ''), { font = F and F.medium }); y = y + 30
+      gg:text(16, y, short(pair.url or '', wide(44)), { font = F and F.small }); y = y + 30
+    end
+    if pair.state == 'done' then
+      gg:text(16, y, 'Paired — token saved.', { font = F and F.medium }); y = y + 30
+      gg:text(16, y, 'Back, then open Inbox.', { font = F and F.small })
+    else
+      gg:text(16, y, short(pair.msg, wide(44)), { font = F and F.small }); y = y + 30
+      if pair.state == 'checking' then gg:text(16, y, 'Checking…', { font = F and F.small })
+      elseif pair.state == 'waiting' then gg:text(16, y, 'Poll ' .. tostring(pair.polls) .. ' of ' .. tostring(PAIR_MAX_POLLS), { font = F and F.small })
+      else gg:text(16, y, 'Tap New code to try again.', { font = F and F.small }) end
+    end
+    local bw, bh = 160, 48
+    pair_btn = { x = math.floor((W - bw) / 2), y = H - 16 - bh, w = bw, h = bh }
+    gg:rect(pair_btn.x, pair_btn.y, bw, bh)
+    gg:text(pair_btn.x + 34, pair_btn.y + 12, 'New code', { font = F and F.medium })
+    draw_status(gg)
+  end
+end
+
 ------------------------------------------------------------------ input
 
 local function edit_setting(i)
   local s = settings_list()[i]
   if not s then return end
   if s[1] == 'ai' then UI.open_settings(); return end
+  if s[1] == 'pair' then pair_start(); screen = 'pair'; return end
   if s[1] == 'cache' then
     if #copies() == 0 then clear_armed = false; note('nothing saved offline'); return end
     if not clear_armed then clear_armed = true; return end
@@ -4702,6 +4891,11 @@ local function tap(x, y)
     for i = 1, #settings_list() do
       local sx, sy, sw = setting_rect(i)
       if x >= sx and x < sx + sw and y >= sy + 24 and y < sy + 72 then edit_setting(i); return end
+    end
+  elseif screen == 'pair' then
+    if y < 46 then pair_stop(); screen = 'settings'; return end
+    if pair_btn and x >= pair_btn.x and x < pair_btn.x + pair_btn.w and y >= pair_btn.y and y < pair_btn.y + pair_btn.h then
+      pair_start(); return
     end
   elseif screen == 'list' then
     if y < 46 then
@@ -5021,6 +5215,7 @@ function on_input(c, ev)
         if screen == 'article' then article_back()
         elseif UI.handles(screen) then UI.back()
         elseif screen == 'settings' then screen = 'menu'; clear_armed = false; OFF.from_settings()
+        elseif screen == 'pair' then pair_stop(); screen = 'settings'
         elseif screen == 'textsize' then screen = 'settings'
         elseif screen ~= 'menu' then screen = 'menu'
         elseif multi() and acct then acct = nil end
@@ -5185,6 +5380,7 @@ function on_load(c)
 end
 
 function on_leave()
+  pcall(pair_stop)
   pcall(keep_progress)
   pcall(OFF.snapshot)
   -- release: a very short keep lets Wi-Fi go down soon after the app is left
