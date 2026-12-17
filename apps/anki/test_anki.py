@@ -14,7 +14,7 @@ from harness import Game  # noqa: E402
 DATA = os.path.join(HERE, 'data').replace(os.sep, '/') + '/'
 EXTRA = r'''
 ctx.storage.list = function(self) local t = {} for k in pairs(store) do t[#t + 1] = k end return t end
-ctx.storage.remove = function(self, n) store[n] = nil end
+ctx.storage.remove = function(self, n) if not storage_name(n) then return nil, 'invalid_argument' end store[n] = nil; return true end
 fake_epoch = 1761480000 + 9 * 3600         -- a morning, UTC
 fake_off = 0                               -- the local time's offset from UTC
 ctx.clock.now = function(self)
@@ -113,7 +113,7 @@ g.L.execute("on_input(ctx, {type='key', key='back', phase='up'})")
 assert str(A().screen()) == 'decks' and int(g.g.pub_writes) == writes + 1
 text, due, info = home()
 assert due[ymd(DAY)] == 1 and due[ymd(DAY + 2)] == 2 and info['new'] == '17', text
-assert due[ymd(DAY + 10)] == 1 and due[ymd(DAY + 14)] == 1, text  # the new card: Easy, 14 days
+assert due[ymd(DAY + 10)] == 1 and due[ymd(DAY + 8)] == 1, text  # the new card: Easy, 8 days
 g.L.execute('on_leave()')
 assert int(g.g.pub_writes) == writes + 1, 'never written in on_leave'
 # local days: four hours east of UTC it is already 01:00 tomorrow there
@@ -140,12 +140,12 @@ g.tap(240, 300)                                   # tap the card: the answer
 assert A().shown()
 t = g.texts()
 assert any('common endeavor' in s for s in t) and 'Again' in t and 'Easy' in t, t
-assert '1m' in t and '6m' in t and '10m' in t and '14d' in t, t     # a new card's intervals (FSRS)
+assert '1m' in t and '6m' in t and '10m' in t and '8d' in t, t     # a new card's intervals (FSRS)
 
 # Good: a learning step of 10 minutes, so the card comes back in this session (4th place)
 rate(3)
 assert front() != first and str(A().state().next) == '1' and int(A().state().new) == 1
-assert 'en_p000.txt' in g.store and re.match(r'^0 \d+ 3\.71 5\.16 1 0 \d+ l\n$', g.store['en_p000.txt']), g.store['en_p000.txt']
+assert 'en_p000.txt' in g.store and re.match(r'^0 \d+ 2\.31 2\.12 1 0 \d+ l\n$', g.store['en_p000.txt']), g.store['en_p000.txt']
 assert 'next=1' in g.store['en_st.txt'] and 'new=1' in g.store['en_st.txt']
 # Undo puts it back
 g.tap(400, 30); g.tap_label('Undo')
@@ -165,7 +165,7 @@ assert '1438 cards    due 0    new 0' in g.texts(), g.texts()
 g.tap(*deck_row('English words B2-C1'))
 assert str(A().screen()) == 'done'
 
-# fifteen days on: the 15 cards are due (Easy on a new card: 14 days) and 15 new ones come
+# fifteen days on: the 15 cards are due (Easy on a new card: 8 days) and 15 new ones come
 g.tap(240, 730)
 advance_days(15)
 g.restart()
@@ -176,8 +176,8 @@ c0 = front()
 assert c0 in seen                                 # reviews first
 g.tap(240, 300)
 t = g.texts()
-assert '10m' in t and any(re.fullmatch(r'\d+d', s) for s in t), t   # Again: 10 minutes; others in days
-rate(3)                                           # Good: 4 days * ease
+assert '10m' in t and any(re.fullmatch(r'\d+(d|mo)', s) for s in t), t   # Again: 10 minutes; others later
+rate(3)                                           # Good: more days
 assert front() != c0                              # due in days: not again today
 
 # delete a card: it leaves the queue and the deck
@@ -270,29 +270,36 @@ for k, v in list(user.items()):
 g.L.execute('ctx.files = nil')
 g.restart()
 
-# the scheduler: FSRS 4.5 with its default parameters, against a separate Python version
+# the scheduler: FSRS-6 with its default parameters, against a separate Python version
 import math
-FW = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461,
-      2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755]
+FW = [0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835,
+      0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542]
 clamp = lambda x: max(1, min(10, x))
-nd = lambda d, g: clamp(FW[7] * FW[4] + (1 - FW[7]) * (d - FW[6] * (g - 3)))
-ivl = lambda s: max(1, min(1000, math.floor(s / (19 / 81) * (0.9 ** (1 / -0.5) - 1) + 0.5)))
-R = lambda t, s: (1 + 19 / 81 * t / s) ** -0.5
+d0 = lambda g: FW[4] - math.exp(FW[5] * (g - 1)) + 1
+nd = lambda d, g: clamp(FW[7] * d0(4) + (1 - FW[7]) * (d - FW[6] * (g - 3) * (10 - d) / 9))
+ivl = lambda s: max(1, min(1000, math.floor(s + 0.5)))
+R = lambda t, s: (1 + (0.9 ** (-1 / FW[20]) - 1) * t / s) ** -FW[20]
 
 
 def py_review(s, d, t, g):
+    """(stability, difficulty) after rating g, t days after the last review"""
+    if t < 1:                                       # the same day
+        k = math.exp(FW[17] * (g - 3 + FW[18])) * s ** -FW[19]
+        return max(0.01, s * (max(1, k) if g > 1 else k)), nd(d, g)
     r = R(t, s)
     if g == 1:
-        return min(s, FW[11] * d ** -FW[12] * ((s + 1) ** FW[13] - 1) * math.exp(FW[14] * (1 - r))), nd(d, 1)
+        return max(0.01, min(FW[11] * d ** -FW[12] * ((s + 1) ** FW[13] - 1) * math.exp(FW[14] * (1 - r)),
+                             s / math.exp(FW[17] * FW[18]))), nd(d, 1)
     k = (FW[15] if g == 2 else 1) * (FW[16] if g == 4 else 1)
     return s * (1 + math.exp(FW[8]) * (11 - d) * s ** -FW[9] * (math.exp(FW[10] * (1 - r)) - 1) * k), nd(d, g)
 
 
 s = A().schedule
 r = s(g.L.table_from({}), 3, 0)
-assert r.due == 600 and r.state == 'l' and abs(r.s - FW[2]) < 1e-9 and abs(r.d - FW[4]) < 1e-9
+assert r.due == 600 and r.state == 'l' and abs(r.s - FW[2]) < 1e-9 and abs(r.d - d0(3)) < 1e-9
 r2 = s(r, 3, 600)                                   # Good in the steps: graduates, S days
-assert r2.state == 'r' and r2.due == 600 + ivl(FW[2]) * 86400 == 600 + 4 * 86400
+assert r2.state == 'r' and r2.due == 600 + ivl(r2.s) * 86400 == 600 + 2 * 86400
+assert s(r, 4, 600).due == 600 + 4 * 86400          # Easy in the steps: more than Good
 ps, pd, now = r2.s, r2.d, r2.due
 for g_ in (3, 2, 3, 4, 1, 3):                       # reviews on their due day (Again: a lapse)
     want_s, want_d = py_review(ps, pd, (now - r2.last) / 86400, g_)
@@ -300,12 +307,21 @@ for g_ in (3, 2, 3, 4, 1, 3):                       # reviews on their due day (
     assert abs(r2.s - want_s) < 1e-6 and abs(r2.d - want_d) < 1e-9, (g_, r2.s, want_s)
     if g_ == 1:
         assert r2.state == 'l' and r2.due == now + 600 and r2.lapses == 1
+        want_s, want_d = py_review(r2.s, r2.d, 600 / 86400, 3)
         r2 = s(r2, 3, now + 600)                    # relearned
-        assert r2.state == 'r'
+        assert r2.state == 'r' and abs(r2.s - want_s) < 1e-6 and abs(r2.d - want_d) < 1e-9
     else:
         assert r2.due == now + ivl(want_s) * 86400, (g_, r2.due - now)
     ps, pd, now = r2.s, r2.d, r2.due
-assert s(g.L.table_from({}), 4, 0).due == 14 * 86400 and s(g.L.table_from({}), 1, 0).due == 60
+# a learning card left until another day is judged as a review of that day
+late = s(r, 3, 5 * 86400)
+assert abs(late.s - py_review(r.s, r.d, 5, 3)[0]) < 1e-6 and late.s > FW[2]
+assert s(g.L.table_from({}), 4, 0).due == 8 * 86400 and s(g.L.table_from({}), 1, 0).due == 60
+# Again over and over: the stability stays a number the progress file can hold (two decimals)
+low = s(g.L.table_from({}), 1, 0)
+for k in range(1, 30):
+    low = s(low, 1, 60 * k)
+assert low.s >= 0.01 and s(low, 3, 1860).due == 1860 + 86400
 big = s(g.L.table_from({'s': 5000, 'd': 1, 'state': 'r', 'last': 0, 'reps': 9, 'lapses': 0}), 4, 0)
 assert big.due == 1000 * 86400                      # at most 1000 days (32-bit numbers)
 
@@ -355,6 +371,74 @@ assert not any('error' in x for x in t1 + t2)
 hold(*deck_row('English words B2-C1'))
 g.tap_label('Lock screen off')
 assert 'lock_cards.txt' not in g.store and list(g.L.eval('lock_calls').values()) == ['set', 'clear']
+g.no_err()
+
+# decks with capital letters in their file names (the converter's own names until 1.2.1): the
+# firmware takes lower-case names only for the private files, so their progress goes into those
+def labels():
+    t = g.texts()
+    return [t[k + 1] for k, x in enumerate(t) if x in ('Again', 'Hard', 'Good', 'Easy')]
+
+
+def good_twice(name):
+    """Good on the first card of the deck with that key, the reader restarted, the card again: its intervals"""
+    A().open(name); c = front(); g.tap(240, 300)
+    assert labels() == ['1m', '6m', '10m', '8d'], labels()
+    rate(3)
+    advance_days(700 / 86400); g.restart()
+    A().open(name)
+    assert front() == c, (name, front(), c)        # due, so first
+    g.tap(240, 300)
+    return labels()
+
+
+LONG = 'A-very-long-word-list-name-that-goes-on-and-on-' + 'x' * 60
+user = g.L.eval('{}')
+user['Spanish.tsv'] = user[LONG + 'A.tsv'] = user[LONG + 'B.tsv'] = 'uno\tone\ndos\ttwo\ntres\tthree\n'
+user['French_info.txt'] = 'name=French words\ncards=2\nshards=1\nper=100\n'
+user['French_c000.txt'] = '1\tun\tone\n2\tdeux\ttwo\n'
+g.g.user = user
+g.L.execute("""for k in pairs(store) do store[k] = nil end
+bad_names = {}
+ctx.files = { path = '/AppFiles/anki',
+  exists = function(self, n) return user[n] ~= nil end,
+  read = function(self, n, off, len) local t = user[n]; if not t then return nil end return t:sub(off + 1, off + math.min(len, 65536)) end,
+  list = function(self) local t = {} for k, v in pairs(user) do t[#t + 1] = { name = k, size = #v } end return t end }""")
+g.restart()
+KEY = 't' + LONG.replace('-', '')
+for name in ('tSpanish', 'French', KEY + 'A'):
+    assert good_twice(name) == ['1m', '6m', '2d', '4d'], (name, labels())
+    g.tap(400, 30); g.tap_label('Decks')
+assert 'tspanish_p000.txt' in g.store and 'french_p000.txt' in g.store and 'french_st.txt' in g.store, list(g.store)
+A().open(KEY + 'B')                        # its twin of the same beginning: progress of its own
+assert queue_len() == 3 and front() == 'uno' and all(len(k) <= 64 for k in g.store)
+g.tap(400, 30); g.tap_label('Decks')
+assert not [n for n in g.L.eval('bad_names').values() if not str(n).startswith(('tSpanish', 'French', 'tAvery'))]
+
+# progress a host did keep under the old names is taken over, and deleting it does not bring it back
+g.L.execute("for k in pairs(store) do store[k] = nil end; loose_names = true")
+now = int(g.L.eval('fake_epoch'))
+g.store['French_p000.txt'] = f'0 {now - 60} 9 5 3 0 {now - 9 * 86400} r\n'
+g.store['French_st.txt'] = f'next=1\nday=0\nnew=0\nmins=0:{now - 60}'
+g.restart()
+g.tap(*deck_row('French words'))
+assert 'New 1    Review 1    Done 0' in g.texts(), g.texts()
+g.tap(400, 30); g.tap_label('Delete card'); g.tap_label('Delete')
+g.restart()
+g.tap(*deck_row('French words'))
+assert front() == 'deux' and queue_len() == 1
+g.L.execute('loose_names = false')
+g.tap(400, 30); g.tap_label('Decks')
+
+# a write the reader refuses (a full card) is said, not swallowed
+g.L.execute("_write = ctx.storage.write; ctx.storage.write = function(self, n, d) return nil, 'io_error' end")
+g.tap(*deck_row('Spanish')); g.tap(240, 300); rate(3)
+assert any('Progress not saved' in x and 'io_error' in x for x in g.texts()), g.texts()
+g.L.execute('ctx.storage.write = _write')
+g.tap(240, 300); rate(3)
+assert not any('not saved' in x for x in g.texts()), g.texts()
+g.tap(400, 30); g.tap_label('Decks')
+g.L.execute('ctx.files = nil')
 g.no_err()
 
 # right-to-left text as pictures (drawn by the tools site's converter, site/tools/anki/pictures.js):

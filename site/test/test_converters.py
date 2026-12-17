@@ -96,11 +96,20 @@ compare_anki(apkg, '--front', 'Back', '--back', 'Front,Note', '--prefix', 'gw')
 # an update: a note removed, one changed, two added; places are kept
 first = os.path.join(TMP, 'py_German_Words_123456789.apkg')
 keep = shutil.copytree(first, os.path.join(TMP, 'first'))
+# file names in lower case: the reader keeps a deck's progress under them and takes no capitals.
+# The update starts from files named the way the converters did before (German...)
+assert all(fn == fn.lower() for fn in os.listdir(keep)) and 'germanwords_info.txt' in os.listdir(keep), os.listdir(keep)
+for fn in os.listdir(keep):
+    os.rename(os.path.join(keep, fn), os.path.join(keep, 'x')); os.rename(os.path.join(keep, 'x'), os.path.join(keep, fn.replace('germanwords', 'GermanWords')))
 notes2 = [x for x in NOTES if x[0] != 1600000000002]
 notes2[0] = (notes2[0][0], 1001, ['der Hund', 'the dog (changed)', '1'], 0, 3)
 notes2 += [(1600000000009, 1001, ['neu', 'new', 'n'], 0, 10), (1600000000010, 1001, ['noch', 'still', 'n'], 0, 11)]
 make_apkg(apkg, notes2, MODELS)
 compare_anki(apkg, '--update', update_from=keep)
+assert {'germanwords_c000.txt', 'germanwords_info.txt'} <= set(os.listdir(first)), os.listdir(first)
+got = open(os.path.join(first, 'germanwords_c000.txt'), encoding='utf-8').read().split('\n')
+was = open(os.path.join(keep, 'GermanWords_c000.txt'), encoding='utf-8').read().split('\n')
+assert [x.split('\t')[0] for x in was[:-1]] == [x.split('\t')[0] for x in got[:len(was) - 1]], (was, got)   # places kept
 print(f'anki: .apkg, --reverse, --front/--back, --update: same files ({n} files)')
 
 tsv = os.path.join(TMP, 'list words.tsv')

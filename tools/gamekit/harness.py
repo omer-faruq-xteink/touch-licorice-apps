@@ -33,10 +33,21 @@ local function M(t)
   return out
 end
 local function font(name, lh) local f = M({ measure = function(s) return (utf8.len(s) or #s) * 10 end }); f.line_height = lh; return f end
+-- the firmware takes private file names of 1-64 bytes of a-z 0-9 . _ - only, not starting or ending
+-- with "." (docs section 9); anything else: nil, "invalid_argument". bad_names keeps the refused
+-- ones; loose_names = true turns the rule off
+bad_names, loose_names = {}, false
+function storage_name(n)
+  if loose_names then return true end
+  if type(n) == 'string' and #n >= 1 and #n <= 64 and not n:find('[^a-z0-9._-]') and n:sub(1, 1) ~= '.' and n:sub(-1) ~= '.' then return true end
+  bad_names[#bad_names + 1] = tostring(n)
+  return false
+end
 ctx = {
   invalidate = function() end,
   defer_full_refresh = function(self, n) full_refreshes = (full_refreshes or 0) + 1 end,
-  storage = M({ write = function(n, d) store[n] = d; return true end, read = function(n) if store[n] then return store[n] end return nil, 'not_found' end }),
+  storage = M({ write = function(n, d) if not storage_name(n) then return nil, 'invalid_argument' end store[n] = d; return true end,
+                read = function(n) if not storage_name(n) then return nil, 'invalid_argument' end if store[n] then return store[n] end return nil, 'not_found' end }),
   fonts = { small = font('small', 20), medium = font('medium', 24), large = font('large', 30) },
   input = M({ text = function(opts, fn) inputs[#inputs + 1] = fn end }),
   clock = M({ millis = function() return fake_ms end }),

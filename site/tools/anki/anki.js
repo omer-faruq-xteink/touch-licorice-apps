@@ -219,29 +219,22 @@ export function makeCards(notes, o) {
   return cards;
 }
 
-function pyTitle(s) {
-  let out = '', prev = false;
-  for (const ch of s) {
-    const cased = ch.toLowerCase() !== ch.toUpperCase();
-    out += cased ? (prev ? ch.toLowerCase() : ch.toUpperCase()) : ch;
-    prev = cased;
-  }
-  return out;
-}
-
 export function deckNames(fileName, o = {}) {
   const base = fileName.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '').replace(/[_\s]+\d{6,}$/u, '');
   const name = o.name || base.replace(/[_\s]+/gu, ' ').trim();
-  const prefix = o.prefix || (pyTitle(name).replace(NAME_RE, '').slice(0, 16) || 'deck');
-  if (!/^[A-Za-z0-9]{1,24}$/.test(prefix) || ['my', 'en'].includes(prefix.toLowerCase())) {
+  // lower case: the reader keeps the progress under this name and takes no capitals
+  const prefix = (o.prefix || name.replace(NAME_RE, '').slice(0, 16) || 'deck').toLowerCase();
+  if (!/^[a-z0-9]{1,24}$/.test(prefix) || ['my', 'en'].includes(prefix)) {
     throw new Error(`prefix: 1..24 letters or digits, not "my" or "en" (the app uses those); got "${prefix}"`);
   }
   return { name, prefix };
 }
 
-// the previous files of the deck (for an update): ids in their old places, and the old shard size
+// the previous files of the deck (for an update): ids in their old places, and the old shard size;
+// files named with capitals, as before Anki 1.2.1, count too
 function readOld(oldFiles, prefix) {
-  const get = (n) => oldFiles && oldFiles.get(n);
+  const have = new Map([...(oldFiles || [])].map(([n, t]) => [n.toLowerCase(), t]));
+  const get = (n) => have.get(n);
   const info = get(`${prefix}_info.txt`);
   if (info === undefined || info === null) return [[], null];
   let per = null;

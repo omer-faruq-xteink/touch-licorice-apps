@@ -14,7 +14,7 @@
 -- count and the earliest due time of every progress file, so only the files with cards due are
 -- read. Own cards: <key>_own.txt and <key>_pown.txt (by id); deleted cards: <key>_del.txt.
 --
--- Scheduling is FSRS 4.5 (see "scheduling"): Again / Hard / Good / Easy, steps of minutes for
+-- Scheduling is FSRS-6 (see "scheduling"): Again / Hard / Good / Easy, steps of minutes for
 -- new and forgotten cards (they come back in the same session), then intervals from each card's
 -- stability and difficulty. Progress saved by the SM-2 scheduler before v0.11 is read as FSRS.
 --
@@ -57,7 +57,11 @@ local function sread(name)
   local ok, s = pcall(function() return ctx.storage:read(name) end)
   return (ok and type(s) == 'string') and s or nil
 end
-local function swrite(name, s) pcall(function() ctx.storage:write(name, s) end) end
+local save_err = nil                   -- why the last write of progress failed, for the message
+local function swrite(name, s)
+  local ok, done, err = pcall(function() return ctx.storage:write(name, s) end)
+  if not ok then save_err = 'error' elseif not done then save_err = tostring(err or 'error') end
+end
 local function sremove(name) pcall(function() ctx.storage:remove(name) end) end
 local function slist()
   local ok, t = pcall(function() return ctx.storage:list() end)
@@ -95,6 +99,29 @@ local function copied_names()
     if type(n) == 'string' and not seen[n] then seen[n] = true; out[#out + 1] = n end
   end
   return out
+end
+-- A deck's private files (progress, own cards ...). The firmware takes names of a-z 0-9 . _ - only,
+-- 64 characters at most, and a deck's key comes from its file's name, so it goes in lower case;
+-- a long one is cut, with a number of its own at the end. Until 1.2.1 the key was used as it is,
+-- which saved nothing for a deck with capital letters; what a host did keep is still read.
+local function sname(d, rest)
+  local k = d.key:gsub('%u', function(c) return string.char(c:byte() + 32) end)
+  if #k > 40 then
+    local h = 0
+    for i = 1, #k do h = (h * 31 + k:byte(i)) % 1000003 end
+    k = k:sub(1, 40) .. h
+  end
+  return k .. rest
+end
+local function dread(d, rest)
+  local name = sname(d, rest)
+  return sread(name) or (name ~= d.key .. rest and sread(d.key .. rest) or nil)
+end
+local function dwrite(d, rest, s) swrite(sname(d, rest), s) end
+local function dremove(d, rest)
+  local name = sname(d, rest)
+  sremove(name)
+  if name ~= d.key .. rest then sremove(d.key .. rest) end
 end
 -- a copied deck file: the user folder first, then the private files
 local function uread(name) return files_read(name) or sread(name) end
@@ -178,7 +205,7 @@ local function discover()
   table.sort(names)
   for _k, n in ipairs(names) do
     local pre = n:match('^([%w]+)_info%.txt$')
-    if pre and pre ~= 'en' and pre ~= 'my' then
+    if pre and not pre:find('^[Ee][Nn]$') and not pre:find('^[Mm][Yy]$') then
       local t = kv(uread(n))
       decks[#decks + 1] = { key = pre, name = t.name or pre, source = 'storage',
                             cards = tonumber(t.cards) or 0, per = tonumber(t.per) or 100, shards = tonumber(t.shards) or 0 }
@@ -230,13 +257,13 @@ end
 
 ------------------------------------------------------------------ progress
 
-local function pname(d, s) return s == 'own' and (d.key .. '_pown.txt') or string.format('%s_p%03d.txt', d.key, s) end
+local function pname(s) return s == 'own' and '_pown.txt' or string.format('_p%03d.txt', s) end
 
 -- a progress line: "key due S D reps lapses last state"; the 6-field lines of the SM-2 scheduler
 -- before v0.11 ("key due interval ease reps lapses") are read as FSRS records
 local function load_prog(d, s)
   local t = {}
-  for line in lines(sread(pname(d, s)) or '') do
+  for line in lines(dread(d, pname(s)) or '') do
     local k, due, a, b, reps, lapses, last, state = line:match('^(%S+) (%-?%d+) ([%d%.]+) ([%d%.]+) (%d+) (%d+) ?(%-?%d*) ?([lr]?)$')
     if k then
       if s ~= 'own' then k = tonumber(k) end
@@ -263,12 +290,12 @@ local function save_prog(d, s, t)
     out[#out + 1] = k .. ' ' .. r.due .. ' ' .. fmt(r.s) .. ' ' .. fmt(r.d) .. ' ' .. r.reps .. ' ' .. r.lapses .. ' ' .. r.last .. ' ' .. r.state
     if not min or r.due < min then min = r.due end
   end
-  if #out == 0 then sremove(pname(d, s)) else swrite(pname(d, s), table.concat(out, '\n') .. '\n') end
+  if #out == 0 then dremove(d, pname(s)) else dwrite(d, pname(s), table.concat(out, '\n') .. '\n') end
   st.mins[s] = min
 end
 
 local function load_state(d)
-  local t = kv(sread(d.key .. '_st.txt'))
+  local t = kv(dread(d, '_st.txt'))
   local s = { next = tonumber(t.next) or 0, day = tonumber(t.day) or 0, new = tonumber(t.new) or 0, mins = {} }
   for k, m in (t.mins or ''):gmatch('([%w]+):(%-?%d+)') do s.mins[k == 'own' and 'own' or tonumber(k)] = tonumber(m) end
   local td = today()
@@ -280,12 +307,12 @@ local function save_state(d)
   local m = {}
   for k, v in pairs(st.mins) do m[#m + 1] = k .. ':' .. v end
   table.sort(m)
-  swrite(d.key .. '_st.txt', 'next=' .. st.next .. '\nday=' .. st.day .. '\nnew=' .. st.new .. '\nmins=' .. table.concat(m, ','))
+  dwrite(d, '_st.txt', 'next=' .. st.next .. '\nday=' .. st.day .. '\nnew=' .. st.new .. '\nmins=' .. table.concat(m, ','))
 end
 
 local function load_own(d)
   own = {}
-  for line in lines(sread(d.key .. '_own.txt') or '') do
+  for line in lines(dread(d, '_own.txt') or '') do
     local id, f, b = line:match('^([^\t]+)\t([^\t]*)\t?(.*)$')
     if id then own[#own + 1] = { id = id, f = unesc(f), b = unesc(b) } end
   end
@@ -296,48 +323,58 @@ local function esc(s) return (s:gsub('\\', '\\\\'):gsub('\t', ' '):gsub('\r', ''
 local function save_own(d)
   local out = {}
   for _k, c in ipairs(own) do out[#out + 1] = c.id .. '\t' .. esc(c.f) .. '\t' .. esc(c.b) end
-  if #out == 0 then sremove(d.key .. '_own.txt') else swrite(d.key .. '_own.txt', table.concat(out, '\n') .. '\n') end
+  if #out == 0 then dremove(d, '_own.txt') else dwrite(d, '_own.txt', table.concat(out, '\n') .. '\n') end
 end
 
 local function load_dels(d)
   dels = {}
-  for line in lines(sread(d.key .. '_del.txt') or '') do if line ~= '' then dels[line] = true end end
+  for line in lines(dread(d, '_del.txt') or '') do if line ~= '' then dels[line] = true end end
 end
 local function save_dels(d)
   local out = {}
   for k in pairs(dels) do out[#out + 1] = k end
   table.sort(out)
-  if #out == 0 then sremove(d.key .. '_del.txt') else swrite(d.key .. '_del.txt', table.concat(out, '\n') .. '\n') end
+  if #out == 0 then dremove(d, '_del.txt') else dwrite(d, '_del.txt', table.concat(out, '\n') .. '\n') end
 end
 
 ------------------------------------------------------------------ scheduling
 
--- FSRS 4.5 (the open spaced-repetition scheduler Anki uses), with its default parameters. A card
+-- FSRS-6 (the open spaced-repetition scheduler Anki uses), with its default parameters. A card
 -- has a stability S (days until recall drops to 90 %) and a difficulty D (1..10). Recall after
--- t days: R = (1 + 19/81 * t / S) ^ -0.5, so at 90 % retention the next interval is S days. New
--- and forgotten cards first go through steps of minutes in the same session (as in Anki).
-local FW = { 0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461,
-             2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755 }
+-- t days: R = (1 + FACTOR * t / S) ^ DECAY, and at 90 % retention the next interval is S days. New
+-- and forgotten cards first go through steps of minutes in the same session (as in Anki). Progress
+-- of the FSRS 4.5 scheduler (before 1.2.1) has the same S and D and goes on from there.
+local FW = { 0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796,
+             1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542 }
 local function w(i) return FW[i + 1] end
-local DECAY, FACTOR, RETENTION = -0.5, 19 / 81, 0.9
+local DECAY = -w(20)
+local FACTOR = 0.9 ^ (1 / DECAY) - 1
+local MIN_S = 0.01                     -- the progress file keeps two decimals
 
 local function clamp_d(x) return math.max(1, math.min(10, x)) end
-local function init_d(g) return clamp_d(w(4) - w(5) * (g - 3)) end
-local function next_d(d, g) return clamp_d(w(7) * w(4) + (1 - w(7)) * (d - w(6) * (g - 3))) end
+local function init_d(g) return w(4) - math.exp(w(5) * (g - 1)) + 1 end
+local function next_d(d, g)
+  return clamp_d(w(7) * init_d(4) + (1 - w(7)) * (d - w(6) * (g - 3) * (10 - d) / 9))
+end
 local function recall(days, s) return (1 + FACTOR * days / s) ^ DECAY end
--- days until recall drops to RETENTION; at most MAX_IVL so that now + days * 86400 stays a
--- 32-bit number, which the reader's Lua may use
-local function interval(s)
-  local i = s / FACTOR * (RETENTION ^ (1 / DECAY) - 1)
-  return math.max(1, math.min(MAX_IVL, math.floor(i + 0.5)))
-end
-local function recall_s(d, s, r, g)
-  local hard = g == 2 and w(15) or 1
-  local easy = g == 4 and w(16) or 1
-  return s * (1 + math.exp(w(8)) * (11 - d) * s ^ (-w(9)) * (math.exp(w(10) * (1 - r)) - 1) * hard * easy)
-end
-local function forget_s(d, s, r)
-  return math.min(s, w(11) * d ^ (-w(12)) * ((s + 1) ^ w(13) - 1) * math.exp(w(14) * (1 - r)))
+-- at most MAX_IVL so that now + days * 86400 stays a 32-bit number, which the reader's Lua may use
+local function interval(s) return math.max(1, math.min(MAX_IVL, math.floor(s + 0.5))) end
+-- the stability after rating g, days after the last review
+local function next_s(d, s, days, g)
+  s = math.max(s, MIN_S)
+  local out
+  if days < 1 then                              -- again on the same day
+    local k = math.exp(w(17) * (g - 3 + w(18))) * s ^ (-w(19))
+    out = s * (g > 1 and math.max(1, k) or k)
+  elseif g == 1 then
+    out = math.min(w(11) * d ^ (-w(12)) * ((s + 1) ^ w(13) - 1) * math.exp(w(14) * (1 - recall(days, s))),
+                   s / math.exp(w(17) * w(18)))
+  else
+    local hard = g == 2 and w(15) or 1
+    local easy = g == 4 and w(16) or 1
+    out = s * (1 + math.exp(w(8)) * (11 - d) * s ^ (-w(9)) * (math.exp(w(10) * (1 - recall(days, s))) - 1) * hard * easy)
+  end
+  return math.max(MIN_S, out)
 end
 
 -- a card's record after rating g (1 Again, 2 Hard, 3 Good, 4 Easy) at time now:
@@ -347,27 +384,20 @@ local function schedule(rec, g, now)
   local reps, lapses = (rec.reps or 0) + 1, rec.lapses or 0
   local due
   if not s then                                 -- a new card
-    s, d = w(g - 1), init_d(g)
-    if g == 4 then state, due = 'r', now + interval(s) * 86400
-    else state, due = 'l', now + ({ 60, 6 * 60, 10 * 60 })[g] end
-  elseif state == 'l' then                      -- in the steps: stability stays, then graduates
-    d = next_d(d, g)
-    if g == 1 then due = now + (lapses > 0 and 10 * 60 or 60)
-    elseif g == 2 then due = now + 6 * 60
-    else
-      if g == 4 then s = s * w(16) end
-      state, due = 'r', now + interval(s) * 86400
-    end
-  else                                          -- a review
-    local r = recall(math.max(0, now - (rec.last or now)) / 86400, s)
-    if g == 1 then
+    s, d = w(g - 1), clamp_d(init_d(g))
+    if g == 4 then state = 'r' else state, due = 'l', now + ({ 60, 6 * 60, 10 * 60 })[g] end
+  else
+    s, d = next_s(d, s, math.max(0, now - (rec.last or now)) / 86400, g), next_d(d, g)
+    if state == 'l' then                        -- in the steps; Good and Easy graduate
+      if g == 1 then due = now + (lapses > 0 and 10 * 60 or 60)
+      elseif g == 2 then due = now + 6 * 60
+      else state = 'r' end
+    elseif g == 1 then                          -- a review forgotten
       lapses = lapses + 1
-      s, d, state, due = forget_s(d, s, r), next_d(d, 1), 'l', now + 10 * 60
-    else
-      s, d = recall_s(d, s, r, g), next_d(d, g)
-      due = now + interval(s) * 86400
+      state, due = 'l', now + 10 * 60
     end
   end
+  due = due or now + interval(s) * 86400
   return { due = due, s = s, d = d, reps = reps, lapses = lapses, last = now, state = state }
 end
 
@@ -460,7 +490,7 @@ local function summary(d, days, td, off)
   for k, m in pairs(s.mins) do
     if m < stop then
       pcall(function() ctx.budget:extend() end)
-      for line in lines(sread(pname(d, k)) or '') do
+      for line in lines(dread(d, pname(k)) or '') do
         local u = tonumber(line:match('^%S+ (%-?%d+) '))
         if u then
           if u <= now then due = due + 1 end
@@ -518,12 +548,12 @@ local function write_lock_cards()
   if not d then return end
   local s, now, out = load_state(d), now_sec(), {}
   local mine = {}
-  for line in lines(sread(d.key .. '_own.txt') or '') do
+  for line in lines(dread(d, '_own.txt') or '') do
     local id, f, b = line:match('^([^\t]+)\t([^\t]*)\t?(.*)$')
     if id then mine[id] = { f = f, b = b } end
   end
   local deleted = {}
-  for line in lines(sread(d.key .. '_del.txt') or '') do deleted[line] = true end
+  for line in lines(dread(d, '_del.txt') or '') do deleted[line] = true end
   local function add(f, b, fs, bs)
     if f and f ~= '' and #out < LOCK_CARDS then
       local pic = (fs or '') ~= '' or (bs or '') ~= ''
@@ -593,6 +623,7 @@ local function rate(r)
   local now = now_sec()
   local before = rec_of(e)
   local rec = schedule(before or {}, r, now)
+  save_err = nil
   last = { e = e, before = before, next = st.next, new = st.new, queue = { table.unpack(queue) } }
   if e.s == 'own' then
     own_prog[e.l] = rec
@@ -610,7 +641,7 @@ local function rate(r)
   table.remove(queue, 1)
   if rec.due < now + LEARN_S then table.insert(queue, math.min(#queue + 1, 4), { s = e.s, l = e.l }) end
   session.done = session.done + 1
-  shown, scroll, msg = false, 0, nil
+  shown, scroll, msg = false, 0, save_err and ('Progress not saved: ' .. save_err) or nil
   kit.moved()
   if #queue == 0 then screen = 'done' end
 end
@@ -666,12 +697,13 @@ local function add_card(d)
       if deck ~= d then deck = d; st = load_state(d); load_own(d); load_dels(d) end
       local id = 'o' .. now_sec() .. math.random(10, 99)
       own[#own + 1] = { id = id, f = front, b = back }
+      save_err = nil
       save_own(d)
       if screen == 'study' or screen == 'done' then
         queue[#queue + 1] = { s = 'own', l = id, new = true }
         if screen == 'done' then screen = 'study'; shown = false end
       end
-      msg = 'Card added.'
+      msg = save_err and ('Card not saved: ' .. save_err) or 'Card added.'
       if screen == 'decks' then refresh_summaries() end
     end)
   end)

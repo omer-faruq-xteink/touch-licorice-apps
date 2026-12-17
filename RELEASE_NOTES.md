@@ -4,12 +4,18 @@ Updates for the **Xteink X4 Pro** mini apps (stock XTOS Licorice). Tested on bui
 
 ## Changed
 
+- **Anki 1.2.1: progress of every deck is kept, and shorter first intervals.** A deck whose file name has a capital letter (most decks made with the converter, and lists such as `Spanish.tsv`) never kept its progress: its cards stayed new, with the same intervals each time. Such decks now work as they are, without a new conversion; their studying starts from here. If the card cannot be written, Anki says so. Scheduling moves from FSRS 4.5 to FSRS-6 with its default parameters: Easy on a new card is 8 days instead of 14, Good twice 2 days instead of 4; earlier progress carries over. The converters now name files in lower case.
+- **Gamebook 1.0.3: progress of your own stories is kept, whatever their names.** A story whose file name has a capital letter (such as `Long Tale.story`) never kept its place; now it does, with no change to the file. Two stories whose names differ only in letters outside English, or only after the first 40 characters, no longer share one place. If the place cannot be saved, the top of the page says so.
+- **Dictionary 1.0.2: shorter first intervals in Review.** The same FSRS-6 schedule as Anki: Easy on a new word is 8 days instead of 14, Good twice 2 days instead of 4. Words already in Review carry on from where they are.
 - **Tasks 1.5.0: Todoist filters.** Your saved Todoist filters show as lists after your projects, the starred ones first (up to 10 for an account, 100 tasks each), with nothing new to set up. Late tasks come first, then by date and priority, each with its project; a tick there also ticks the task in its project. A filter can be the lock screen, such as `today | overdue`. Create and change filters in Todoist; add new tasks in a project list.
 
 ## Files
 
 | file | content |
 |---|---|
+| `anki.xtapp`, `apkg2cards.py` | Anki 1.2.1 and its converter |
+| `gamebook.xtapp` | Gamebook 1.0.3 |
+| `dict.xtapp` | Dictionary 1.0.2 |
 | `tasks.xtapp` | Tasks 1.5.0 |
 | all other packages | unchanged since v0.33.0 |
 

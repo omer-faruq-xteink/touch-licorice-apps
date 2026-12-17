@@ -49,8 +49,8 @@ when it comes up for review.
   bottom removes every word (also two taps).
 - **Review** (in My words' bar, with how many are waiting) brings the words back as cards: the
   word first, **Show** for its entry, then **Again**, **Hard**, **Good** or **Easy**, each with
-  when you will see the word again. The schedule is FSRS, the one Anki uses (the same code as the
-  Anki app, `tools/gamekit/fsrs.lua`): a word you know well comes back after days, then weeks and
+  when you will see the word again. The schedule is FSRS-6, the one Anki uses (the same as in
+  the Anki app; `tools/gamekit/fsrs.lua`): a word you know well comes back after days, then weeks and
   months; one you forgot comes back in minutes. Words reviewed for the first time: up to 10 a day.
 - The entry comes from the dictionary in use; a word looked up in another one says so.
 - Kept in the app's own storage (`history.txt`, `cards.txt`), not in the dictionary folder.

@@ -807,7 +807,7 @@ local WORDS = {
       'They show up here the next time you open the app.',
       'Story packs and a converter for Twine and Ink stories (made on a computer) are on the site:',
     },
-    sizes = { 'small', 'medium', 'large' }, err = 'This story has a problem:',
+    sizes = { 'small', 'medium', 'large' }, err = 'This story has a problem:', unsaved = 'Not saved: ',
   },
   tr = {
     app = 'Oyun Kitabı', stories = 'Hikâyeler',
@@ -822,7 +822,7 @@ local WORDS = {
       'Uygulamayı bir sonraki açışınızda burada görünürler.',
       'Hikâye paketleri ve Twine / Ink hikâyeleri için dönüştürücü (bilgisayarda) sitede:',
     },
-    sizes = { 'küçük', 'orta', 'büyük' }, err = 'Bu hikâyede bir sorun var:',
+    sizes = { 'küçük', 'orta', 'büyük' }, err = 'Bu hikâyede bir sorun var:', unsaved = 'Kaydedilemedi: ',
   },
   de = {
     app = 'Spielbuch', stories = 'Geschichten',
@@ -837,7 +837,7 @@ local WORDS = {
       'Sie erscheinen hier beim nächsten Öffnen der App.',
       'Geschichten-Pakete und ein Umwandler für Twine- und Ink-Geschichten (am Computer) auf der Seite:',
     },
-    sizes = { 'klein', 'mittel', 'groß' }, err = 'Diese Geschichte hat einen Fehler:',
+    sizes = { 'klein', 'mittel', 'groß' }, err = 'Diese Geschichte hat einen Fehler:', unsaved = 'Nicht gespeichert: ',
   },
 }
 local LANG = 'en'
@@ -873,8 +873,11 @@ local function sread(name)
   local ok, s = pcall(function() return ctx.storage:read(name) end)
   return (ok and type(s) == 'string') and s or nil
 end
-local function swrite(name, s) pcall(function() ctx.storage:write(name, s) end) end
-local function sremove(name) pcall(function() ctx.storage:remove(name) end) end
+-- why it failed, or nil
+local function swrite(name, s)
+  local ok, done, err = pcall(function() return ctx.storage:write(name, s) end)
+  if not ok then return 'error' elseif not done then return tostring(err or 'error') end
+end
 
 local function folder()
   local F = ctx.files
@@ -885,12 +888,24 @@ local function save_settings() swrite('set.txt', 'size=' .. size_k .. '\n') end
 
 ------------------------------------------------------------------ the library
 
-local stories = {}            -- { key, file, builtin, title, author }
+local stories = {}            -- { key, old (the key before 1.0.3), file, builtin, title, author }
 local lib_page = 0
 local ROWS = 7
 
+-- A story's part of its private files' names. The firmware takes names of a-z 0-9 . _ - only, 64
+-- characters at most, so a file's name goes in lower case with _ for the rest; a long one, or one
+-- with letters outside ASCII, gets a number of its own at the end. Until 1.0.3 the capitals
+-- stayed, and nothing was saved for such a story; what a host did keep is still read (old).
 local function key_of(prefix, name)
-  return prefix .. (name:gsub('%.[^.]*$', ''):gsub('[^%w]', '_'):sub(1, 40))
+  local stem = name:gsub('%.[^.]*$', '')
+  local low = stem:lower()
+  local key = low:gsub('[^a-z0-9]', '_'):sub(1, 40)
+  if #low > 40 or low:find('[\128-\255]') then
+    local h = 0
+    for i = 1, #low do h = (h * 31 + low:byte(i)) % 1000003 end
+    key = key .. h
+  end
+  return prefix .. key, prefix .. stem:gsub('[^%w]', '_'):sub(1, 40)
 end
 
 -- a source for S: { size, read(off, len) }
@@ -937,7 +952,8 @@ local function discover()
     if type(n) == 'string' and (n:lower():match('%.story$') or n:lower():match('%.story%.txt$')) then
       local src = file_source(n)
       local head = src and src.read(0, 4096) or ''
-      user[#user + 1] = { key = key_of('f_', n), file = n, title = head_value(head, 'title') or n,
+      local key, old = key_of('f_', n)
+      user[#user + 1] = { key = key, old = old, file = n, title = head_value(head, 'title') or n,
         author = head_value(head, 'author'), lang = head_value(head, 'language') }
     end
   end
@@ -945,7 +961,7 @@ local function discover()
     local src = package_source(fname)
     if src then
       local head = src.read(0, 4096)
-      built[#built + 1] = { key = key_of('b_', fname), file = fname, builtin = true,
+      built[#built + 1] = { key = (key_of('b_', fname)), file = fname, builtin = true,
         title = head_value(head, 'title') or fname, author = head_value(head, 'author'), lang = head_value(head, 'language') }
     end
   end
@@ -960,8 +976,12 @@ local function discover()
   for _, s in ipairs(built) do stories[#stories + 1] = s end
 end
 
+local function progress_of(s)
+  return sread('g_' .. s.key .. '.txt') or (s.old and s.old ~= s.key and sread('g_' .. s.old .. '.txt') or nil)
+end
+
 local function status_of(s)
-  local p = sread('g_' .. s.key .. '.txt')
+  local p = progress_of(s)
   if not p then return nil end
   local go = p:match('^go=([^\n]*)')
   if go == 'END' then return w('finished') end
@@ -978,6 +998,7 @@ local history = {}            -- { pre, go } of earlier pages, for Undo
 local pages, page = {}, 1
 local ERR, story_err
 local qr_img
+local save_err                -- why the last write of progress failed
 
 local function open_story(s)
   cur, story, story_err = s, nil, nil
@@ -996,7 +1017,7 @@ end
 
 local function persist()
   if cur and pre and go_name then
-    swrite('g_' .. cur.key .. '.txt', 'go=' .. ((view and view.ending) and 'END' or go_name) .. '\n' .. pre)
+    save_err = swrite('g_' .. cur.key .. '.txt', 'go=' .. ((view and view.ending) and 'END' or go_name) .. '\n' .. pre)
   end
 end
 
@@ -1015,7 +1036,7 @@ end
 
 local function begin(fresh)
   history = {}
-  local saved = not fresh and sread('g_' .. cur.key .. '.txt')
+  local saved = not fresh and progress_of(cur)
   if saved then
     local g, rest = saved:match('^go=([^\n]*)\n(.*)$')
     if g and g ~= 'END' and (story.idx[g]) then
@@ -1136,7 +1157,7 @@ local function header(gg, title, right)
 end
 
 local function draw_play(gg)
-  header(gg, cur.title, w('menu'))
+  header(gg, save_err and (w('unsaved') .. save_err) or cur.title, w('menu'))
   local px = SIZES[size_k]
   local f = font_px(px)
   local lh = line_h(f, px)
@@ -1212,7 +1233,7 @@ end
 
 local function intro_buttons()
   local b, y = {}, H - 70 - 66 * 2
-  local saved = sread('g_' .. cur.key .. '.txt')
+  local saved = progress_of(cur)
   local resumable = saved and not saved:match('^go=END') and story
   if resumable then
     b[#b + 1] = { w('resume'), function() begin(false) end, y }

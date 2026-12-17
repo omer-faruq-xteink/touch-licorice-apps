@@ -14,40 +14,50 @@ local function require(n)
 end
 
 __mods['fsrs'] = function()
--- FSRS 4.5, the open spaced-repetition scheduler Anki uses, with its default parameters, for any
--- app that reviews cards (Dictionary's looked-up words; Anki keeps its own copy in its main.lua).
+-- FSRS-6, the open spaced-repetition scheduler Anki uses, with its default parameters, for any app
+-- that reviews cards (Dictionary's looked-up words; Anki keeps its own copy in its main.lua).
 -- A card has a stability S (days until recall drops to 90 %) and a difficulty D (1..10). Recall
--- after t days: R = (1 + 19/81 * t / S) ^ -0.5, so at 90 % retention the next interval is S days.
+-- after t days: R = (1 + FACTOR * t / S) ^ DECAY, so at 90 % retention the next interval is S days.
 -- New and forgotten cards first go through steps of minutes in the same session (as in Anki).
+-- Records of the FSRS 4.5 version (before 2026-12) have the same S and D and go on from there.
 --
 -- A record: { due, s, d, reps, lapses, last (time of the last review), state 'l' (learning steps)
 -- or 'r' (review) }; a card never reviewed has no record. Times are epoch seconds.
 
 local F = {}
 
-local FW = { 0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461,
-             2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755 }
+local FW = { 0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796,
+             1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542 }
 local function w(i) return FW[i + 1] end
-local DECAY, FACTOR, RETENTION = -0.5, 19 / 81, 0.9
+local DECAY = -w(20)
+local FACTOR = 0.9 ^ (1 / DECAY) - 1
+local MIN_S = 0.01                              -- a record as text keeps two decimals
 -- the longest interval, in days: now + days * 86400 stays a 32-bit number, which the reader's Lua may use
 F.MAX_IVL = 1000
 
 local function clamp_d(x) return math.max(1, math.min(10, x)) end
-local function init_d(g) return clamp_d(w(4) - w(5) * (g - 3)) end
-local function next_d(d, g) return clamp_d(w(7) * w(4) + (1 - w(7)) * (d - w(6) * (g - 3))) end
+local function init_d(g) return w(4) - math.exp(w(5) * (g - 1)) + 1 end
+local function next_d(d, g)
+  return clamp_d(w(7) * init_d(4) + (1 - w(7)) * (d - w(6) * (g - 3) * (10 - d) / 9))
+end
 local function recall(days, s) return (1 + FACTOR * days / s) ^ DECAY end
--- days until recall drops to RETENTION
-local function interval(s)
-  local i = s / FACTOR * (RETENTION ^ (1 / DECAY) - 1)
-  return math.max(1, math.min(F.MAX_IVL, math.floor(i + 0.5)))
-end
-local function recall_s(d, s, r, g)
-  local hard = g == 2 and w(15) or 1
-  local easy = g == 4 and w(16) or 1
-  return s * (1 + math.exp(w(8)) * (11 - d) * s ^ (-w(9)) * (math.exp(w(10) * (1 - r)) - 1) * hard * easy)
-end
-local function forget_s(d, s, r)
-  return math.min(s, w(11) * d ^ (-w(12)) * ((s + 1) ^ w(13) - 1) * math.exp(w(14) * (1 - r)))
+local function interval(s) return math.max(1, math.min(F.MAX_IVL, math.floor(s + 0.5))) end
+-- the stability after rating g, days after the last review
+local function next_s(d, s, days, g)
+  s = math.max(s, MIN_S)
+  local out
+  if days < 1 then                              -- again on the same day
+    local k = math.exp(w(17) * (g - 3 + w(18))) * s ^ (-w(19))
+    out = s * (g > 1 and math.max(1, k) or k)
+  elseif g == 1 then
+    out = math.min(w(11) * d ^ (-w(12)) * ((s + 1) ^ w(13) - 1) * math.exp(w(14) * (1 - recall(days, s))),
+                   s / math.exp(w(17) * w(18)))
+  else
+    local hard = g == 2 and w(15) or 1
+    local easy = g == 4 and w(16) or 1
+    out = s * (1 + math.exp(w(8)) * (11 - d) * s ^ (-w(9)) * (math.exp(w(10) * (1 - recall(days, s))) - 1) * hard * easy)
+  end
+  return math.max(MIN_S, out)
 end
 
 -- the record after rating g (1 Again, 2 Hard, 3 Good, 4 Easy) at time now; rec may be nil (new)
@@ -57,27 +67,20 @@ function F.schedule(rec, g, now)
   local reps, lapses = (rec.reps or 0) + 1, rec.lapses or 0
   local due
   if not s then                                 -- a new card
-    s, d = w(g - 1), init_d(g)
-    if g == 4 then state, due = 'r', now + interval(s) * 86400
-    else state, due = 'l', now + ({ 60, 6 * 60, 10 * 60 })[g] end
-  elseif state == 'l' then                      -- in the steps: stability stays, then graduates
-    d = next_d(d, g)
-    if g == 1 then due = now + (lapses > 0 and 10 * 60 or 60)
-    elseif g == 2 then due = now + 6 * 60
-    else
-      if g == 4 then s = s * w(16) end
-      state, due = 'r', now + interval(s) * 86400
-    end
-  else                                          -- a review
-    local r = recall(math.max(0, now - (rec.last or now)) / 86400, s)
-    if g == 1 then
+    s, d = w(g - 1), clamp_d(init_d(g))
+    if g == 4 then state = 'r' else state, due = 'l', now + ({ 60, 6 * 60, 10 * 60 })[g] end
+  else
+    s, d = next_s(d, s, math.max(0, now - (rec.last or now)) / 86400, g), next_d(d, g)
+    if state == 'l' then                        -- in the steps; Good and Easy graduate
+      if g == 1 then due = now + (lapses > 0 and 10 * 60 or 60)
+      elseif g == 2 then due = now + 6 * 60
+      else state = 'r' end
+    elseif g == 1 then                          -- a review forgotten
       lapses = lapses + 1
-      s, d, state, due = forget_s(d, s, r), next_d(d, 1), 'l', now + 10 * 60
-    else
-      s, d = recall_s(d, s, r, g), next_d(d, g)
-      due = now + interval(s) * 86400
+      state, due = 'l', now + 10 * 60
     end
   end
+  due = due or now + interval(s) * 86400
   return { due = due, s = s, d = d, reps = reps, lapses = lapses, last = now, state = state }
 end
 

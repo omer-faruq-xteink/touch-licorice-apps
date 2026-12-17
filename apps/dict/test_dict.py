@@ -187,7 +187,7 @@ t = texts()
 assert 'Show' in t and '3 left' in t and 'elma' in t, t                 # elma: looked up in the other dictionary
 tap(240, 800 - 90)
 t = texts()
-assert '(not in Test En-Tr)' in t and t[-8:] == ['Again', '1m', 'Hard', '6m', 'Good', '10m', 'Easy', '14d'], t
+assert '(not in Test En-Tr)' in t and t[-8:] == ['Again', '1m', 'Hard', '6m', 'Good', '10m', 'Easy', '8d'], t
 tap(12 + 2 * 120 + 20, 800 - 90)                                         # Good
 assert str(g.py_store['cards.txt']).startswith('elma\t1794000600 '), g.py_store['cards.txt']
 t = texts()

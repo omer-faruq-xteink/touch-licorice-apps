@@ -170,17 +170,19 @@ def make_cards(notes, a):
 
 
 def read_old(out, prefix):
-    """ids in their old places, and the old shard size"""
-    info = os.path.join(out, f'{prefix}_info.txt')
-    if not os.path.exists(info):
+    """ids in their old places, and the old shard size (files named with capitals, as before
+    Anki 1.2.1, count too)"""
+    have = {fn.lower(): os.path.join(out, fn) for fn in os.listdir(out)}
+    info = have.get(f'{prefix}_info.txt')
+    if not info:
         return [], None
     per = None
     for line in open(info, encoding='utf-8'):
         if line.startswith('per='):
             per = int(line[4:])
     ids, s = [], 0
-    while os.path.exists(os.path.join(out, f'{prefix}_c{s:03d}.txt')):
-        for line in open(os.path.join(out, f'{prefix}_c{s:03d}.txt'), encoding='utf-8'):
+    while f'{prefix}_c{s:03d}.txt' in have:
+        for line in open(have[f'{prefix}_c{s:03d}.txt'], encoding='utf-8'):
             ids.append(line.split('\t', 1)[0])
         s += 1
     return ids, per
@@ -219,8 +221,9 @@ def main():
         ap.error('OUT_DIR is needed')
     base = re.sub(r'[_\s]+\d{6,}$', '', os.path.splitext(os.path.basename(a.deck))[0])   # AnkiWeb's deck number
     name = a.name or re.sub(r'[_\s]+', ' ', base).strip()
-    prefix = a.prefix or (NAME_RE.sub('', name.title())[:16] or 'deck')
-    if not re.fullmatch(r'[A-Za-z0-9]{1,24}', prefix) or prefix.lower() in ('my', 'en'):
+    # lower case: the reader keeps the progress under this name and takes no capitals
+    prefix = (a.prefix or NAME_RE.sub('', name)[:16] or 'deck').lower()
+    if not re.fullmatch(r'[a-z0-9]{1,24}', prefix) or prefix in ('my', 'en'):
         raise SystemExit(f'--prefix: 1..24 letters or digits, not "my" or "en" (the app uses those); got {prefix!r}')
     cards = make_cards(notes, a)
     if not cards:
@@ -241,7 +244,7 @@ def main():
         raise SystemExit(f'{len(slots)} cards make {shards} files, more than the app can hold ({MAX_SHARDS}); '
                          'convert without --update, or split the deck')
     for fn in os.listdir(a.out):
-        if re.fullmatch(re.escape(prefix) + r'_c\d{3}\.txt', fn):
+        if re.fullmatch(re.escape(prefix) + r'_(c\d{3}|info)\.txt', fn.lower()):
             os.remove(os.path.join(a.out, fn))
     for s in range(shards):
         with open(os.path.join(a.out, f'{prefix}_c{s:03d}.txt'), 'w', encoding='utf-8', newline='\n') as f:

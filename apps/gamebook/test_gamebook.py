@@ -275,7 +275,7 @@ t = g.texts()
 assert 'A Long Tale' in t and 'notes.txt' not in ' '.join(t) and not any('Only the built-in' in x for x in t), t
 g.tap_label('A Long Tale')
 assert 'by Someone' in g.texts() and 'For the test.' in g.texts()
-assert 'i_f_Long_Tale.txt' in g.store
+assert 'i_f_long_tale.txt' in g.store            # the firmware takes lower-case names only
 g.tap_label('Start')
 n = len(list(A().pages().values()))
 assert n >= 3 and 'The only way' not in g.texts() and '>' in g.texts(), n
@@ -301,6 +301,55 @@ g.tap_label('Broken'); g.tap_label('Start'); g.tap_label('Go')
 assert A().screen() == 'error' and any('missing' in x for x in g.texts())
 g.tap_label('Undo')
 assert A().screen() == 'play'
+
+# progress is kept whatever the file is called: capitals, letters outside ASCII, a long name
+tale = lambda title: 'title: ' + title + '\n\n== start\nFirst of ' + title + '.\n* On -> two\n\n== two\nSecond of ' + title + '.\n* End -> fin\n\n== fin\nDone.\n'
+LONG = 'the very long name of a story that goes on and on part '
+NAMES = {'The BIG One.story': 'Capitals', 'Вой.story': 'Howl', 'Мир.story': 'World', LONG + '1.story': 'Part one', LONG + '2.story': 'Part two'}
+for n, title in NAMES.items():
+    L.execute(f'user_files[ {lua_str(n)} ] = {lua_str(tale(title))}')
+g.restart()
+
+
+def open_user(title):
+    for _ in range(5):
+        if title in g.texts():
+            break
+        g.key('down')
+    g.tap_label(title)
+
+
+open_user('Capitals'); g.tap_label('Start'); g.tap_label('On')
+g.L.execute('on_leave()'); g.restart()
+open_user('Capitals')
+assert 'Continue' in g.texts(), g.texts()
+g.tap_label('Continue')
+assert any('Second of Capitals' in x for x in g.texts()), g.texts()
+for a_, b_ in (('Howl', 'World'), ('Part one', 'Part two')):    # two names alike once simplified stay apart
+    g.restart(); open_user(a_); g.tap_label('Start'); g.tap_label('On')
+    g.L.execute('on_leave()'); g.restart()
+    open_user(b_)
+    assert 'Start' in g.texts() and 'Continue' not in g.texts(), (b_, g.texts())
+    g.restart(); open_user(a_); g.tap_label('Continue')
+    assert any('Second of ' + a_ in x for x in g.texts()), (a_, g.texts())
+# progress a host kept under the old name (before 1.0.3) is taken over
+L.execute(f'user_files["Old Tale.story"] = {lua_str(tale("Old one"))}; loose_names = true')
+saved_ = str(g.store['g_f_the_big_one.txt'])
+g.store['g_f_Old_Tale.txt'] = saved_
+g.restart(); open_user('Old one')
+assert 'Continue' in g.texts(), g.texts()
+g.tap_label('Continue')
+assert any('Second of Old one' in x for x in g.texts()) and 'g_f_old_tale.txt' in g.store, g.texts()
+L.execute('loose_names = false')
+# a save that fails says so, until one works
+L.execute('keep_write = ctx.storage.write; ctx.storage.write = function() return nil, "io_error" end')
+g.tap_label('End')
+assert any('Not saved: io_error' in x for x in g.texts()), g.texts()
+L.execute('ctx.storage.write = keep_write')
+g.tap_label('Play again')
+assert not any('Not saved' in x for x in g.texts()) and 'Old one' in g.texts(), g.texts()
+for n in list(NAMES) + ['Old Tale.story']:
+    L.execute(f'user_files[ {lua_str(n)} ] = nil')
 
 # a story in another language is marked with it
 L.execute(f'user_files["de.story"] = {lua_str("title: Der Wald" + chr(10) + "language: de" + chr(10) + "== a" + chr(10) + "Bäume." + chr(10))}')

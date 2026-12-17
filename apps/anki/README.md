@@ -8,12 +8,12 @@ Anki deck converted on a computer.
 - **Tap a deck** to study it. A card shows its front; tap it (or press a side button) for the
   answer, then rate it: **Again / Hard / Good / Easy**. Each button shows when the card comes
   back. Long cards scroll: swipe up, swipe down for the top.
-- Scheduling is **FSRS** (version 4.5, its default parameters), the open scheduler Anki itself
-  offers: each card has a stability (the days until you would recall it with 90 % chance) and a
+- Scheduling is **FSRS** (version 6, its default parameters; 4.5 before 1.2.1), the open scheduler
+  Anki itself offers: each card has a stability (the days until you would recall it with 90 % chance) and a
   difficulty, both updated from each answer, so a card comes back just before you would forget
   it. New and forgotten cards first go through steps of minutes and come back in the same
-  session. Intervals are at most 1000 days. Progress from versions before v0.11 (SM-2) carries
-  over. Reviews come first, then new cards up to **New/day** (5 to 50, 15 by default).
+  session. Intervals are at most 1000 days. A new card comes back after 8 days with
+  Easy, after 10 minutes and then 2 days with Good. Progress from earlier versions carries over. Reviews come first, then new cards up to **New/day** (5 to 50, 15 by default).
 - **Menu** while studying: **Undo** the last rating, **Add card** (front and back with the
   firmware keyboard), **Delete card** (it never comes back in this deck), back to the **Decks**.
 - **Long-press a deck** to add a card to it. **My cards** is a deck of your own cards only.
@@ -82,6 +82,11 @@ on the first line of the back, worked out by rules from the marks (`site/tools/a
 *min*, *allâhi*, *alladhîna*, *wash-shamsi*. Long vowels are written â î û, hamza ’ and ʿayn ‘;
 the emphatic letters (ص ض ط ظ ح) are plain s d t z h, since the reader's fonts may lack dotted
 letters.
+
+The converters name a deck's files in lower case. Anki before 1.2.1 could not keep the progress of
+a deck whose file names have capital letters (the reader refuses such names for an app's private
+files), so every card stayed new; from 1.2.1 any name works, and such a deck needs no new
+conversion.
 
 A plain list works too: a `.tsv` file with `front<TAB>back` per line, copied into
 `XTApps/anki/files/` as it is (up to 300 KB), or converted like an `.apkg` (`.tsv`, `.csv`).
