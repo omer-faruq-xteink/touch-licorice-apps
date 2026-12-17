@@ -14,10 +14,10 @@
     "app_id": "anki",
     "listing_id": "u_fe86de11270e4d7fabc3c8169eddb3cc",
     "project_id": "d5ba24db-e60d-4be6-a0d8-2ed2a7896d48",
-    "release_version": "1.2.0",
-    "status": "published",
+    "release_version": "1.2.1",
+    "status": "in review",
     "live_version": "1.2.0",
-    "submitted": "2026-12-07"
+    "submitted": "2026-12-17"
   },
   "backgammon": {
     "name": "Backgammon",
@@ -134,10 +134,10 @@
     "app_id": "dict",
     "listing_id": "u_a5c7f6860ecb4e05ac313fcf7fe9a0a3",
     "project_id": "2f18566f-7cf9-46ee-80bc-bf455514b984",
-    "release_version": "1.0.1",
-    "status": "published",
+    "release_version": "1.0.2",
+    "status": "in review",
     "live_version": "1.0.1",
-    "submitted": "2026-11-17"
+    "submitted": "2026-12-17"
   },
   "freecell": {
     "name": "FreeCell",
@@ -164,10 +164,10 @@
     "app_id": "gamebook",
     "listing_id": "u_141e0f7c824e4b9aa42bfa0315dc06b9",
     "project_id": "89c08996-c25d-4eda-9977-a0b19f50e23d",
-    "release_version": "1.0.2",
-    "status": "published",
+    "release_version": "1.0.3",
+    "status": "in review",
     "live_version": "1.0.2",
-    "submitted": "2026-11-15"
+    "submitted": "2026-12-17"
   },
   "hackernews": {
     "name": "Hacker News",
@@ -495,8 +495,8 @@
     "listing_id": "u_85cae7d4e8a84cbe902b72067623adaa",
     "project_id": "547d9981-6d6c-43a4-878d-612452ce57f0",
     "release_version": "1.5.0",
-    "status": "in review",
-    "live_version": "1.4.0",
+    "status": "published",
+    "live_version": "1.5.0",
     "submitted": "2026-12-16"
   },
   "tbr": {
