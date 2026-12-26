@@ -1,6 +1,7 @@
 -- TBR Planner for XTOS Licorice, API 2.9 (uses tools/gamekit and src/tbr.lua). A port of
 -- KOReader's tbrplanner.koplugin: plan your to-be-read books. Wishlist (no dates yet), Planned
--- (with dates) and Done lists, a month Calendar, and a lock screen with today's books.
+-- (with dates) and Done lists, a month Calendar, and a lock screen with today's books. Finished
+-- books take a rating (half stars) and a note; a year page sums them up.
 --
 -- Books come from the reader (every book opened at least once: its progress, reading time and
 -- finished state follow the reader) or are typed in. Dates are set with -7 / -1 / +1 / +7 buttons;
@@ -17,16 +18,18 @@ local TAB_LABEL = { wish = 'Wishlist', plan = 'Planned', cal = 'Calendar', done 
 local MINUTES = { 10, 15, 20, 30, 45, 60, 90, 120 }
 local PAGES = { 5, 10, 20, 30, 50, 75, 100 }
 local SORT_LABEL = { priority = 'by priority', title = 'by title', newest = 'newest first',
-                     oldest = 'oldest first', date = 'by date' }
+                     oldest = 'oldest first', date = 'by date', rating = 'best rated first' }
 
 local cfg = { tab = 'plan', minutes = 30, pages = 20, ws = 1, sort = { wish = 'priority', plan = 'date', done = 'newest' } }
 local items, next_id = {}, 1
 local rb = {}                          -- the reader's books (T.reader_books)
 local filter = ''
-local screen = 'main'                  -- main | item | pick | settings
+local screen = 'main'                  -- main | item | pick | settings | year
 local page = { wish = 1, plan = 1, done = 1 }
 local month = 0                        -- the first day of the month shown in Calendar
 local cur, keep = nil, true            -- the book being edited; Keep duration
+local from = 'main'                    -- where the book was opened: main | year
+local year = nil                       -- the year shown on the year page
 local pick = { page = 1, link = false, start = nil }
 local hits = {}
 local status, ERR = nil, nil
@@ -57,6 +60,7 @@ local function month_of(day) local y, m = T.civil(day); return T.days(y, m, 1) e
 
 local function ask_text(title, value, fn)
   ctx.input:text({ title = title, text = value or '', max_chars = 200, max_bytes = 256 }, function(c, s)
+    if s == nil then kit.refresh(); return end            -- cancelled: keep what is there
     local ok, e = pcall(fn, s)
     if not ok then ERR = tostring(e) end
     kit.refresh()
@@ -66,15 +70,22 @@ local function trim(s) return (tostring(s or ''):gsub('^%s+', ''):gsub('%s+$', '
 
 ------------------------------------------------------------------ books
 
-local function open_item(it) cur, screen, keep = it, 'item', true end
+local function open_item(it)
+  from = screen == 'year' and 'year' or 'main'
+  cur, screen, keep = it, 'item', true
+end
 
--- a new book for the tab in use: planned ones start today (or on the calendar's day)
+-- a new book for the tab in use: planned ones start today (or on the calendar's day), in Done it
+-- is finished (start: a day, 'done' or nil)
 local function add_item(title, author, book, start)
   local d = today()
   local it = { id = next_id, status = 'wish', title = title, author = author or '', book = book or '',
                prio = 0, tags = '', added = d, auto = 1 }
   next_id = next_id + 1
-  if start then
+  if start == 'done' then
+    local r = book and rb[book]
+    it.status, it.done = 'done', r and r.last or d
+  elseif start then
     it.start = start
     local r = book and rb[book]
     if r then it.pct, it.sec = r.pct, r.sec end
@@ -107,11 +118,12 @@ end
 local function start_for_tab()
   if cfg.tab == 'plan' then return today() end
   if cfg.tab == 'cal' then return math.max(today(), month) end
+  if cfg.tab == 'done' then return 'done' end
   return nil
 end
 
 local function new_box(start)
-  kit.show({ title = 'Add a book', cancel = kit.close,
+  kit.show({ title = start == 'done' and 'Add a finished book' or 'Add a book', cancel = kit.close,
     lines = { 'From the reader: a book you opened on this reader at least once. Or type its title.' },
     rows = {
       { { 'From the reader', function() kit.close(); pick = { page = 1, link = false, start = start }; screen = 'pick' end } },
@@ -129,7 +141,7 @@ local function delete_item(it)
   kit.show({ title = 'Delete "' .. kit.short(it.title, 40) .. '"?', lines = { 'Only the planner forgets it; the book stays on the reader.' },
     cancel = kit.close, rows = { { { 'Delete', function()
       for k, x in ipairs(items) do if x == it then table.remove(items, k); break end end
-      save(); kit.close(); screen = 'main'; cur = nil
+      save(); kit.close(); screen = from; cur = nil
     end }, { 'Cancel', kit.close } } } })
 end
 
@@ -235,7 +247,8 @@ local function buttons()
     local it = cur
     return { it.status == 'plan' and 'To wishlist' or 'Plan', it.status == 'done' and 'Mark unread' or 'Mark as read' }
   elseif screen == 'pick' then return pick.link and { '<', '>' } or { '<', '>', 'Type it' }
-  elseif screen == 'settings' then return { 'Back' } end
+  elseif screen == 'settings' then return { 'Back' }
+  elseif screen == 'year' then return { '<', '>' } end
   if cfg.tab == 'cal' then return { '<', 'Today', '>', '+ New', 'More' } end
   return { '<', '>', '+ New', 'Sort', 'More' }
 end
@@ -251,14 +264,47 @@ local function top_bar(gg, title, right)
   gg:line(0, 52, W, 52)
 end
 
+-- five-pointed stars: points 1, 3, 5.. are the tips (1 on top), the even ones between them
+local star_dx, star_dy = {}, {}
+for k = 0, 9 do
+  local a, r = math.rad(36 * k - 90), k % 2 == 0 and 1 or 0.42
+  star_dx[k + 1], star_dy[k + 1] = math.cos(a) * r, math.sin(a) * r
+end
+local LEFT = { 1, 10, 9, 8, 7, 6 }                -- the left half: down the left side to the bottom
+local function star_points(cx, cy, r, half)
+  local p = {}
+  for k = 1, half and #LEFT or 10 do
+    local i = half and LEFT[k] or k
+    p[#p + 1] = math.floor(cx + star_dx[i] * r + 0.5)
+    p[#p + 1] = math.floor(cy + star_dy[i] * r + 0.5)
+  end
+  return p
+end
+-- five stars from x, each in a cell `cell` wide; rate in half stars (nil: empty ones)
+local function draw_stars(gg, x, cy, r, cell, rate, line_width)
+  for n = 1, 5 do
+    local cx, v = x + (n - 1) * cell + cell // 2, (rate or 0) - (n - 1) * 2
+    if v >= 1 then gg:polygon(star_points(cx, cy, r, v == 1), { fill = true }) end
+    gg:polygon(star_points(cx, cy, r), { line_width = line_width })
+  end
+end
+
 ------------------------------------------------------------------ lists
 
+-- a note on one line
+local function one_line(s) return (s:gsub('%s+', ' ')) end
+-- "2 Mar", with the year when it is not this one
+local function done_date(day, d)
+  local y = T.civil(day)
+  return T.short_date(day) .. (y ~= T.civil(d) and (' ' .. y) or '')
+end
 -- "Stephen King · 27 Oct - 3 Nov · 82% · 3 days left · ★2 · #crime"
 local function row_info(it, d)
   local parts = {}
   if it.author ~= '' then parts[#parts + 1] = it.author end
   if it.status == 'plan' then parts[#parts + 1] = T.span(it) end
-  if it.status == 'done' and it.done then parts[#parts + 1] = 'done ' .. T.short_date(it.done) end
+  if it.status == 'done' and it.done then parts[#parts + 1] = 'done ' .. done_date(it.done, d) end
+  if it.status == 'done' and it.note ~= '' and it.note then parts[#parts + 1] = one_line(it.note) end
   local p = T.percent(it)
   if p and it.status ~= 'done' and p > 0 then parts[#parts + 1] = p .. '%' end
   local st = T.state(it, d)
@@ -295,11 +341,59 @@ local function draw_list(gg)
     if not it then break end
     local y = LIST_Y + (i - 1) * ROW_H
     local st = T.state(it, d)
+    local rated = tab == 'done' and it.rate
     if st == 'today' then gg:rect(4, y, W - 8, ROW_H - 6, { line_width = 3 })
     else gg:line(12, y + ROW_H - 4, W - 12, y + ROW_H - 4) end
-    gg:text(14, y + 8, fit('medium', (st == 'late' and '! ' or '') .. it.title, W - 28), { font = kit.font('medium') })
+    gg:text(14, y + 8, fit('medium', (st == 'late' and '! ' or '') .. it.title, rated and W - 140 or W - 28), { font = kit.font('medium') })
+    if rated then draw_stars(gg, W - 12 - 5 * 21, y + 20, 10, 21, it.rate, 1) end
     gg:text(14, y + 38, fit('small', row_info(it, d), W - 28), { font = kit.font('small') })
     hit(4, y, W - 8, ROW_H - 4, function() open_item(it) end)
+  end
+  if tab == 'done' then                            -- the last year with finished books: its page
+    local ys = T.years(items)
+    local last = ys[#ys]
+    if last then
+      local s = T.year_stats(items, last)
+      local y = LIST_Y + ROWS * ROW_H + 6
+      kit.button(gg, 12, y, W - 24, 46, last .. ': ' .. T.plural(s.books, 'book', 'books') ..
+        (s.avg and (', average ' .. s.avg) or ''), { font = 'medium' })
+      hit(12, y, W - 24, 46, function() year = last; screen = 'year' end)
+    end
+  end
+end
+
+------------------------------------------------------------------ the year
+
+local function draw_year(gg)
+  top_bar(gg, tostring(year))
+  local st = T.year_stats(items, year)
+  gg:text(16, 66, T.plural(st.books, 'book', 'books') .. ' finished', { font = kit.font('large') })
+  if st.rated == 0 then
+    for k, l in ipairs(kit.wrap('None of them is rated yet: open a finished book and tap its stars.', 'medium', W - 32)) do
+      gg:text(16, 108 + (k - 1) * 30, l, { font = kit.font('medium') })
+    end
+    return
+  end
+  gg:text(16, 106, st.rated .. ' rated, average ' .. st.avg, { font = kit.font('medium') })
+  local most = math.max(1, table.unpack(st.hist))
+  local BX, BW = 130, W - 130 - 56
+  for n = 5, 1, -1 do
+    local y = 148 + (5 - n) * 34
+    draw_stars(gg, 12, y + 12, 10, 21, n * 2, 1)
+    local c = st.hist[n]
+    if c > 0 then gg:rect(BX, y + 3, math.max(3, BW * c // most), 18, { fill = true }) end
+    gg:text(BX + BW * c // most + 10, y + 1, tostring(c), { font = kit.font('small') })
+  end
+  gg:text(16, 320, 'Half stars count with the full ones below them.', { font = kit.font('small') })
+  if #st.best == 0 then return end
+  gg:line(12, 350, W - 12, 350)
+  gg:text(16, 360, 'Best rated', { font = kit.font('small') })
+  for k = 1, math.min(6, #st.best) do
+    local it, y = st.best[k], 386 + (k - 1) * 50
+    gg:text(16, y + 10, fit('medium', it.title, W - 150), { font = kit.font('medium') })
+    draw_stars(gg, W - 12 - 5 * 21, y + 22, 10, 21, it.rate, 1)
+    gg:line(12, y + 47, W - 12, y + 47)
+    hit(4, y, W - 8, 48, function() open_item(it) end)
   end
 end
 
@@ -382,9 +476,91 @@ end
 ------------------------------------------------------------------ the book screen
 
 local IY, IH = 60, 56
+local function small_buttons(gg, y, labels, fns)
+  local bw, gap = 50, 6
+  local x = W - 12 - #labels * bw - (#labels - 1) * gap
+  for k, l in ipairs(labels) do
+    kit.button(gg, x, y + 6, bw, IH - 14, l, { font = 'small' })
+    hit(x, y + 2, bw, IH - 6, fns[k])
+    x = x + bw + gap
+  end
+end
+local function edit_title(it)
+  ask_text('Title', it.title, function(s) s = trim(s); if s ~= '' then it.title = s; save() end end)
+end
+local function edit_author(it) ask_text('Author', it.author, function(s) it.author = trim(s); save() end) end
+local function edit_tags(it) ask_text('Tags (comma-separated)', it.tags, function(s) it.tags = trim(s); save() end) end
+local function edit_link(it)
+  if it.book == '' then pick = { page = 1, link = true }; screen = 'pick' else link_box(it) end
+end
+local function reader_text(it)
+  local r = it.book ~= '' and rb[it.book]
+  return it.book == '' and 'not linked (tap to pick)' or (r and r.title or 'not in its list now')
+end
+
+-- the day a book was finished, never after today
+local function set_finished(it, day) it.done = math.min(day, today()); save() end
+-- a tap on star n: n stars; on the same star again the half of it
+local function rate(it, n)
+  it.rate = it.rate == n * 2 and n * 2 - 1 or n * 2
+  save()
+end
+
+-- a finished book: its rating, note and finishing day instead of the plan
+local STAR_X, STAR_CELL, NOTE_LINES = 12, 54, 4
+local function draw_done(gg)
+  local it = cur
+  top_bar(gg, 'Done', { 'Delete', function() delete_item(it) end })
+  local y = IY
+  local function row(label, value, h, w, fn)
+    gg:text(16, y + 4, label, { font = kit.font('small') })
+    if value then gg:text(16, y + 24, fit('medium', value, w or (W - 32)), { font = kit.font('medium') }) end
+    gg:line(12, y + h - 3, W - 12, y + h - 3)
+    if fn then hit(0, y, w and (w + 16) or W, h - 2, fn) end
+    y = y + h
+    return y - h
+  end
+  row('Title', it.title, IH, nil, function() edit_title(it) end)
+  row('Author', it.author ~= '' and it.author or '(none)', IH, nil, function() edit_author(it) end)
+  row('On the reader', reader_text(it), IH, nil, function() edit_link(it) end)
+  local ry = row('Rating (tap the same star again for half)', nil, 88)
+  draw_stars(gg, STAR_X, ry + 54, 25, STAR_CELL, it.rate, 2)
+  for n = 1, 5 do hit(STAR_X + (n - 1) * STAR_CELL, ry + 24, STAR_CELL, 60, function() rate(it, n) end) end
+  gg:text(STAR_X + 5 * STAR_CELL + 10, ry + 42, it.rate and (T.rate_text(it.rate) .. ' / 5') or 'not rated', { font = kit.font('medium') })
+  if it.rate then
+    kit.button(gg, W - 92, ry + 32, 80, 44, 'Clear', { font = 'small' })
+    hit(W - 92, ry + 28, 80, 52, function() it.rate = nil; save() end)
+  end
+  local ny = row('Note', nil, 30 + NOTE_LINES * 28, nil, function()
+    ask_text('Note', it.note or '', function(s) it.note = trim(s); save() end)
+  end)
+  local has_note = it.note and it.note ~= ''
+  local lines = kit.wrap(has_note and one_line(it.note) or 'tap to write one', 'medium', W - 32)
+  for k = 1, math.min(#lines, NOTE_LINES) do
+    local l = lines[k]
+    if k == NOTE_LINES and #lines > k then l = fit('medium', l .. ' ' .. lines[k + 1], W - 32) end
+    gg:text(16, ny + 26 + (k - 1) * 28, l, { font = kit.font('medium') })
+  end
+  row('Tags (comma-separated)', it.tags ~= '' and it.tags or '(none)', IH, nil, function() edit_tags(it) end)
+  local f = it.done
+  local fy = row('Finished', f and (T.date(f) .. ' ' .. (T.civil(f))) or 'no date', IH, W - 32 - 4 * 56 - 10, function()
+    ask_text('Finished (YYYY-MM-DD)', T.iso(f or today()), function(s)
+      local day = T.parse_iso(s)
+      if not day then status = 'Not a date: use YYYY-MM-DD.'; return end
+      set_finished(it, day)
+    end)
+  end)
+  local function by(n) return function() set_finished(it, (it.done or today()) + n) end end
+  small_buttons(gg, fy, { '-7', '-1', '+1', '+7' }, { by(-7), by(-1), by(1), by(7) })
+  local info = {}
+  if it.sec and it.sec > 0 then info[#info + 1] = 'read ' .. T.duration(it.sec) .. ' on this reader' end
+  if T.span(it) ~= '' then info[#info + 1] = 'planned ' .. T.span(it) end
+  if #info > 0 then gg:text(16, y + 6, fit('small', table.concat(info, ' · '), W - 32), { font = kit.font('small') }) end
+end
+
 local function draw_item(gg)
   local it, d = cur, today()
-  top_bar(gg, it.status == 'wish' and 'Wishlist' or it.status == 'plan' and 'Planned' or 'Done',
+  top_bar(gg, it.status == 'wish' and 'Wishlist' or 'Planned',
     { 'Delete', function() delete_item(it) end })
   local function row(k, label, value, w, fn)
     local y = IY + (k - 1) * IH
@@ -394,36 +570,18 @@ local function draw_item(gg)
     if fn then hit(0, y, w and (w + 16) or W, IH - 2, fn) end
     return y
   end
-  local function small_buttons(y, labels, fns)
-    local bw, gap = 50, 6
-    local x = W - 12 - #labels * bw - (#labels - 1) * gap
-    for k, l in ipairs(labels) do
-      kit.button(gg, x, y + 6, bw, IH - 14, l, { font = 'small' })
-      hit(x, y + 2, bw, IH - 6, fns[k])
-      x = x + bw + gap
-    end
-  end
-  row(1, 'Title', it.title, nil, function()
-    ask_text('Title', it.title, function(s) s = trim(s); if s ~= '' then it.title = s; save() end end)
-  end)
-  row(2, 'Author', it.author ~= '' and it.author or '(none)', nil, function()
-    ask_text('Author', it.author, function(s) it.author = trim(s); save() end)
-  end)
-  local r = it.book ~= '' and rb[it.book]
-  row(3, 'On the reader', it.book == '' and 'not linked (tap to pick)' or (r and r.title or 'not in its list now'), nil, function()
-    if it.book == '' then pick = { page = 1, link = true }; screen = 'pick' else link_box(it) end
-  end)
+  row(1, 'Title', it.title, nil, function() edit_title(it) end)
+  row(2, 'Author', it.author ~= '' and it.author or '(none)', nil, function() edit_author(it) end)
+  row(3, 'On the reader', reader_text(it), nil, function() edit_link(it) end)
   local y = row(4, 'Priority', tostring(it.prio), 200)
-  small_buttons(y, { '-', '+' }, { function() it.prio = it.prio - 1; save() end, function() it.prio = it.prio + 1; save() end })
-  row(5, 'Tags (comma-separated)', it.tags ~= '' and it.tags or '(none)', nil, function()
-    ask_text('Tags (comma-separated)', it.tags, function(s) it.tags = trim(s); save() end)
-  end)
+  small_buttons(gg, y, { '-', '+' }, { function() it.prio = it.prio - 1; save() end, function() it.prio = it.prio + 1; save() end })
+  row(5, 'Tags (comma-separated)', it.tags ~= '' and it.tags or '(none)', nil, function() edit_tags(it) end)
   local BW = 4 * 50 + 3 * 6 + 16
   y = row(6, 'Start', it.start and T.date(it.start) or 'none', W - 32 - BW, function() date_box(it, 'start') end)
-  small_buttons(y, { '-7', '-1', '+1', '+7' }, { function() shift(it, 'start', -7) end, function() shift(it, 'start', -1) end,
+  small_buttons(gg, y, { '-7', '-1', '+1', '+7' }, { function() shift(it, 'start', -7) end, function() shift(it, 'start', -1) end,
                                               function() shift(it, 'start', 1) end, function() shift(it, 'start', 7) end })
   y = row(7, 'End', it['end'] and T.date(it['end']) or 'none', W - 32 - BW, function() date_box(it, 'end') end)
-  small_buttons(y, { '-7', '-1', '+1', '+7' }, { function() shift(it, 'end', -7) end, function() shift(it, 'end', -1) end,
+  small_buttons(gg, y, { '-7', '-1', '+1', '+7' }, { function() shift(it, 'end', -7) end, function() shift(it, 'end', -1) end,
                                               function() shift(it, 'end', 1) end, function() shift(it, 'end', 7) end })
   local days = (it.start and it['end']) and (it['end'] - it.start + 1) or nil
   row(8, 'Keep duration (Start moves End too)', (keep and 'on' or 'off') .. (days and ('   ' .. T.plural(days, 'day', 'days')) or ''), nil,
@@ -461,16 +619,13 @@ local function draw_item(gg)
   local e = T.end_from_goal(it, cfg, d)
   y = IY + 9 * IH
   gg:text(16, y + 4, 'At ' .. goal .. ' (the goal is in More)', { font = kit.font('small') })
-  if it.status == 'done' then
-    gg:text(16, y + 26, 'Read' .. (it.done and (', finished ' .. T.date(it.done)) or '') .. '.', { font = kit.font('medium') })
-  elseif e then
+  if e then
     local n = select(1, T.left(it, cfg))
     gg:text(16, y + 26, fit('medium', T.plural(n, 'day', 'days') .. ', ends ' .. T.date(e), W - 160), { font = kit.font('medium') })
     kit.button(gg, W - 140, y + 12, 128, 44, 'Set end', { font = 'medium' })
     hit(W - 140, y + 8, 128, 52, function()
       it.start = it.start or d
       it['end'] = e
-      if it.status == 'done' then it.status = 'plan' end
       T.settle(it); save(); status = 'End set to ' .. T.date(e) .. '.'
     end)
   else
@@ -614,7 +769,8 @@ function on_draw(c, gg)
     hits = {}
     gg:clear(0)
     if kit.modal() and not white_image() then kit.draw_modal(gg); return end
-    if screen == 'item' and cur then draw_item(gg)
+    if screen == 'item' and cur then if cur.status == 'done' then draw_done(gg) else draw_item(gg) end
+    elseif screen == 'year' and year then draw_year(gg)
     elseif screen == 'pick' then draw_pick(gg)
     elseif screen == 'settings' then draw_settings(gg)
     else screen = 'main'; draw_main(gg) end
@@ -637,6 +793,14 @@ end
 ------------------------------------------------------------------ input
 
 local function step(dir)
+  if screen == 'year' then                         -- the next year with finished books that way
+    local best = nil
+    for _, y in ipairs(T.years(items)) do
+      if (y - year) * dir > 0 and (not best or (y - best) * dir < 0) then best = y end
+    end
+    year = best or year
+    return
+  end
   if screen == 'pick' then pick.page = math.max(1, pick.page + dir); return end
   if screen ~= 'main' then return end
   if cfg.tab == 'cal' then
@@ -689,6 +853,7 @@ go_back = function()
   if kit.modal() then
     if kit.modal().cancel then kit.modal().cancel() end
   elseif screen == 'pick' then screen = (pick.link and cur) and 'item' or 'main'
+  elseif screen == 'item' then screen = from; cur = nil
   elseif screen ~= 'main' then screen = 'main'; cur = nil end
 end
 
@@ -700,7 +865,7 @@ function on_input(c, ev)
     if ev.type == 'pointer' and ev.phase == 'up' then
       local g = ev.gesture
       if not kit.modal() and (g == 'swipe_left' or g == 'swipe_right') then step(g == 'swipe_left' and 1 or -1)
-      elseif g == nil or g == 'tap' then tap(ev.x or 0, ev.y or 0) end
+      elseif g == nil or g == 'tap' or g == 'double_tap' then tap(ev.x or 0, ev.y or 0) end
     elseif ev.type == 'key' and ev.key == 'back' then
       -- Back acts on its release (the host reads only the up event's answer)
       if ev.phase ~= 'up' and ev.phase ~= nil then return end

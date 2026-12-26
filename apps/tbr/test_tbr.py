@@ -1,8 +1,8 @@
 """Offline test of TBR Planner (gamekit harness with a stand-in reader): dates, adding a book from
 the reader and by its title, the date buttons and Keep duration, the end date from the daily goal
 (total pages, or the pace read on this reader), the lists and their sorting, Wishlist /
-Planned / Done moves, the reader marking a book done, the calendar, Settings, saving, the lock
-screen and the draw-command count.
+Planned / Done moves, the reader marking a book done, the calendar, Settings, saving, ratings and
+notes on finished books, the year page, the lock screen and the draw-command count.
 
   python -I apps/tbr/test_tbr.py
 """
@@ -243,6 +243,177 @@ g.tap_label('Back')
 n = len(A().books())
 g.restart()
 assert len(A().books()) == n and any(x.title == 'Never Flinch' and x.prio == 2 and x.tags == 'horror, king' for x in A().books().values())
+g.no_err()
+
+
+# ---- cancelling the keyboard (the host answers nil) changes nothing
+g.tap_label('Planned')
+g.tap_label('Never Flinch')
+g.tap_label('Stephen King')
+typed(None)
+assert item().author == 'Stephen King', item().author
+g.tap_label('horror, king')
+typed(None)
+assert item().tags == 'horror, king' and item().pages == 600
+g.key('back')
+
+# ---- ratings: stars on a finished book (polygons: each outline is a star, the filled ones its rating)
+g.L.execute("""polys = {}
+local inner = gg
+gg = setmetatable({}, { __index = function(_, k) return function(self, ...)
+  if k == 'polygon' then local p, o = ...; polys[#polys + 1] = { p = p, fill = o and o.fill or false } end
+  return inner[k](inner, ...)
+end end })""")
+def stars():
+    """the stars drawn: [(centre x, centre y, width)], and how much of them is filled (4.5: four and a half)"""
+    g.L.execute('polys = {}')
+    g.draw()
+    out, filled = [], 0
+    for q in g.L.globals().polys.values():
+        pts = [int(v) for v in q.p.values()]
+        xs, ys = pts[0::2], pts[1::2]
+        if q.fill: filled += 1 if len(xs) == 10 else 0.5
+        else: out.append(((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2, max(xs) - min(xs)))
+    return out, filled
+def star(n):
+    x, y, _w = stars()[0][n - 1]
+    g.tap(x, y)
+
+assert [T.rate_text(n) for n in (1, 2, 7, 10)] == ['0.5', '1', '3.5', '5']
+g.tap_label('Done')
+assert stars() == ([], 0) and not has('average')               # nothing rated yet: no stars in the list
+g.tap_label('Dune')
+dune = item()
+assert len(stars()[0]) == 5 and stars()[1] == 0 and has('not rated') and 'Clear' not in texts(), texts()
+assert all(w >= 40 for _x, _y, w in stars()[0])                # wide enough for a finger
+star(4)
+assert dune.rate == 8 and stars()[1] == 4 and has('4 / 5')
+star(4)                                                        # the same star again: half
+assert dune.rate == 7 and stars()[1] == 3.5 and has('3.5 / 5')
+star(4)
+assert dune.rate == 8
+star(1); star(1)
+assert dune.rate == 1 and has('0.5 / 5')
+g.tap_label('Clear')
+assert dune.rate is None and has('not rated')
+star(5); star(5)
+assert dune.rate == 9
+# a double tap counts as a tap: two quick taps on a star are full, then half
+x, y, _w = stars()[0][2]
+g.tap(x, y)
+g.L.execute(f"on_input(ctx, {{type='pointer', phase='up', gesture='double_tap', x={x}, y={y}}})")
+assert dune.rate == 5
+star(5); star(5)
+
+# ---- a note, kept with the book
+g.tap_label('tap to write one')
+typed('  Sand, spice\tand worms.\nGreat.  ')
+assert dune.note == 'Sand, spice\tand worms.\nGreat.', repr(dune.note)
+assert has('Sand, spice')
+typed_before = dune.note
+row = [r for r in g.draw() if str(r.s) == 'Note'][0]
+g.tap(100, int(row.y) + 30)
+typed(None)
+assert dune.note == typed_before
+g.tap(100, int(row.y) + 30)
+typed('Long ' + 'word ' * 38)
+assert g.commands() < 900 and not any('ERR' in s for s in texts())
+assert max(int(r.y) for r in g.draw() if str(r.s).startswith('word')) < int([r for r in g.draw() if str(r.s) == 'Tags (comma-separated)'][0].y)
+g.tap(100, int(row.y) + 30)
+typed('Sand and worms.')
+
+# ---- the day it was finished: buttons, typed, never after today
+press('-7'); press('-1')
+assert dune.done == TODAY - 8 and dune.status == 'done'
+press('+7'); press('+7')
+assert dune.done == TODAY
+press('-1')
+g.tap_label('Mon 26 Oct 2026')
+typed('2025-12-30')
+assert T.iso(dune.done) == '2025-12-30' and dune.status == 'done'
+g.tap_label('Tue 30 Dec 2025')
+typed('2027-01-01')
+assert dune.done == TODAY                                      # the future: today
+g.tap_label('Tue 27 Oct 2026')
+typed('nonsense')
+assert dune.done == TODAY and has('Not a date')
+g.key('back')
+
+# ---- + New in Done adds a book already read
+def add_done(title, iso, rate, note=''):
+    g.tap_label('+ New')
+    g.tap_label('Type the title')
+    typed(title)
+    it = item()
+    assert it.status == 'done' and it.done == TODAY and it.start is None, (it.status, it.done)
+    it.done, it.rate, it.note = T.parse_iso(iso), rate, note
+    g.key('back')
+    return it
+add_done('Emma', '2026-03-02', 4)
+add_done('Persuasion', '2026-05-09', 10, 'Again!')
+add_done('Middlemarch', '2025-06-01', 8)
+add_done('Unrated', '2026-01-05', None)
+g.tap_label('+ New')
+g.tap_label('From the reader')
+g.tap_label('Business Central API')
+assert item().status == 'done' and item().done == T.parse_iso('2026-10-25')      # the day it was last read
+g.tap_label('Delete'); g.tap_label('Delete')
+t = texts()
+assert any('done 2 Mar' in s and '2026' not in s for s in t) and any('done 1 Jun 2025' in s for s in t), t   # the year when it is another
+assert any('Again!' in s for s in t) and len(stars()[0]) == 20 and stars()[1] == 4.5 + 2 + 5 + 4, (t, stars())
+
+# ---- sorted by rating: the best first, the same rating newest first, unrated ones last
+assert A().cfg.sort.done == 'newest'
+g.tap_label('Sort')
+assert A().cfg.sort.done == 'rating' and has('best rated first')
+order = [s for s in texts() if s in ('Dune', 'Emma', 'Persuasion', 'Middlemarch', 'Unrated')]
+assert order == ['Persuasion', 'Dune', 'Middlemarch', 'Emma', 'Unrated'], order
+assert 'sort_done=rating' in store['settings.txt']
+g.tap_label('Sort')
+assert A().cfg.sort.done == 'title'
+g.tap_label('Sort')
+assert A().cfg.sort.done == 'newest'
+
+# ---- the year: counts, the average, the spread, the best ones
+st = T.year_stats(A().books(), 2026)
+assert (st.books, st.rated, st.avg) == (4, 3, '3.8') and list(st.hist.values()) == [0, 1, 0, 1, 1], (st.books, st.rated, st.avg, list(st.hist.values()))
+assert [x.title for x in st.best.values()] == ['Persuasion', 'Dune']       # 3 stars and up
+assert list(T.years(A().books()).values()) == [2025, 2026]
+g.tap_label('2026: 4 books, average 3.8')
+t = texts()
+assert A().screen() == 'year' and '2026' in t and '4 books finished' in t and '3 rated, average 3.8' in t, t
+assert t.index('Persuasion') < t.index('Dune') and 'Emma' not in t
+g.tap_label('Persuasion')
+assert A().screen() == 'item' and item().title == 'Persuasion'
+g.key('back')
+assert A().screen() == 'year'                                  # Back returns to the year
+g.tap_label('<')
+t = texts()
+assert '2025' in t and '1 book finished' in t and 'Middlemarch' in t, t
+g.tap_label('<')
+assert '2025' in texts()                                       # no year before it has books
+g.tap_label('>'); g.tap_label('>')
+assert '2026' in texts()
+g.key('back')
+assert A().screen() == 'main' and A().cfg.tab == 'done'
+
+# ---- ratings and notes are saved, stay when the book is marked unread, and older lists still load
+g.tap_label('Dune')
+g.tap_label('Mark unread')
+assert dune.rate == 9 and stars()[0] == []
+g.tap_label('Mark as read')
+assert dune.rate == 9 and stars()[1] == 4.5
+dune.done = TODAY - 1
+g.tap_label('Clear'); star(5); star(5)
+g.key('back')
+g.restart()
+d2 = [x for x in A().books().values() if x.title == 'Dune'][0]
+assert (d2.rate, d2.note, d2.done) == (9, 'Sand and worms.', TODAY - 1)
+old, _n = T.load('#tbr1\n1\tdone\tOld book\tSomeone\t\t0\t\t\t\t\t\t20000\t20001\t1\t\t\t\t\n')
+assert old[1].title == 'Old book' and old[1].rate is None and old[1].note == ''
+bad, _n = T.load('#tbr1\n1\tdone\tOdd\t\t\t0\t\t\t\t\t\t20000\t20001\t1\t\t\t\t\t99\t\n')
+assert bad[1].rate is None                                     # out of range: not a rating
+assert T.year_stats(g.L.table(), 2026).books == 0 and T.year_stats(g.L.table(), 2026).avg is None
 g.no_err()
 
 

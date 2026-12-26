@@ -28,7 +28,8 @@ __mods['tbr'] = function()
 --   id, status (wish | plan | done), title, author, book (reader id or empty), priority, tags,
 --   start, end, pages, read (pages read), added, done (day), auto (0: the reader may not mark it
 --   done), pct and sec (the reader's last percent and seconds, for the lock screen), pct0 and
---   sec0 (the same when the book was linked: the pace counts from there)
+--   sec0 (the same when the book was linked: the pace counts from there), rate (1-10: half stars,
+--   empty when not rated) and note
 
 local T = {}
 local DAY = 86400
@@ -107,9 +108,11 @@ end
 ------------------------------------------------------------------ the book list
 
 local FIELDS = { 'id', 'status', 'title', 'author', 'book', 'prio', 'tags', 'start', 'end', 'pages',
-                 'read', 'added', 'done', 'auto', 'pct', 'sec', 'pct0', 'sec0' }
+                 'read', 'added', 'done', 'auto', 'pct', 'sec', 'pct0', 'sec0',
+                 'rate', 'note' }
 local NUM = { id = true, prio = true, start = true, ['end'] = true, pages = true, read = true,
-              added = true, done = true, auto = true, pct = true, sec = true, pct0 = true, sec0 = true }
+              added = true, done = true, auto = true, pct = true, sec = true, pct0 = true, sec0 = true,
+              rate = true }
 local ESC = { ['\\'] = '\\\\', ['\t'] = '\\t', ['\n'] = '\\n' }
 local UNESC = { t = '\t', n = '\n', ['\\'] = '\\' }
 local function esc(s) return (tostring(s or ''):gsub('[\\\t\n]', ESC)) end
@@ -137,6 +140,7 @@ function T.load(text)
       if it.id and it.title ~= '' then
         if it.status ~= 'plan' and it.status ~= 'done' then it.status = 'wish' end
         it.prio = it.prio or 0
+        if it.rate and (it.rate < 1 or it.rate > 10 or it.rate % 1 ~= 0) then it.rate = nil end
         items[#items + 1] = it
         if it.id >= next_id then next_id = it.id + 1 end
       end
@@ -304,7 +308,7 @@ end
 T.SORTS = {
   wish = { 'priority', 'title', 'newest', 'oldest' },
   plan = { 'date', 'priority', 'title' },
-  done = { 'newest', 'title' },
+  done = { 'newest', 'rating', 'title' },
 }
 
 -- the books of a tab ('wish', 'plan', 'done') in the given order, filtered by text
@@ -322,6 +326,14 @@ function T.list(items, tab, sort, filter)
   if sort == 'title' then cmp = by_title
   elseif sort == 'priority' then
     cmp = function(a, b) if a.prio ~= b.prio then return a.prio > b.prio end return by_title(a, b) end
+  elseif sort == 'rating' then                     -- unrated ones last, the newest first among equals
+    cmp = function(a, b)
+      local x, y = a.rate or 0, b.rate or 0
+      if x ~= y then return x > y end
+      x, y = a.done or 0, b.done or 0
+      if x ~= y then return x > y end
+      return a.id > b.id
+    end
   elseif sort == 'newest' or sort == 'oldest' then
     local key = tab == 'done' and 'done' or 'added'
     cmp = function(a, b)
@@ -340,6 +352,44 @@ function T.list(items, tab, sort, filter)
   end
   table.sort(out, cmp)
   return out
+end
+
+------------------------------------------------------------------ ratings
+
+-- 7 (half stars) -> "3.5"
+function T.rate_text(n) return (n // 2) .. (n % 2 == 1 and '.5' or '') end
+
+-- the years with finished books, the earliest first
+function T.years(items)
+  local seen, out = {}, {}
+  for _, it in ipairs(items) do
+    if it.status == 'done' and it.done then
+      local y = T.civil(it.done)
+      if not seen[y] then seen[y] = true; out[#out + 1] = y end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+-- a year's finished books: { books, rated, avg ("3.8", nil when none is rated), hist ([5]: books with
+-- 5 stars, [4]: 4 or 4.5, ... [1]: up to 1.5), best (3 stars and up, the best first) }
+function T.year_stats(items, year)
+  local st = { books = 0, rated = 0, hist = { 0, 0, 0, 0, 0 }, best = {} }
+  local sum = 0
+  for _, it in ipairs(T.list(items, 'done', 'rating')) do
+    if it.done and T.civil(it.done) == year then
+      st.books = st.books + 1
+      if it.rate then
+        st.rated, sum = st.rated + 1, sum + it.rate
+        local k = math.max(1, it.rate // 2)
+        st.hist[k] = st.hist[k] + 1
+        if it.rate >= 6 then st.best[#st.best + 1] = it end
+      end
+    end
+  end
+  if st.rated > 0 then st.avg = string.format('%.1f', sum / st.rated / 2) end
+  return st
 end
 
 -- planned books whose window covers `day`

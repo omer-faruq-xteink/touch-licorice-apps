@@ -1,6 +1,7 @@
 # Calendar — XTOS Licorice mini app (API 2.39)
 
-Your Google Calendar (or any calendar with an iCal address), read-only, and **My calendar** for
+Your Google Calendar (or any calendar with an iCal address) and CalDAV calendars with your login
+(Nextcloud, Fastmail, iCloud and others), read-only, and **My calendar** for
 events you add on the reader, in **Day**, **Week**, **Month** and **Agenda** views, and on the
 **lock screen**. A port of
 [calendar.koplugin](https://github.com/omer-faruq/calendar.koplugin) for KOReader, laid out for
@@ -19,7 +20,7 @@ elsewhere is followed. **Apple (iCloud)** gives no address for a private calenda
 the iPhone or Mac, share the calendar as a **Public Calendar** and use the link it shows
 (`webcal://pNN-caldav.icloud.com/published/2/…`); anyone with that link can see the calendar.
 
-- **On the reader**: More → **Add**, type the address, then a name.
+- **On the reader**: More → **Add** → **iCal address**, type the address, then a name.
 - **Over USB** (easier for long addresses): put a `calendars.txt` into `XTApps/calendar/files/`
   on the SD card, one calendar a line:
 
@@ -45,6 +46,31 @@ Tatiller|https://calendars.icloud.com/holidays/tr_tr.ics|on
 (`us_en`, `gb_en`, `de_de`, … in place of `tr_tr`).
 
 The secret address of your own calendar is a password to it: don't share `calendars.txt`.
+
+## CalDAV: a server with your user name and password
+
+More → **Add** → **CalDAV login**: the server's address, your user name and your password. Use an
+**app password** where the service has them (iCloud requires one: appleid.apple.com → Sign-In and
+Security → App-Specific Passwords; Fastmail and Nextcloud offer them too). The app finds your
+calendars and lists them ticked; tap one to leave it out, then **Add**. Calendars of tasks only are
+not listed, nor those already added.
+
+| Service | Server address |
+|---|---|
+| Nextcloud, ownCloud | your server, e.g. `https://cloud.example.com` |
+| Fastmail | `https://caldav.fastmail.com` |
+| iCloud | `https://caldav.icloud.com` |
+| Radicale, Baïkal, others | the server, or the address of one calendar |
+
+A sync asks the server only for the events the app keeps (two months back, 400 days ahead; 130 days
+when that answer is more than the reader can take in), so a long history does not get in the way.
+An address ending in `.ics` with a login is read as an iCal file behind a password. A calendar's box
+(tap it in Settings) has **Password** for a new one: every calendar with that login on that server
+takes it. The lock screen syncs these calendars too.
+
+The login is kept in `calendars.txt` after the address (`Name|address|on|user|password`, with `%` and
+`|` in them written `%25` and `%7C`) and goes only to that server's site. Google Calendar has no
+password login for such apps: use its secret iCal address.
 
 ## My calendar: events added on the reader
 

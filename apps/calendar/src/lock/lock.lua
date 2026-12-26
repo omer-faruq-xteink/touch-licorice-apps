@@ -139,7 +139,7 @@ local function try_refresh(cals, every, e, t)
       return
     end
     local ok = pcall(function()
-      C.fetch(c.url, t.plain ~= '1' and t.gz == 'ok', function(resp)    -- redirects followed
+      C.fetch_cal(c, t.plain ~= '1' and t.gz == 'ok', function(resp)    -- redirects followed; CalDAV with its login
         local okt, what = pcall(take, c, resp)
         wlog(okt and what or (c.name .. ': error ' .. tostring(what)))
         C.free()

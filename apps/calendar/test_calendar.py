@@ -163,9 +163,9 @@ assert A().status() == 'Nothing to sync: More > Add a calendar.'
 # ---- add two calendars in Settings (webcal:// becomes https://)
 g.tap_label('More')
 assert A().screen() == 'settings' and has('None yet: tap Add.')
-g.tap_label('Add'); typed(URL1); typed('Personal')
+g.tap_label('Add'); g.tap_label('iCal address'); typed(URL1); typed('Personal')
 answer_all()
-g.tap_label('Add'); typed(URL2); typed('')
+g.tap_label('Add'); g.tap_label('iCal address'); typed(URL2); typed('')
 answer_all()
 cals = list(A().cals().values())
 assert [str(c.name) for c in cals] == ['Personal', 'example.org'], [str(c.name) for c in cals]
@@ -287,15 +287,15 @@ g.L.execute(f'now_sec = {NOW}')
 
 # ---- errors: a wrong address, a page that is not iCal
 g.tap_label('More')
-g.tap_label('Add'); typed('https://calendar.google.com/x/login'); typed('Bad')
+g.tap_label('Add'); g.tap_label('iCal address'); typed('https://calendar.google.com/x/login'); typed('Bad')
 answer_all()
 assert has('error: not an iCal address'), texts()
-g.tap_label('Add'); typed('https://nowhere.example/cal.ics'); typed('Gone')
+g.tap_label('Add'); g.tap_label('iCal address'); typed('https://nowhere.example/cal.ics'); typed('Gone')
 answer_all()
 assert has('error: HTTP 404'), texts()
 # redirects are followed (the host does not): an iCloud published calendar moved twice
 n = len(requests)
-g.tap_label('Add'); typed('webcal://p01-caldav.icloud.com/published/2/apple'); typed('Apple')
+g.tap_label('Add'); g.tap_label('iCal address'); typed('webcal://p01-caldav.icloud.com/published/2/apple'); typed('Apple')
 answer_all()
 assert requests[n:] == ['https://p01-caldav.icloud.com/published/2/apple', 'https://p57-caldav.icloud.com/published/2/apple',
                         'https://p57-caldav.icloud.com/published/2/apple.ics'], requests[n:]
@@ -304,7 +304,7 @@ assert apple.err is None and len(apple.events) == 1 and str(apple.events[1].sum)
 assert str(apple.url) == 'https://p01-caldav.icloud.com/published/2/apple'      # the address given stays
 # ...but not for ever: three moves at most
 n = len(requests)
-g.tap_label('Add'); typed('https://loop.example/a'); typed('Loop')
+g.tap_label('Add'); g.tap_label('iCal address'); typed('https://loop.example/a'); typed('Loop')
 answer_all()
 loop = [c for c in A().cals().values() if str(c.name) == 'Loop'][0]
 assert len(requests) - n == 4 and str(loop.err) == 'HTTP 302: moved too many times', (requests[n:], loop.err)

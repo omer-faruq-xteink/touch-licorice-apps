@@ -573,12 +573,14 @@ secret iCal address, on the reader or as a `calendars.txt` over USB. It syncs ov
 works offline. **+** adds an event to My calendar, kept on the reader as
 `AppFiles/calendar/My calendar.ics`, editable, repeating if you like, and readable by any calendar
 program. It can be the lock screen in any of the four views; Day then runs from the current
-hour on. The lock screen syncs while the reader is locked (firmware with API 2.26, 26111201 or later). A port of calendar.koplugin (AGPL v3). [More](apps/calendar/README.md)
+hour on. CalDAV accounts work with your user name and an app password (Nextcloud, Fastmail, iCloud): the app finds
+your calendars and fetches only the months it shows. The lock screen syncs while the reader is locked (firmware with API 2.26, 26111201 or later). A port of calendar.koplugin (AGPL v3). [More](apps/calendar/README.md)
 
 ### TBR Planner
 
 Your to-be-read list: a Wishlist, Planned books with start and end dates (−7 / −1 / +1 / +7
-buttons, Keep duration), a month Calendar and a Done list. Add a book from the reader's own list
+buttons, Keep duration), a month Calendar and a Done list, where finished books take a star rating
+(halves too) and a note, with a page for each year. Add a book from the reader's own list
 (every book opened once: its progress and reading time follow, and it moves to Done when you
 finish it) or by its title. The daily reading goal gives an end date from your pace so far. The
 lock screen shows today's books. A port of tbrplanner.koplugin (GPL v3). [More](apps/tbr/README.md)
@@ -803,6 +805,7 @@ python -I apps/tasks/test_tasks.py
 python -I apps/tasks/test_remote.py
 python -I apps/calendar/test_calendar.py
 python -I apps/tbr/test_tbr.py
+python -I apps/calendar/test_caldav.py
 python -I apps/notebook/test_notebook.py
 python -I apps/contacts/test_contacts.py
 python -I apps/docdownloader/test_docdownloader.py

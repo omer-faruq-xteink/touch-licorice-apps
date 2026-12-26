@@ -8,7 +8,9 @@
 -- UTC offset; times with a TZID are taken as they are written (right when the calendar's zone is
 -- the reader's). Numbers may be 32-bit on the device, so nothing goes past 2037.
 --
--- calendars.txt: one calendar a line, "Name|address|on" (or just the address; "off" hides it).
+-- calendars.txt: one calendar a line, "Name|address|on" (or just the address; "off" hides it),
+--                with "|user|password" after it for a CalDAV calendar or an iCal file behind a login
+--                (% and | in them written %25 and %7C).
 --                The reader's own calendar is "Name|local://My calendar.ics|on": its events live in
 --                that iCalendar file in AppFiles/calendar/ (C.ics_text writes it).
 -- c<hash>.txt:   a calendar's cache, "#cal<TAB>updated<TAB>offset<TAB>bytes" then one event a line,
@@ -154,6 +156,20 @@ function C.hash(s)
 end
 function C.cache_name(url) return 'c' .. C.hash(url) .. '.txt' end
 
+-- may a calendar's login go to `url`: the same host, or the same site (iCloud answers from
+-- pNN-caldav.icloud.com for caldav.icloud.com); never to another site
+local function host(u) return ((u or ''):match('^%a+://([^/:?#]+)') or ''):lower() end
+local function site(h)
+  local a, b, c3 = h:match('([^.]*)%.?([^.]+)%.([^.]+)$')
+  if not b then return h end
+  if #c3 == 2 and #b <= 3 and a ~= '' then return a .. '.' .. b .. '.' .. c3 end   -- example.co.uk
+  return b .. '.' .. c3
+end
+function C.same_site(a, b)
+  local x, y = host(a), host(b)
+  return x ~= '' and (x == y or site(x) == site(y))
+end
+
 function C.fix_url(u)
   u = u:gsub('^[ \t]+', ''):gsub('[ \t\r]+$', '')
   return (u:gsub('^webcals?://', 'https://'))
@@ -166,10 +182,16 @@ local UA = 'XteinkLicoriceCalendar/1.0 (https://github.com/omer-faruq/touch-lico
 -- the request for a calendar. gz asks for the file compressed: Google's iCal file holds a
 -- calendar's whole history, and the reader takes in only 128 KB of an answer (gzip makes it
 -- about a quarter).
-function C.request(url, gz)
+-- c (optional): the calendar, whose login (HTTP Basic) goes along to its own site
+function C.request(url, gz, c, method, body, depth)
   local headers = { ['User-Agent'] = UA, ['Accept'] = 'text/calendar, */*' }
   if gz then headers['Accept-Encoding'] = 'gzip' end
-  return { url = url, method = 'GET', timeout_ms = 45000, headers = headers }
+  if c and c.user and C.same_site(c.url, url) then
+    headers.Authorization = 'Basic ' .. ctx.base64:encode(c.user .. ':' .. (c.password or ''))
+  end
+  if body then headers['Content-Type'] = 'application/xml; charset=utf-8' end
+  if depth then headers.Depth = depth end
+  return { url = url, method = method or 'GET', timeout_ms = 45000, headers = headers, body = body }
 end
 
 -- where an answer redirects to (a 3xx with a Location: iCloud's published calendars and other
@@ -190,19 +212,112 @@ end
 -- when a redirect could not be asked). Returns what ctx.net:request returns for the first ask.
 -- lock: cut (the store's check refuses ctx.net in a lock script: bundle.py makes this a store cut
 -- in lockscreen.lua only)
-function C.fetch(url, gz, fn, hops)
+function C.fetch(url, gz, fn, hops, c)
   hops = hops or 0
-  return ctx.net:request(C.request(url, gz), function(cc, resp)
+  return ctx.net:request(C.request(url, gz, c), function(cc, resp)
     local to = hops < 3 and C.redirect(resp, url)
     if to then
-      local ok, job = pcall(C.fetch, to, gz, fn, hops + 1)
+      local ok, job = pcall(C.fetch, to, gz, fn, hops + 1, c)
       if ok and job then return end
       resp = {}
     end
     fn(resp)
   end)
 end
+
+-- a calendar with a login: a CalDAV REPORT for the events of the window the app keeps (62 days back,
+-- 400 ahead; 130 when that answer is more than the reader takes in), handed on as one iCal text.
+-- A server that refuses the REPORT (an iCal file behind a login) is read with GET.
+local AHEAD = { 400, 130 }
+function C.fetch_cal(c, gz, fn, try)
+  if not c.user then return C.fetch(c.url, gz, fn) end
+  try = try or 1
+  local e, off = C.clock()
+  local today = (e + off) // DAY
+  return ctx.net:request(C.request(c.url, gz, c, 'REPORT', C.report_body(today - KEEP_BACK // DAY, today + AHEAD[try]), '1'), function(cc, resp)
+    local code = type(resp) == 'table' and tonumber(resp.status) or 0
+    if code == 207 then
+      local body = resp.body or ''
+      if body:sub(1, 2) == '\31\139' then body = C.gunzip(body, false, 'multistatus') or '' end
+      local cut = resp.err == 'limit_exceeded' or (tonumber(resp.bytes) or 0) > #(resp.body or '') or not body:find('multistatus>%s*$')
+      resp = nil
+      if cut then
+        if AHEAD[try + 1] and pcall(C.fetch_cal, c, gz, fn, try + 1) then return end
+        fn({ status = 200, body = '', why = 'too big for the reader, even for ' .. AHEAD[try] .. ' days ahead' })
+        return
+      end
+      fn({ status = 200, body = C.multistatus_ics(body) })
+    elseif code == 401 or code == 403 or code == 0 then fn(resp)
+    else
+      local ok = pcall(C.fetch, c.url, gz, fn, 0, c)
+      if not ok then fn({}) end
+    end
+  end)
+end
 -- lock: end
+
+------------------------------------------------------------------ CalDAV answers
+
+-- the contents of every element with this local name (any prefix: d:, D:, none); with `first` only
+-- the first one, or nil. A self-closing element gives "".
+function C.xml_all(xml, name, first)
+  local out, pos = {}, 1
+  local pat = '<([%w%-%.]*:?)' .. name .. '([^>]*)>'
+  while true do
+    local s, e, pre, rest = xml:find(pat, pos)
+    if not s then break end
+    local ch = rest:sub(1, 1)
+    pos = e + 1
+    if ch == '' or ch == '/' or ch:match('%s') then
+      if rest:sub(-1) == '/' then out[#out + 1] = ''
+      else
+        local cs, ce = xml:find('</' .. pre:gsub('%p', '%%%0') .. name .. '%s*>', pos)
+        if not cs then break end
+        out[#out + 1] = xml:sub(pos, cs - 1)
+        pos = ce + 1
+      end
+      if first then return out[1] end
+    end
+  end
+  if first then return nil end
+  return out
+end
+
+local XML_ENT = { lt = '<', gt = '>', amp = '&', quot = '"', apos = "'" }
+local function xml_char(n) if n and n > 0 and n < 0x110000 then return utf8.char(n) end return '' end
+-- an element's text: CDATA as it is, entities read
+function C.xml_text(s)
+  local cdata = s:match('^%s*<!%[CDATA%[(.*)%]%]>%s*$')
+  if cdata then return cdata end
+  return (s:gsub('&(#?[xX]?)(%w+);', function(h, v)
+    if h == '' then return XML_ENT[v] or ('&' .. v .. ';') end
+    return xml_char(tonumber(v, (h == '#x' or h == '#X') and 16 or 10))
+  end))
+end
+
+local function ics_day(day) local y, m, d = C.civil(day); return string.format('%04d%02d%02dT000000Z', y, m, d) end
+function C.report_body(from, to)
+  return '<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' ..
+    '<d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">' ..
+    '<c:time-range start="' .. ics_day(from) .. '" end="' .. ics_day(to) .. '"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
+end
+
+-- a REPORT's answer -> one iCal text with the time zones and events of every calendar object in it
+function C.multistatus_ics(xml)
+  local out = { 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n' }
+  for _k, d in ipairs(C.xml_all(xml, 'calendar%-data')) do
+    local t = C.xml_text(d)
+    local s = t:find('BEGIN:VCALENDAR', 1, true)
+    if s then
+      local b = t:find('\n', s, true)
+      local e = t:find('END:VCALENDAR', b or s, true)
+      if b then out[#out + 1] = t:sub(b + 1, (e or #t + 1) - 1) end
+      if out[#out]:sub(-1) ~= '\n' then out[#out] = out[#out] .. '\r\n' end
+    end
+  end
+  out[#out + 1] = 'END:VCALENDAR\r\n'
+  return table.concat(out)
+end
 
 -- where a sync is, in sync_step.txt: when the reader closes the app mid-way (a callback that runs
 -- too long is closed without a Lua error), the next start knows the step
@@ -211,7 +326,8 @@ function C.step(s) pcall(function() ctx.storage:write('sync_step.txt', s) end) e
 function C.free() pcall(function() ctx.gc:collect() end) end
 
 -- gzip -> text with the firmware's zlib (API 2.1: decompress, format auto or gzip)
-function C.gunzip(b, log)
+function C.gunzip(b, log, mark)
+  mark = mark or 'BEGIN:VCALENDAR'
   local z = ctx.zlib
   if not z then return nil end
   local tries = {
@@ -221,7 +337,7 @@ function C.gunzip(b, log)
   for k, f in ipairs(tries) do
     if log then C.step('unpack ' .. k .. ', ' .. (#b // 1024) .. ' KB packed') end
     local ok, out = pcall(f)
-    if ok and type(out) == 'string' and out:find('BEGIN:VCALENDAR', 1, true) then return out end
+    if ok and type(out) == 'string' and out:find(mark, 1, true) then return out end
   end
   return nil
 end
@@ -241,7 +357,9 @@ function C.answer(resp, log)
   if type(resp) ~= 'table' or type(resp.body) ~= 'string' then return nil, 'no answer' end
   local body = resp.body
   resp.body = nil                                -- one copy less while it is unpacked and read
+  if resp.why then return nil, resp.why end
   local code = tonumber(resp.status) or tonumber(resp.code)
+  if code == 401 then return nil, 'wrong user name or password (HTTP 401)' end
   if code and code >= 400 then return nil, 'HTTP ' .. code end
   if code and code >= 300 then return nil, 'HTTP ' .. code .. ': moved too many times' end
   local packed = 0
@@ -265,6 +383,8 @@ function C.answer(resp, log)
   return body, nil, nil, packed
 end
 
+local function unpct(s) return (s:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)) end
+local function pct(s) return (s:gsub('[%%|\r\n]', function(ch) return string.format('%%%02X', ch:byte()) end)) end
 function C.parse_list(text)
   local out = {}
   for ln in (text or ''):gmatch('[^\n]+') do
@@ -272,13 +392,16 @@ function C.parse_list(text)
     if l ~= '' and l:sub(1, 1) ~= '#' then
       local parts = {}
       for p in (l .. '|'):gmatch('([^|]*)|') do parts[#parts + 1] = p end
-      local name, url, on
-      if parts[1]:match('^%a+://') then url, on = parts[1], parts[2] else name, url, on = parts[1], parts[2], parts[3] end
+      local name, url, on, user, pw
+      if parts[1]:match('^%a+://') then url, on = parts[1], parts[2]
+      else name, url, on, user, pw = parts[1], parts[2], parts[3], parts[4], parts[5] end
       if url and url:match('^%a+://') then
         url = C.fix_url(url)
         if not name or not name:match('%S') then name = url:match('^https?://([^/]+)') or 'Calendar' end
-        out[#out + 1] = { name = (name:gsub('^[ \t]+', ''):gsub('[ \t]+$', '')), url = url,
-                          on = not (on and on:lower():match('^%s*off')) }
+        local c = { name = (name:gsub('^[ \t]+', ''):gsub('[ \t]+$', '')), url = url,
+                    on = not (on and on:lower():match('^%s*off')) }
+        if user and user ~= '' then c.user, c.password = unpct(user), unpct(pw or '') end
+        out[#out + 1] = c
       end
     end
   end
@@ -286,8 +409,12 @@ function C.parse_list(text)
 end
 function C.list_text(list)
   local out = { '# Calendar: one calendar a line, Name|address|on (or off). The address is the',
-                '# calendar\'s secret iCal address (Google: Settings > the calendar > Integrate calendar).' }
-  for _k, c in ipairs(list) do out[#out + 1] = c.name:gsub('|', '/') .. '|' .. c.url .. '|' .. (c.on and 'on' or 'off') end
+                '# calendar\'s secret iCal address (Google: Settings > the calendar > Integrate calendar).',
+                '# A CalDAV calendar has |user|password after it (% and | written %25 and %7C).' }
+  for _k, c in ipairs(list) do
+    out[#out + 1] = c.name:gsub('|', '/') .. '|' .. c.url .. '|' .. (c.on and 'on' or 'off') ..
+      (c.user and ('|' .. pct(c.user) .. '|' .. pct(c.password or '')) or '')
+  end
   return table.concat(out, '\n') .. '\n'
 end
 

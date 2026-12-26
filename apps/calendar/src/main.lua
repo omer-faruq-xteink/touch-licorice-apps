@@ -18,6 +18,7 @@
 
 local C = require('cal')
 local V = require('views')
+local D = require('dav')
 local TD = require('today')
 local W, H = kit.W, kit.H
 local DAY = 86400
@@ -217,7 +218,7 @@ sync_next = function()
   C.step('download ' .. c.name .. (cfg.plain and '' or ' (gzip)'))
   pcall(function() ctx.net:keep_wifi(5 * 60 * 1000) end)
   local ok, err = pcall(function()
-    C.fetch(c.url, not cfg.plain, function(resp)               -- redirects followed
+    C.fetch_cal(c, not cfg.plain, function(resp)               -- redirects followed; CalDAV with its login
       if sync_cur ~= c then return end
       local okb, e = pcall(take_body, c, resp)
       if not okb then c.err = kit.short(tostring(e), 60) end
@@ -548,15 +549,15 @@ end
 
 local function host_of(url) return url:match('^%a+://([^/]+)') or url end
 
-ask_text = function(title, value, fn)
-  ctx.input:text({ title = title, text = value or '', max_chars = 400, max_bytes = 256 }, function(c, s)
+ask_text = function(title, value, fn, secret)
+  ctx.input:text({ title = title, text = value or '', max_chars = 400, max_bytes = 256, secret = secret or nil }, function(c, s)
     local ok, e = pcall(fn, s)
     if not ok then ERR = tostring(e) end
     kit.refresh()
   end)
 end
 
-local function add_calendar()
+local function add_ical()
   ask_text('Secret iCal address (https://...)', '', function(s)
     if not s or not s:match('%S') then return end
     local url = C.fix_url(s)
@@ -572,8 +573,88 @@ local function add_calendar()
   end)
 end
 
+-- the calendars found on a CalDAV server, each ticked; the ones already here are left out
+local function pick_box(found, login)
+  local fresh = {}
+  for _k, f in ipairs(found) do
+    local have = false
+    for _j, c in ipairs(cals) do if c.url == f.url then have = true end end
+    if not have then fresh[#fresh + 1] = { url = f.url, name = kit.short(f.name:gsub('|', '/'), 40), on = true } end
+  end
+  if #fresh == 0 then status = 'Its calendars are all here already.'; return end
+  local MAX = 7
+  local function show()
+    local rows, n = {}, 0
+    for k = 1, math.min(#fresh, MAX) do
+      local f = fresh[k]
+      if f.on then n = n + 1 end
+      rows[#rows + 1] = { { (f.on and '[x] ' or '[ ] ') .. f.name, function() f.on = not f.on; show() end } }
+    end
+    rows[#rows + 1] = { { 'Add ' .. n .. (n == 1 and ' calendar' or ' calendars'), function()
+        kit.close()
+        for k = 1, math.min(#fresh, MAX) do
+          local f = fresh[k]
+          if f.on then cals[#cals + 1] = { name = f.name, url = f.url, on = true, user = login.user, password = login.password } end
+        end
+        save_list()
+        sync(false)
+      end }, { 'Cancel', kit.close } }
+    kit.show({ title = 'Calendars on ' .. kit.short(host_of(login.url), 30), cancel = kit.close, rows = rows,
+               lines = { #fresh > MAX and ('The first ' .. MAX .. ' of ' .. #fresh .. '; add more in calendars.txt.') or 'Tap one to leave it out.' } })
+  end
+  show()
+end
+
+local function add_caldav()
+  ask_text('CalDAV server (https://...)', '', function(s)
+    if not s or not s:match('%S') then return end
+    local url = C.fix_url(s)
+    if not url:match('^%a+://') then url = 'https://' .. url end
+    if url:match('^%a+://[^/]+$') then url = url .. '/' end
+    if not url:match('^https?://') then status = 'The address must start with https://'; return end
+    ask_text('User name', '', function(user)
+      user = user and user:gsub('^%s+', ''):gsub('%s+$', '')
+      if not user or user == '' then return end
+      ask_text('Password (an app password if the service has them)', '', function(pw)
+        if not pw then return end
+        status = 'Looking for calendars on ' .. host_of(url) .. '...'
+        pcall(function() ctx.net:keep_wifi(2 * 60 * 1000) end)
+        local login = { url = url, user = user, password = pw }
+        local ok, e = pcall(D.discover, url, user, pw, function(found, why)
+          status = nil
+          if found then pick_box(found, login) else status = why end
+          kit.refresh()
+        end)
+        if not ok then status = 'Could not ask: ' .. kit.short(tostring(e), 40) end
+      end, true)
+    end)
+  end)
+end
+
+local function add_calendar()
+  kit.show({ title = 'Add a calendar', cancel = kit.close,
+    lines = { 'iCal: a secret or public address (Google, Outlook, holidays).',
+              'CalDAV: a server with your user name and password (Nextcloud, Fastmail, iCloud with an app password).' },
+    rows = { { { 'iCal address', function() kit.close(); add_ical() end } },
+             { { 'CalDAV login', function() kit.close(); add_caldav() end } },
+             { { 'Cancel', kit.close } } } })
+end
+
+-- a new password for every calendar with this login on this site
+local function password_for(c)
+  ask_text('New password for ' .. kit.short(c.user, 30), '', function(pw)
+    if not pw then return end
+    for _k, x in ipairs(cals) do
+      if x.user == c.user and C.same_site(x.url, c.url) then x.password, x.err = pw, nil end
+    end
+    save_list()
+    status = 'Password changed: Sync now tries it.'
+  end, true)
+end
+
 local function calendar_box(c)
   local info = { is_local(c) and (kit.files_dir('AppFiles/calendar') .. '/' .. C.local_file(c.url)) or (kit.short(host_of(c.url), 40) .. '/...') }
+  if c.user then info[#info + 1] = 'Login: ' .. kit.short(c.user, 34) end
   if c.err then info[#info + 1] = 'Last sync: ' .. c.err end
   kit.show({
     title = c.name, lines = info, cancel = kit.close,
@@ -598,7 +679,8 @@ local function calendar_box(c)
                        save_list(); data_ver = data_ver + 1; write_today(); kit.close()
                      end }, { 'Cancel', kit.close } } } })
         end },
-        { 'Close', kit.close } },
+        c.user and { 'Password', function() kit.close(); password_for(c) end } or { 'Close', kit.close } },
+      c.user and { { 'Close', kit.close } } or nil,
     } })
 end
 
