@@ -37,6 +37,7 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 |---|---|---|---|---|---|---|---|
 | `game2048` | 2048 | `twentyfortyeight` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `d2ef365a-0cbc-486a-9188-f2a3588bc7ca` |
 | `aichat` | AI Chat | `aichat` | 1.0.0 | published | 1.0.0 | 2026-12-08 | `ea07f546-a5ce-48ff-845e-b6cc9bf4415a` |
+| `anki` | Anki | `anki` | 1.2.1 | published | 1.2.1 | 2026-12-17 | `d5ba24db-e60d-4be6-a0d8-2ed2a7896d48` |
 | `backgammon` | Backgammon | `backgammon` | 1.0.0 | published | 1.0.0 | 2026-11-04 | `eca078ae-b008-4f88-bc03-92f201b1714c` |
 | `bookworm` | Bookworm | `bookworm` | 1.1.0 | published | 1.1.0 | 2026-11-08 | `3c24e555-c442-42a7-bcc9-05ab60b1e975` |
 | `calculator` | Calculator | `calculator` | 1.2.0 | published | 1.2.0 | 2026-12-06 | `8b27ba9e-0825-46f4-a8b1-dc6f545f1cc3` |
@@ -47,8 +48,10 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `contacts` | Contacts | `u-471b60a5` | 1.0.0 | published | 1.0.0 | 2026-12-10 | `1522ee15-1461-4730-bdfc-b9e8843b9d24` |
 | `cryptogram` | Cryptogram | `cryptogram` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `9cf7c2da-b43d-4604-b2a8-20831b432999` |
 | `delve` | Delve | `delve` | 1.1.0 | published | 1.1.0 | 2026-12-04 | `f48f0c06-c0cf-4cec-a8c9-8c0523c558e6` |
+| `dict` | Dictionary | `dict` | 1.0.2 | published | 1.0.2 | 2026-12-17 | `2f18566f-7cf9-46ee-80bc-bf455514b984` |
 | `docdownloader` | Doc. Downloader | `docdownloader` | 1.0.0 | published | 1.0.0 | 2026-12-11 | `7b8346f2-a621-4680-9574-d33bc0911fa8` |
 | `freecell` | FreeCell | `freecell` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `17ff4ea4-603c-461c-87f2-ce8d6ea38524` |
+| `gamebook` | Gamebook | `gamebook` | 1.0.3 | published | 1.0.3 | 2026-12-17 | `89c08996-c25d-4eda-9977-a0b19f50e23d` |
 | `tsumego` | Go problems | `tsumego` | 1.0.2 | published | 1.0.2 | 2026-11-30 | `a255a696-b673-481a-b444-b5ed661e84bc` |
 | `hackernews` | Hacker News | `hackernews` | 1.8.0 | published | 1.8.0 | 2026-12-06 | `70abf652-40aa-4091-ac58-9dfa81e818a5` |
 | `hashi` | Hashi | `hashi` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `5bc739e3-198a-45ec-adec-c670eb0f2dae` |
@@ -93,10 +96,7 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wordhive` | Word Hive | `wordhive` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `7e35f8f2-a168-4c3c-b22a-492b83ef84ac` |
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
 | `xkcd` | xkcd | `xkcd` | 1.2.1 | published | 1.2.1 | 2026-12-07 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
-| `anki` | Anki | `anki` | 1.2.1 | in review | 1.2.0 | 2026-12-17 | `d5ba24db-e60d-4be6-a0d8-2ed2a7896d48` |
 | `calendar` | Calendar | `calendar` | 1.4.0 | in review | 1.3.0 | 2026-12-26 | `ac2744ef-3e9d-494c-8ee4-3a9ca918932f` |
-| `dict` | Dictionary | `dict` | 1.0.2 | in review | 1.0.1 | 2026-12-17 | `2f18566f-7cf9-46ee-80bc-bf455514b984` |
-| `gamebook` | Gamebook | `gamebook` | 1.0.3 | in review | 1.0.2 | 2026-12-17 | `89c08996-c25d-4eda-9977-a0b19f50e23d` |
 | `tbr` | TBR Planner | `tbr` | 1.1.0 | in review | 1.0.1 | 2026-12-26 | `fa00e2a6-b3c6-4be5-8005-23255a6a91ea` |
 
-58 published, 5 in review or draft, 63 in all.
+61 published, 2 in review or draft, 63 in all.
