@@ -54,10 +54,10 @@
     "app_id": "calendar",
     "listing_id": "u_b67d945db0ab44a997f49f7b59ac2d1b",
     "project_id": "ac2744ef-3e9d-494c-8ee4-3a9ca918932f",
-    "release_version": "1.3.0",
-    "status": "published",
+    "release_version": "1.4.0",
+    "status": "in review",
     "live_version": "1.3.0",
-    "submitted": "2026-12-07"
+    "submitted": "2026-12-26"
   },
   "casefiles": {
     "name": "Case Files",
@@ -504,10 +504,10 @@
     "app_id": "tbr",
     "listing_id": "u_911458e9f03b405186a4b18814220627",
     "project_id": "fa00e2a6-b3c6-4be5-8005-23255a6a91ea",
-    "release_version": "1.0.1",
-    "status": "published",
+    "release_version": "1.1.0",
+    "status": "in review",
     "live_version": "1.0.1",
-    "submitted": "2026-11-15"
+    "submitted": "2026-12-26"
   },
   "textadv": {
     "name": "Text adventures",

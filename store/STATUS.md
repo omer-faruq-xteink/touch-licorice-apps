@@ -40,7 +40,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `backgammon` | Backgammon | `backgammon` | 1.0.0 | published | 1.0.0 | 2026-11-04 | `eca078ae-b008-4f88-bc03-92f201b1714c` |
 | `bookworm` | Bookworm | `bookworm` | 1.1.0 | published | 1.1.0 | 2026-11-08 | `3c24e555-c442-42a7-bcc9-05ab60b1e975` |
 | `calculator` | Calculator | `calculator` | 1.2.0 | published | 1.2.0 | 2026-12-06 | `8b27ba9e-0825-46f4-a8b1-dc6f545f1cc3` |
-| `calendar` | Calendar | `calendar` | 1.3.0 | published | 1.3.0 | 2026-12-07 | `ac2744ef-3e9d-494c-8ee4-3a9ca918932f` |
 | `casefiles` | Case Files | `casefiles` | 1.0.0 | published | 1.0.0 | 2026-11-06 | `42efc232-ad42-47d2-8b09-71fe89051741` |
 | `checkers` | Checkers | `checkers` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `6cea5da4-eaf2-42fe-b5ea-35632a8f74b9` |
 | `chessplay` | Chess | `chessplay` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `eb70de48-11b6-4061-baca-04d77e071955` |
@@ -84,7 +83,6 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `suguru` | Suguru | `suguru` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `2901167c-5036-4bdd-b439-d5a7a7ffea8f` |
 | `tarot` | Tarot | `tarot` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `e505686d-eb7a-4648-a224-859c17aa76f2` |
 | `tasks` | Tasks | `tasks` | 1.5.0 | published | 1.5.0 | 2026-12-16 | `547d9981-6d6c-43a4-878d-612452ce57f0` |
-| `tbr` | TBR Planner | `tbr` | 1.0.1 | published | 1.0.1 | 2026-11-15 | `fa00e2a6-b3c6-4be5-8005-23255a6a91ea` |
 | `textadv` | Text adventures | `textadv` | 1.0.2 | published | 1.0.2 | 2026-11-30 | `09148091-fa75-4eed-94f4-4cdface99a69` |
 | `timekeeper` | Timekeeper | `timekeeper` | 1.0.1 | published | 1.0.1 | 2026-11-10 | `d80faaff-07e6-4c30-8d38-a15a1ee79e64` |
 | `wallabag` | wallabag | `wallabag` | 1.8.0 | published | 1.8.0 | 2026-12-06 | `e3ab6293-9ad8-4e80-a5b6-433447d65052` |
@@ -96,7 +94,9 @@ What is in the [Xteink store](https://xtapp-ai.xteink.cc/store?view=creator), wr
 | `wordladder` | Word Ladder | `wordladder` | 1.0.2 | published | 1.0.2 | 2026-11-15 | `0975b389-101d-444e-9d66-ee8856c15112` |
 | `xkcd` | xkcd | `xkcd` | 1.2.1 | published | 1.2.1 | 2026-12-07 | `b45610aa-b27a-46f2-8fe1-a32035cc0f0b` |
 | `anki` | Anki | `anki` | 1.2.1 | in review | 1.2.0 | 2026-12-17 | `d5ba24db-e60d-4be6-a0d8-2ed2a7896d48` |
+| `calendar` | Calendar | `calendar` | 1.4.0 | in review | 1.3.0 | 2026-12-26 | `ac2744ef-3e9d-494c-8ee4-3a9ca918932f` |
 | `dict` | Dictionary | `dict` | 1.0.2 | in review | 1.0.1 | 2026-12-17 | `2f18566f-7cf9-46ee-80bc-bf455514b984` |
 | `gamebook` | Gamebook | `gamebook` | 1.0.3 | in review | 1.0.2 | 2026-12-17 | `89c08996-c25d-4eda-9977-a0b19f50e23d` |
+| `tbr` | TBR Planner | `tbr` | 1.1.0 | in review | 1.0.1 | 2026-12-26 | `fa00e2a6-b3c6-4be5-8005-23255a6a91ea` |
 
-60 published, 3 in review or draft, 63 in all.
+58 published, 5 in review or draft, 63 in all.
