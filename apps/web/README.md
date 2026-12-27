@@ -32,6 +32,44 @@ history, the results of your last searches, pages saved to read without Wi-Fi, a
 
 **Comes back where you left off.** After the reader sleeps, the Home key or a power-off, it opens again where you were: the page on the same page number, Back through the pages before it and the results. Away more than an hour, it starts as before.
 
+## Setup
+
+Two things to set up, each once. Searching needs only the first; opening pages as text needs the second.
+
+### Step 1: searching (a minute, or five)
+
+- **Nothing to set up:** on the reader, **Settings → Search engine**, tap **Keenable** (limits per IP address, and
+  Keenable logs the queries) or **Marginalia** (a shared key, sometimes busy). Then type a query on Home.
+- **Better results, free:** sign up at [langsearch.com](https://langsearch.com) (no card) and create an API key.
+  On the reader: **Settings → Search engine → LangSearch**, tap **API key** and type it. A long key is easier over USB:
+  put the line `langsearch.key=sk-...` into `search.txt` in `XTApps/web/files/` (see below).
+
+Now searches work: the results show titles, sites and snippets. Tapping one needs Step 2; until then a page shows
+its address as a QR code to open on your phone.
+
+### Step 2: pages as text, your own Worker (once, about 15 minutes on a computer)
+
+Web pages are too large for the reader, so a small free server of your own turns them into text: the
+[rss-opds](https://github.com/omer-faruq-xteink/rss-opds) Worker on Cloudflare's free plan. If you already use one
+for RSS or Hacker News, skip to Step 3 with its address and token.
+
+1. Open the [Worker setup guide](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/worker/?for=web) on a
+   computer (Web Browser is already ticked there). The reader shows the same guide as a QR code when you open a page
+   without a Worker.
+2. Make a free [Cloudflare](https://dash.cloudflare.com/sign-up) account, and install [Node.js](https://nodejs.org) 18 or later and
+   [git](https://git-scm.com) on the computer.
+3. The guide makes a token for you. Copy its commands into a terminal, one line at a time.
+   `npx wrangler login` opens the browser to sign in to Cloudflare; `secret put OPDS_TOKEN` asks for the token:
+   paste it and press Enter. The last command prints your Worker's address,
+   such as `https://commafeed-opds.yourname.workers.dev`.
+4. Paste that address into the guide's last step and open its health check: it should say `ok`.
+
+### Step 3: on the reader
+
+**Settings → Worker host**: the address (such as `commafeed-opds.yourname.workers.dev`; `https://` can be left out), and
+**Token (after /k/)**: the guide's token. The guide's last step lists exactly what to type. Now tap a search result:
+the page opens as text with its links.
+
 ## Search engines
 
 Settings → **Search engine**: tap an engine to use it, then its own key and options. Each keeps its
