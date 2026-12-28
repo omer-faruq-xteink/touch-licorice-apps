@@ -29,8 +29,27 @@ It is **off by default**, and while it is off nothing of it shows anywhere. See
 2. Install `readwise.xtapp` and open it; it starts on **Settings**. Tap **Access token** and type
    the token with the firmware keyboard. Easier for a long token: open the app once, put the
    reader in USB mode and write a line `token=<your token>` into
-   `XTApps/readwise/files/config.txt` on the SD card.
+   `XTApps/readwise/files/config.txt` on the SD card. No typing at all: pair by QR code,
+   below.
 3. **Back** → **Inbox**.
+
+### Pair by QR code (no typing)
+
+1. On your laptop, run the pairing bridge: `python3 tools/readwise-pairing/bridge.py`
+   (only the Python standard library; see
+   [tools/readwise-pairing/README.md](../../tools/readwise-pairing/README.md)). It prints
+   the `bridge=http://<laptop-ip>:8742` line to use.
+2. Over USB, add that line to `XTApps/readwise/files/config.txt` on the SD card.
+3. On the reader: **Settings → Pair by QR code**. A QR code and a 6-letter code appear.
+4. Scan the QR code with your phone, paste your token from
+   <https://readwise.io/access_token> into the page, and submit.
+5. The reader checks the token with Readwise, saves it, and shows **Paired — token
+   saved**. Back, then open Inbox.
+
+The token is held by the bridge in memory only, used once, and deleted the moment the
+reader fetches it; a code not used in 10 minutes expires (tap **New code** for a fresh
+one). Run the bridge only on a network you trust — plain HTTP on the LAN, do not expose
+the port to the internet.
 
 The device must be on Wi-Fi; the app keeps it on while in use and lets it go when you leave.
 The app does not bring Wi-Fi up at start, so reading only the offline articles never needs it:
