@@ -120,7 +120,7 @@ up) the app shows no AI button anywhere and sends nothing to any AI service. It 
 RSS app; each app keeps its own settings, and none needs another installed.
 
 - **Settings → AI**: **AI** on / off; **Service** from a list (Claude, OpenAI, Gemini, OpenRouter,
-  Groq, Mistral, DeepSeek, Ollama on your network, or **Other** for any OpenAI-compatible address);
+  Groq, Mistral, DeepSeek, AI API (aiapi.network), Ollama on your network, or **Other** for any OpenAI-compatible address);
   **Address** (empty: the service's own), **Key**, **Model** (empty: the service's starting model),
   **Answer in** (a language), **Extra parameters (JSON)** merged into every request (e.g.
   `{"reasoning_effort":"minimal"}`), and **Connection: Tap to test**.
@@ -140,7 +140,7 @@ What is missing?, your own buttons) and your own, the first and the follow-ups; 
 each new article. Claude, OpenAI, Gemini and OpenRouter search themselves; for DeepSeek the model first writes a short search
 query from the whole article, the conversation and the question, the app runs DeepSeek's search
 with it, and the results go with the question (one more request, which begins like the answer's,
-so DeepSeek serves the article from its cache the second time). Groq, Mistral, Ollama and
+so DeepSeek serves the article from its cache the second time). Groq, Mistral, AI API, Ollama and
 Other have no web search here, so the switch does not show. Searches cost extra at the service.
 
 **My buttons** (Settings → AI): up to six questions of your own, shown after the ready ones. Tap

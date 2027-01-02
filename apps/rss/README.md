@@ -213,7 +213,7 @@ To use it, open **Settings → AI**:
 
 - **AI**: on / off.
 - **Service**: tap it for the list: **Claude (Anthropic)**, **OpenAI**, **Gemini (Google)**,
-  **OpenRouter**, **Groq**, **Mistral**, **DeepSeek**, **Ollama (on your network)**, and last
+  **OpenRouter**, **Groq**, **Mistral**, **DeepSeek**, **AI API (aiapi.network)**, **Ollama (on your network)**, and last
   **Other (OpenAI-compatible)** for any other server that speaks OpenAI's interface (LM Studio,
   a company proxy, ...). Each known service brings its own address and a model to start with;
   Ollama and Other ask for their address when chosen (e.g. `http://192.168.1.5:11434/v1`), and
@@ -254,7 +254,7 @@ What is missing?, your own buttons) and your own, the first and the follow-ups; 
 each new article. Claude, OpenAI, Gemini and OpenRouter search themselves; for DeepSeek the model first writes a short search
 query from the whole article, the conversation and the question, the app runs DeepSeek's search
 with it, and the results go with the question (one more request, which begins like the answer's,
-so DeepSeek serves the article from its cache the second time). Groq, Mistral, Ollama and
+so DeepSeek serves the article from its cache the second time). Groq, Mistral, AI API, Ollama and
 Other have no web search here, so the switch does not show. Searches cost extra at the service.
 
 **My buttons** (Settings → AI): up to six questions of your own, shown after the ready ones. Tap

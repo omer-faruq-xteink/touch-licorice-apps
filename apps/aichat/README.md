@@ -1,7 +1,7 @@
 # AI Chat — XTOS Licorice mini app (API 2.39)
 
 Chat with an AI on the reader, with your own key. Questions go straight to the service you choose
-(no Worker in between): Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Ollama on
+(no Worker in between): Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, AI API (aiapi.network), Ollama on
 your network, or any OpenAI-compatible server. Wi-Fi is needed.
 
 ## Setting it up
