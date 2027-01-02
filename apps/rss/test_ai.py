@@ -327,7 +327,7 @@ assert 'aikey=sk-ant-api03-abcdefghijklmnop-WXYZ\n' in str(g.store['config.txt']
 # Service: the list of known services, Other last; choosing one gives its address and model
 tap_label('Claude')
 r = recs()
-names = ['Claude (Anthropic)', 'OpenAI', 'Gemini (Google)', 'OpenRouter', 'Groq', 'Mistral', 'DeepSeek', 'Ollama (on your network)', 'Other (OpenAI-compatible)']
+names = ['Claude (Anthropic)', 'OpenAI', 'Gemini (Google)', 'OpenRouter', 'Groq', 'Mistral', 'DeepSeek', 'AI API (aiapi.network)', 'Ollama (on your network)', 'Other (OpenAI-compatible)']
 assert all(n in r for n in names) and r['Other (OpenAI-compatible)'][1] > r['DeepSeek'][1] and r['Other (OpenAI-compatible)'][1] + 40 < 774, r
 tap_label('DeepSeek')
 t = texts()

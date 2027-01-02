@@ -24,6 +24,7 @@ A.PROVIDERS = {
   { id = 'groq', label = 'Groq', name = 'Groq', kind = 'openai', url = 'https://api.groq.com/openai/v1', model = 'llama-3.3-70b-versatile' },
   { id = 'mistral', label = 'Mistral', name = 'Mistral', kind = 'openai', url = 'https://api.mistral.ai/v1', model = 'mistral-small-latest' },
   { id = 'deepseek', label = 'DeepSeek', name = 'DeepSeek', kind = 'openai', url = 'https://api.deepseek.com/v1', model = 'deepseek-flash' },
+  { id = 'aiapi', label = 'AI API (aiapi.network)', name = 'AI API', kind = 'openai', url = 'https://api.aiapi.network/v1', model = 'gpt-6.1-terra' },
   { id = 'ollama', label = 'Ollama (on your network)', name = 'Ollama', kind = 'openai', url = '', model = 'llama3.2', keyless = true,
     hint = 'http://192.168.1.' },
   { id = 'other', label = 'Other (OpenAI-compatible)', name = 'AI', short = 'Other', kind = 'openai', url = '', model = '', keyless = true,
@@ -167,7 +168,7 @@ end
 -- question asked while it is on, the ready ones too; off again for each new article. Where the service
 -- has it: Claude, Gemini and OpenRouter as a tool the model calls itself, OpenAI through its
 -- Responses API, DeepSeek as a separate search the app makes first (A.search_request); the
--- others (Groq, Mistral, Ollama, Other) do not offer it here.
+-- others (Groq, Mistral, AI API, Ollama, Other) do not offer it here.
 A.WEB = { claude = 'tool', gemini = 'tool', openrouter = 'tool', openai = 'responses', deepseek = 'search' }
 function A.web_ok(cfg) return A.WEB[A.prov(cfg).id] ~= nil end
 function A.web_first(cfg) return A.WEB[A.prov(cfg).id] == 'search' end
